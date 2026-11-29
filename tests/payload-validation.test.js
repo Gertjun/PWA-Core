@@ -211,3 +211,54 @@ test('EA-06 vault without validator retains existing payload contract',async()=>
   assert.deepEqual(v.getData(),{legacy:true});
  }finally{await v.dispose()}
 });
+
+test('EA-06 storage failure prevents upload and allows explicit retry',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-sync-storage');
+ const {createSync}=await import('../js/core/sync-factory.js');
+ const originalFetch=globalThis.fetch, originalSet=storage.setItem;
+ let fail=false,puts=0;
+ try{
+  await v.create(pw,good);
+  const old=storage.getItem(v.KEYS.vault);
+  storage.setItem=(k,value)=>{if(fail&&k===v.KEYS.vault)throw new Error('synthetic quota');originalSet(k,value)};
+  globalThis.fetch=async (_url,opts)=>{
+   if(opts.method==='PUT'){puts++;return Response.json({content:{sha:'new-sha'}})}
+   return new Response(null,{status:404});
+  };
+  const sync=createSync({vault:v,appName:'Synthetic fixture'});
+  const opts={settings:{owner:'fixture',repo:'fixture',branch:'main',path:'vault.json',token:'synthetic'},merge:(a,b)=>({...a,...b}),migrate:d=>d};
+  fail=true;
+  await assert.rejects(sync.syncNow(opts));
+  assert.equal(puts,0);assert.equal(storage.getItem(v.KEYS.vault),old);
+  assert.equal(v.getStorageStatus().pending,true);
+  fail=false;
+  await v.retryFlush();
+  assert.equal(await sync.syncNow(opts),'uploaded');
+  assert.equal(puts,1);assert.equal(v.getStorageStatus().pending,false);
+  assert.equal(v.getSyncMeta().dirty,false);
+ }finally{storage.setItem=originalSet;globalThis.fetch=originalFetch;await v.dispose()}
+});
+test('EA-06 validated plans cover clean, dirty, force and invalid migration',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-sync-modes');
+ try{
+  await v.create(pw,good);
+  const options={remoteData:null,remoteSha:null,migrate:d=>d,merge:(a,b)=>({...a,...b})};
+  const first=v.planValidatedSync({...options,expectedRevision:v.getRevision()});
+  assert.equal(first.outcome,'uploaded');
+  await v.commitValidatedSync(first,null,null);
+  v.markSynced('base',v.getRevision());
+  const remote={records:[{id:'one',amount:20}]};
+  const plan=(extra={})=>v.planValidatedSync({...options,remoteData:remote,remoteSha:'changed',expectedRevision:v.getRevision(),...extra});
+  // Registration/acknowledgement can legitimately make a clean snapshot dirty.
+  const clean=plan();
+  assert.ok(['downloaded','merged'].includes(clean.outcome));
+  const before=storage.snapshot();
+  assert.throws(()=>plan({migrate:()=>bad}),PayloadValidationError);
+  assert.equal(storage.snapshot(),before);
+  await v.setData({records:[{id:'one',amount:42}]});
+  assert.equal(plan().outcome,'merged');
+  v.updateSyncMeta({force:true});
+  assert.equal(plan().outcome,'restored');
+  assert.throws(()=>plan({remoteData:bad}),PayloadValidationError);
+ }finally{await v.dispose()}
+});
