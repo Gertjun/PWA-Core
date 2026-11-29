@@ -506,6 +506,61 @@ async function prepareSyncData() {
     updateSyncMeta({ dirty: true }); await persist({ reencrypt: true });
   }
 }
+// Pure preparation for opt-in sync. Neither device registration nor ledger
+// changes reach storage until the entire candidate has passed validation.
+function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevision }) {
+  assertValidPayload();
+  if (!validatePayload || revision !== expectedRevision) return null;
+  const existingId = storage.getItem(DEVICE_ID_KEY);
+  const id = existingId || crypto.randomUUID();
+  const local = structuredClone(data);
+  let state = registerDevice(local[SYSTEM_KEY], id);
+  for (const [key, time] of Object.entries(collectDeletions(local))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
+  state = acknowledgeDeletions(state, id);
+  const prepared = checkedPayload(applyDeletionLedger({ ...local, [SYSTEM_KEY]: state }));
+  const meta = getSyncMeta();
+  const dirty = meta.dirty || JSON.stringify(prepared) !== JSON.stringify(data);
+  let next = prepared, outcome = 'uploaded';
+  if (remoteSha !== null) {
+    const raw = checkedPayload(remoteData);
+    if (meta.force) {
+      next = reconcileBackup(prepared, raw);
+      next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
+      outcome = 'restored';
+    } else if (remoteSha === meta.sha) {
+      outcome = dirty ? 'uploaded' : 'up-to-date';
+    } else {
+      const ledger = mergeSyncStates(prepared[SYSTEM_KEY], raw[SYSTEM_KEY]);
+      for (const [key, time] of Object.entries(collectDeletions(raw))) ledger.deletions[key] = Math.max(Number(ledger.deletions[key]) || 0, Number(time) || 0);
+      raw[SYSTEM_KEY] = ledger;
+      const migrated = checkedPayload(migrate(structuredClone(raw)));
+      migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
+      next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(merge(x,y))) : reconcileBackup(migrated, prepared);
+      next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
+      outcome = dirty ? 'merged' : 'downloaded';
+    }
+  }
+  return { next: checkedPayload(next), outcome, id, existingId, expectedRevision };
+}
+async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
+  requireUnlocked();
+  const next = checkedPayload(plan.next);
+  if (revision !== plan.expectedRevision || storage.getItem(DEVICE_ID_KEY) !== plan.existingId) return false;
+  if (plan.outcome === 'up-to-date') {
+    updateSyncMeta({ lastSyncAt: Date.now() });
+    return true;
+  }
+  // No await between revision check and installation. The existing write
+  // queue retains its retry/error semantics for actual storage failures.
+  if (!plan.existingId) storage.setItem(DEVICE_ID_KEY, plan.id);
+  if (remoteEnvelope && ['merged','downloaded'].includes(plan.outcome)) {
+    await adoptRemote(remoteEnvelope, next, remoteSha, { keepLocal: true });
+  } else {
+    await setData(next);
+  }
+  return true;
+}
+
 function reconcileRemoteData(remoteData, migrate) {
   assertValidPayload();
   const raw = structuredClone(checkedPayload(remoteData || {}));
@@ -590,5 +645,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
 }

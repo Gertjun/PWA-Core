@@ -111,3 +111,31 @@ test('EA-06 invalid historical backup leaves unlocked vault and metadata unchang
    assert.equal(valid(v.getData()),true);
  }finally{await legacy.dispose();await v.dispose()}
 });
+
+test('CEA-01 and CEA-02 plan is pure and merge executes once per attempt',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-plan');
+ try{
+  await v.create(pw,good);
+  const before=storage.snapshot(),rev=v.getRevision();
+  let calls=0;
+  const opts={remoteData:good,remoteSha:'remote',migrate:d=>d,expectedRevision:rev};
+  assert.throws(()=>v.planValidatedSync({...opts,merge:()=>{calls++;return bad}}),PayloadValidationError);
+  assert.equal(calls,1);assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+  calls=0;
+  const plan=v.planValidatedSync({...opts,merge:(x,y)=>{calls++;return {...x,...y}}});
+  assert.equal(calls,1);assert.equal(storage.snapshot(),before);
+  assert.equal(await v.commitValidatedSync(plan,v.getEnvelope(),'remote'),true);
+  assert.equal(calls,1);assert.equal(valid(v.getData()),true);
+ }finally{await v.dispose()}
+});
+test('CEA-01 stale sync plan cannot overwrite a concurrent local edit',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-race');
+ try{
+  await v.create(pw,good);
+  const plan=v.planValidatedSync({remoteData:null,remoteSha:null,migrate:d=>d,merge:a=>a,expectedRevision:v.getRevision()});
+  await v.setData({records:[{id:'one',amount:42}]});
+  const before=storage.snapshot();
+  assert.equal(await v.commitValidatedSync(plan,null,null),false);
+  assert.equal(storage.snapshot(),before);assert.equal(v.getData().records[0].amount,42);
+ }finally{await v.dispose()}
+});

@@ -9,6 +9,8 @@ export const KEYS = defaultVault.KEYS;
 export const WrongPasswordError = defaultVault.WrongPasswordError;
 export const StorageWriteError = defaultVault.StorageWriteError;
 export const PayloadValidationError = defaultVault.PayloadValidationError;
+export const planValidatedSync = (...args) => defaultVault.planValidatedSync(...args);
+export const commitValidatedSync = (...args) => defaultVault.commitValidatedSync(...args);
 export const hasPayloadValidator = (...args) => defaultVault.hasPayloadValidator(...args);
 export const assertValidPayload = (...args) => defaultVault.assertValidPayload(...args);
 export const exportInvalidLocalEnvelope = (...args) => defaultVault.exportInvalidLocalEnvelope(...args);

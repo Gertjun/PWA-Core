@@ -54,31 +54,24 @@ async function upload(gh, sha, message) {
 }
 
 async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity }) {
-  let remote;
   if (vault.hasPayloadValidator?.()) {
     vault.assertValidPayload();
     await vault.flush();
     const before = vault.getRevision();
-    remote = await gh.getFile();
-    if (remote) {
-      const plain = await vault.decryptRemote(remote.envelope);
-      if ((plain?.schema ?? 0) > schemaVersion) throw new UpdateRequiredError();
-      if (vault.getRevision() !== before) throw new ConflictError();
-      const meta = vault.getSyncMeta();
-      if (meta.force) vault.reconcileRestoredBackup(plain);
-      else if (remote.sha !== meta.sha) {
-        // Preparation can make a clean vault dirty; validate both possible paths.
-        if (!meta.dirty) vault.reconcileRemoteData(plain, migrate);
-        vault.mergeRemoteData(plain, migrate, merge);
-      }
-    }
+    const remote = await gh.getFile();
+    const plain = remote ? await vault.decryptRemote(remote.envelope) : null;
+    if (remote && (plain?.schema ?? 0) > schemaVersion) throw new UpdateRequiredError();
     if (vault.getRevision() !== before) throw new ConflictError();
+    const plan = vault.planValidatedSync({ remoteData: plain, remoteSha: remote?.sha ?? null, merge, migrate, expectedRevision: before });
+    if (!plan || !await vault.commitValidatedSync(plan, remote?.envelope, remote?.sha ?? null)) throw new ConflictError();
+    if (plan.outcome !== 'up-to-date') await upload(gh, remote?.sha ?? null, plan.outcome);
+    return plan.outcome;
   }
   await vault.prepareSyncData();
   await vault.flush();
   const startRev = vault.getRevision();
   const meta = vault.getSyncMeta();
-  if (!vault.hasPayloadValidator?.()) remote = await gh.getFile();
+  const remote = await gh.getFile();
 
   if (!remote) {
     await upload(gh, null, 'kluis aangemaakt');
