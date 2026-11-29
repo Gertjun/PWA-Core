@@ -171,3 +171,43 @@ test('CEA-03 lock during restore prevents reopening the vault',async()=>{
   assert.equal(storage.snapshot(),before);
  }finally{await v.dispose()}
 });
+
+test('EA-06 validated sync rejects invalid remote without PUT and retries after offline',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-sync-retry');
+ const {createSync}=await import('../js/core/sync-factory.js');
+ const {encryptJSON}=await import('../js/core/crypto.js');
+ const originalFetch=globalThis.fetch;
+ let offline=true,puts=0,remote;
+ try{
+  await v.create(pw,good);
+  const envelope=v.getEnvelope();
+  remote={...envelope,payload:await encryptJSON(bad,v.getDataKey())};
+  globalThis.fetch=async (_url,opts)=>{
+   if(offline) throw new TypeError('synthetic offline');
+   if(opts.method==='PUT'){puts++;return Response.json({content:{sha:'new-sha'}})}
+   return Response.json({sha:'remote-sha',encoding:'base64',content:Buffer.from(JSON.stringify(remote)).toString('base64')});
+  };
+  const sync=createSync({vault:v,appName:'Synthetic fixture'});
+  const opts={settings:{owner:'fixture',repo:'fixture',branch:'main',path:'vault.json',token:'synthetic'},merge:(a,b)=>({...a,...b}),migrate:d=>d};
+  const before=storage.snapshot(),rev=v.getRevision();
+  await assert.rejects(sync.syncNow(opts),/Geen verbinding/);
+  assert.equal(puts,0);assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+  offline=false;
+  await assert.rejects(sync.syncNow(opts),PayloadValidationError);
+  assert.equal(puts,0);assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+  remote=envelope;
+  assert.equal(await sync.syncNow(opts),'merged');
+  assert.equal(puts,1);assert.equal(valid(v.getData()),true);
+ }finally{globalThis.fetch=originalFetch;await v.dispose()}
+});
+test('EA-06 vault without validator retains existing payload contract',async()=>{
+ const storage=memoryStorage();
+ const v=createVault({storagePrefix:'cea-legacy-contract',kdfIterations:100000,storage});
+ try{
+  assert.equal(v.hasPayloadValidator(),false);
+  await v.create(pw,bad);
+  await v.setData({legacy:true});
+  v.lock();await v.unlockWithPassword(pw);
+  assert.deepEqual(v.getData(),{legacy:true});
+ }finally{await v.dispose()}
+});
