@@ -9,7 +9,7 @@ Wijzigingen aan de centrale kern en distributiecontracten.
 - Valideer sync-plannen vooraf; bescherm tegen verouderde revisies, afgebroken sessies en imports; schrijf synchronisatiemetadata vóór de betreffende geheugenmutaties.
 - Regressies voor offline/retry, opslagfouten, schone/dirty/force-sync en opt-in/legacy gedrag. Release en app-acceptatie blijven open.
 
-## 1.4.0 – voorbereid op 25 november 2026 (publicatie volgt)
+## 1.4.0 – tag geverifieerd op 29 november 2026 (release-assets niet opnieuw gecontroleerd)
 Bevat ook de post-tag fixes die eerder als 1.3.1 werden bijgehouden (hieronder).
 
 - Voeg `js/core/pairing-ui.js` toe: één gedeelde koppel-interface met QR-code (v3 via `#pair=`, legacy v2 via `?pair=`), koppelcode en legacy pincodepaneel, en het opvangen van een binnenkomende QR-link. Bruikbaar vanuit de Core-schil en vanuit apps met een eigen schil.

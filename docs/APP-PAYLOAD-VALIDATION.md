@@ -45,7 +45,7 @@ CEA-01 t/m CEA-10: plan/commit en stale-revisioncontrole; eenmalige merge; herst
 
 ## Open releasepoorten en beperkingen
 
-- Bewijs geldt voor deze broncommit, niet voor latere wijzigingen. Definitieve releasevolgorde (inclusief v1.4.0), versie, manifestchecksums en finale CI op de actuele kandidaat afzonderlijk controleren.
+- Bewijs geldt voor deze broncommit, niet voor latere wijzigingen. Tag v1.4.0 en afwezigheid van v1.5.0 gecontroleerd; 21 kandidaatchecksums en CI groen op `41d681b8879a7c1ab7b4e65f8b6848c646e8cc42` (run 46312936276). Release-assets/immutability, formele vrijgave en finale CI op de actuele kandidaat blijven open.
 - Geen fysieke Safari/iOS/iPadOS/Windows-passkey- of offline service-worker-acceptatie in deze run. Per app volgt integratie met schema/legacy-validator en eigen tests.
 - Metadata en kluisopslag zijn afzonderlijke Storage-writes; geen algemene atomische transactie. De metadatafouttest dekt afwijzing vóór mutatie en upload, niet alle mogelijke crashvensters of een mislukte bevestiging na succesvolle PUT.
 - Geen merge, tag, release of app-distributie zonder afzonderlijk akkoord.
