@@ -5,7 +5,7 @@
 
 Bijgewerkt: 25 november 2026 · laatste tag v1.3.0, `main` v1.4.0 geïntegreerd; publicatie nog open
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #13. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #14. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
 - #1 **v1.4.0 uitbrengen** — Na geslaagde merge van de koppel-PR (D24/D25) de post-tag fixes uit PR #58, #59 en #60 samen met de nieuwe koppelflow als v1.4.0 uitbrengen, in plaats van een losse v1.3.1. Daarna per app een afzonderlijke distributie-PR (#9–#11).
@@ -18,6 +18,7 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #12 **Acceptatie koppelen** — Eerst synthetische integrale browsertest met fictieve data en nagebootste GitHub API: v3 QR/tekst zonder PIN/wachtwoord, fragment opschonen, juiste kluis, foutieve sleutel, verlopen code, bestaande/beschadigde lokale kluis, offline/netwerk- en opslagfouten, lokale replay, legacy v2 en handmatige import. Daarna per app op iPhone en laptop: camera, Safari versus geïnstalleerde PWA, passkey bestaand/nieuw, wachtwoord-terugval, herinstallatie, offline en bestaande kluis. Geen echte tokens in tests of logs. 
 
 ## Audit-nazorg
+- #13 **App-specifieke validatie aan de Core-opslaggrens (EA-06)** — [Issue #68](https://github.com/Gertjun/PWA-Core/issues/68). Optioneel backwards-compatible contract, vóór opslag, import, herstel en sync. Zie [ontwerp en acceptatie](docs/APP-PAYLOAD-VALIDATION.md). Cryptotracker PR #88 is technisch groen, maar Core-bescherming blijft een afzonderlijke acceptatiepoort.
 - #2 **F08: legacy-opruiming op apparaten bevestigen** — De codefix is uitgevoerd; nog bevestigen dat oude gegevens op de apparaten zijn opgeruimd.
 - #6 **Cryptotracker: aanvullende read-only audit afronden** — Legacy plaintext-opruiming blijft een expliciete gebruikershandeling na geverifieerde migratie.
 
