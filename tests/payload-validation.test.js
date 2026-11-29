@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createVault, PayloadValidationError } from '../js/core/vault-factory.js';
+
+function memoryStorage() {
+  const values = new Map();
+  return { get length(){return values.size}, key:i=>[...values.keys()][i]??null,
+    getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k),
+    snapshot:()=>JSON.stringify([...values]) };
+}
+const good = { records:[{id:'one',amount:10}] };
+const bad = { records:[{id:'one',amount:-10}] };
+const valid = d => Array.isArray(d?.records) && d.records.every(r=>Number.isFinite(r.amount)&&r.amount>=0);
+const make=(storage,prefix,validator=valid)=>createVault({storagePrefix:prefix,kdfIterations:100000,storage,validatePayload:validator});
+const pw='synthetic test password';
+
+test('EA-06 create and setData reject before any storage or revision change',async()=>{
+  const storage=memoryStorage(),v=make(storage,'ea06-local');
+  try{
+    await assert.rejects(v.create(pw,bad),PayloadValidationError);
+    assert.equal(storage.length,0);assert.equal(v.isUnlocked(),false);
+    await v.create(pw,good);
+    const before=storage.snapshot(),rev=v.getRevision();
+    await assert.rejects(v.setData(bad),PayloadValidationError);
+    assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+    assert.deepEqual(v.getData(),good);
+  }finally{await v.dispose()}
+});
+test('EA-06 validated vault isolates inputs, validator mutations and getData results',async()=>{
+  const storage=memoryStorage(),v=make(storage,'ea06-copy',d=>{const ok=valid(d);d.records[0].amount=-99;return ok});
+  try{
+    const input=structuredClone(good);const creating=v.create(pw,input);input.records[0].amount=-20;await creating;
+    assert.deepEqual(v.getData(),good);
+    const next=structuredClone(good);const saving=v.setData(next);next.records[0].amount=-30;await saving;
+    const exposed=v.getData();exposed.records[0].amount=-40;
+    assert.deepEqual(v.getData(),good);
+  }finally{await v.dispose()}
+});
+test('EA-06 password and key import reject invalid payload before writing',async()=>{
+  const src=createVault({storagePrefix:'ea06-source',kdfIterations:100000,storage:memoryStorage()});
+  const storage=memoryStorage(),dst=make(storage,'ea06-dest');
+  try{
+    await src.create(pw,bad);
+    const envelope=src.getEnvelope(),key=src.getDataKey();
+    await assert.rejects(dst.importEnvelope(envelope,pw),PayloadValidationError);
+    assert.equal(storage.length,0);assert.equal(dst.isUnlocked(),false);
+    await assert.rejects(dst.importEnvelopeWithKey(envelope,key,{deviceSettings:{test:true},syncMeta:{dirty:true}}),PayloadValidationError);
+    assert.equal(storage.length,0);assert.equal(dst.isUnlocked(),false);
+    await src.setData(good);
+    await dst.importEnvelope(src.getEnvelope(),pw);
+    assert.deepEqual(dst.getData(),good);
+  }finally{await src.dispose();await dst.dispose()}
+});
+test('EA-06 validator exception, false and asynchronous result fail closed',async()=>{
+  for(const [i,validator] of [()=>false,()=>{throw Error('private data')},async()=>true,()=>undefined].entries()){
+    const storage=memoryStorage(),v=make(storage,'ea06-fail-'+i,validator);
+    try{await assert.rejects(v.create(pw,good),e=>e instanceof PayloadValidationError&&!e.message.includes('private data'));assert.equal(storage.length,0)}
+    finally{await v.dispose()}
+  }
+});

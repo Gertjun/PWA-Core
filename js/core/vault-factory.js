@@ -10,7 +10,25 @@ export class DuplicateVaultInstanceError extends Error {
   constructor(prefix) { super(`Er bestaat al een kluisinstantie voor opslagprefix "${prefix}" in deze runtime.`); this.name = 'DuplicateVaultInstanceError'; }
 }
 
-export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage } = {}) {
+export class PayloadValidationError extends Error {
+  constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
+}
+
+export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload } = {}) {
+  if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
+  // Opt-in: oude callers behouden hun bestaande gedrag. De validator krijgt nooit de werkelijke snapshot.
+  function checkedPayload(value) {
+    if (!validatePayload) return value;
+    try {
+      const snapshot = structuredClone(value);
+      const result = validatePayload(structuredClone(snapshot));
+      if (result !== true) {
+        if (result && typeof result.then === 'function') Promise.resolve(result).catch(() => {});
+        throw new PayloadValidationError();
+      }
+      return snapshot;
+    } catch { throw new PayloadValidationError(); }
+  }
   if (typeof storagePrefix !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(storagePrefix)) throw new TypeError('storagePrefix moet één stabiel namespace-segment zijn (letters, cijfers, punt, underscore of koppelteken; geen dubbele punt).');
   if (!Number.isSafeInteger(kdfIterations) || kdfIterations < MIN_KDF_ITERATIONS || kdfIterations > MAX_KDF_ITERATIONS) {
     throw new TypeError('kdfIterations moet tussen ' + MIN_KDF_ITERATIONS + ' en ' + MAX_KDF_ITERATIONS + ' liggen.');
@@ -179,7 +197,7 @@ const hasVault = () => load(KEYS.vault) !== null;
 const isUnlocked = () => dataKey !== null;
 const getRevision = () => revision;
 const getPersistedRevision = () => persistedRevision;
-function getData() { requireUnlocked(); return data; }
+function getData() { requireUnlocked(); return validatePayload ? structuredClone(data) : data; }
 /** Geeft de huidige envelop in geheugen. Roep eerst flush() aan voor opslagbevestiging. */
 function getEnvelope() { requireUnlocked(); return envelope; }
 
@@ -229,6 +247,7 @@ function installEnvelope(env, key, plain, { persisted = true } = {}) {
 // ---------- Aanmaken / openen / sluiten ----------
 
 async function create(password, initialData) {
+  initialData = checkedPayload(initialData);
   const kdf = newKdf();
   const kek = await c.passwordKey(password, c.b64ToBytes(kdf.salt), kdf.iterations);
   dataKey = await c.generateDataKey();
@@ -258,7 +277,9 @@ async function unlockWithKey(key) {
 
 /** Bestaande kluis (bijv. van GitHub) op dit apparaat installeren. */
 async function importEnvelope(env, password) {
+  if (validatePayload) env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
+  checkedPayload(plain);
   await flush();
   save(KEYS.vault, env);
   installEnvelope(env, key, plain);
@@ -282,7 +303,7 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
   assertEmpty();
   const snapshot = structuredClone(env);
   validateEnvelope(snapshot);
-  const plain = await c.decryptJSON(snapshot.payload, key);
+  const plain = checkedPayload(await c.decryptJSON(snapshot.payload, key));
   const deviceBox = deviceSettings === undefined ? undefined : await c.encryptJSON(deviceSettings, key);
   const meta = syncMeta === undefined ? undefined : structuredClone(syncMeta);
   await flush();
@@ -367,7 +388,7 @@ async function reset() {
 
 async function setData(next) {
   requireUnlocked();
-  data = next;
+  data = checkedPayload(next);
   revision++;
   updateSyncMeta({ dirty: true });
   await persist({ reencrypt: true });
@@ -536,5 +557,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
 }
