@@ -262,3 +262,35 @@ test('EA-06 validated plans cover clean, dirty, force and invalid migration',asy
   assert.throws(()=>plan({remoteData:bad}),PayloadValidationError);
  }finally{await v.dispose()}
 });
+
+test('EA-06 truly clean sync downloads changes and skips unchanged remote',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-clean-exact');
+ const {createSync}=await import('../js/core/sync-factory.js');
+ const {encryptJSON}=await import('../js/core/crypto.js');
+ const originalFetch=globalThis.fetch, originalNow=Date.now;
+ let puts=0,remote=null,sha=null;
+ try{
+  Date.now=()=>1800000000000;
+  await v.create(pw,good);
+  globalThis.fetch=async (_url,opts)=>{
+   if(opts.method==='PUT'){
+    puts++;remote=JSON.parse(Buffer.from(JSON.parse(opts.body).content,'base64').toString('utf8'));
+    sha='sha-'+puts;return Response.json({content:{sha}});
+   }
+   if(!remote)return new Response(null,{status:404});
+   return Response.json({sha,encoding:'base64',content:Buffer.from(JSON.stringify(remote)).toString('base64')});
+  };
+  const sync=createSync({vault:v,appName:'Synthetic fixture'});
+  const opts={settings:{owner:'fixture',repo:'fixture',branch:'main',path:'vault.json',token:'synthetic'},merge:()=>{throw new Error('clean sync must not merge')},migrate:d=>d};
+  assert.equal(await sync.syncNow(opts),'uploaded');
+  assert.equal(v.getSyncMeta().dirty,false);
+  assert.equal(await sync.syncNow(opts),'up-to-date');
+  assert.equal(puts,1);
+  const next={...v.getData(),records:[{id:'one',amount:20}]};
+  remote={...remote,payload:await encryptJSON(next,v.getDataKey())};sha='external';
+  assert.equal(await sync.syncNow(opts),'downloaded');
+  assert.equal(v.getData().records[0].amount,20);
+  assert.equal(puts,2);assert.equal(v.getSyncMeta().dirty,false);
+  assert.equal(await sync.syncNow(opts),'up-to-date');assert.equal(puts,2);
+ }finally{Date.now=originalNow;globalThis.fetch=originalFetch;await v.dispose()}
+});
