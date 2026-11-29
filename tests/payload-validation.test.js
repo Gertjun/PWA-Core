@@ -139,3 +139,35 @@ test('CEA-01 stale sync plan cannot overwrite a concurrent local edit',async()=>
   assert.equal(storage.snapshot(),before);assert.equal(v.getData().records[0].amount,42);
  }finally{await v.dispose()}
 });
+
+test('CEA-03 concurrent local update during restore is not overwritten',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-restore-race');
+ try{
+  await v.create(pw,good);
+  const backup=v.getEnvelope();
+  const restoring=v.restoreBackup(backup,pw);
+  const rejected=assert.rejects(restoring,/tijdens het herstel gewijzigd/);
+  const latest={records:[{id:'one',amount:42}]};
+  await v.setData(latest);
+  await rejected;
+  const before=storage.snapshot();
+  await v.flush();
+  assert.equal(storage.snapshot(),before);
+  assert.deepEqual(v.getData(),latest);
+  assert.equal(v.getSyncMeta().force,false);
+  v.lock();await v.unlockWithPassword(pw);
+  assert.deepEqual(v.getData(),latest);
+ }finally{await v.dispose()}
+});
+test('CEA-03 lock during restore prevents reopening the vault',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-restore-lock');
+ try{
+  await v.create(pw,good);
+  const backup=v.getEnvelope(),before=storage.snapshot();
+  const restoring=v.restoreBackup(backup,pw);
+  const rejected=assert.rejects(restoring,/vergrendeld/);
+  v.lock();await rejected;
+  assert.equal(v.isUnlocked(),false);
+  assert.equal(storage.snapshot(),before);
+ }finally{await v.dispose()}
+});

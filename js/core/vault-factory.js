@@ -362,12 +362,24 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
 /** Back-up terugzetten. Overschrijft daarna ook de versie op GitHub. */
 async function restoreBackup(env, password) {
   requireUnlocked();
-  if (validatePayload) env = structuredClone(env);
+  const startRevision = revision, startKey = dataKey;
+  // De check is ook voor bestaande apps relevant: een herstel mag geen
+  // tussentijdse lokale wijziging of nieuwe sessie overschrijven.
+  const assertUnchanged = () => {
+    requireUnlocked();
+    if (revision !== startRevision || dataKey !== startKey) {
+      throw new Error('De kluis is tijdens het herstel gewijzigd. Herstel afgebroken; probeer opnieuw.');
+    }
+  };
+  env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
-  const sameKey = await c.sameKey(key, dataKey);
+  assertUnchanged();
+  const sameKey = await c.sameKey(key, startKey);
   await flush();
+  assertUnchanged();
   // Bewaar de verwijdergeschiedenis van de huidige kluis vóór de back-up wordt geïnstalleerd.
   const safePlain = checkedPayload(reconcileBackup(checkedPayload(plain), data));
+  assertUnchanged();
   installEnvelope(env, key, safePlain, { persisted: false });
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
   await persist({ reencrypt: true });
