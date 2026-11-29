@@ -58,3 +58,22 @@ test('EA-06 validator exception, false and asynchronous result fail closed',asyn
     finally{await v.dispose()}
   }
 });
+
+test('EA-06 remote decryption, reconciliation and adoption reject invalid data',async()=>{
+ const storage=memoryStorage(),v=make(storage,'ea06-remote');
+ try{
+  await v.create(pw,good);
+  const before=storage.snapshot(),rev=v.getRevision(),env=v.getEnvelope();
+  const { encryptJSON }=await import('../js/core/crypto.js');
+  const malformed={...env,payload:await encryptJSON(bad,v.getDataKey())};
+  await assert.rejects(v.decryptRemote(malformed),PayloadValidationError);
+  await assert.rejects(v.adoptRemote(env,bad,'sha',{keepLocal:true}),PayloadValidationError);
+  assert.throws(()=>v.reconcileRemoteData(bad,d=>d),PayloadValidationError);
+  assert.throws(()=>v.mergeRemoteData(good,d=>d,()=>bad),PayloadValidationError);
+  assert.throws(()=>v.reconcileRestoredBackup(bad),PayloadValidationError);
+  assert.equal(v.getRevision(),rev);
+  assert.deepEqual(v.getData(),good);
+  // Device-ID metadata may be initialized by reconciliation; vault bytes must remain intact.
+  assert.equal(storage.getItem(v.KEYS.vault),JSON.parse(before).find(([k])=>k===v.KEYS.vault)[1]);
+ }finally{await v.dispose()}
+});

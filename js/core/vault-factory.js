@@ -158,7 +158,7 @@ async function retryFlush() {
 
 /** Schrijft een volledige, geïsoleerde snapshot weg via de seriële wachtrij. */
 function persist({ reencrypt }) {
-  const snapData = structuredClone(data);
+  const snapData = structuredClone(checkedPayload(data));
   const snapKey = dataKey;
   const snapEnvelope = structuredClone(envelope);
   const snapRev = revision;
@@ -199,7 +199,9 @@ const getRevision = () => revision;
 const getPersistedRevision = () => persistedRevision;
 function getData() { requireUnlocked(); return validatePayload ? structuredClone(data) : data; }
 /** Geeft de huidige envelop in geheugen. Roep eerst flush() aan voor opslagbevestiging. */
-function getEnvelope() { requireUnlocked(); return envelope; }
+function getEnvelope() { requireUnlocked(); return validatePayload ? structuredClone(envelope) : envelope; }
+function assertValidPayload() { requireUnlocked(); checkedPayload(data); }
+const hasPayloadValidator = () => !!validatePayload;
 
 /**
  * Maakt een versleutelde recovery-envelop van de actuele geheugenstand zonder
@@ -411,16 +413,24 @@ async function changePassword(current, next) {
 async function decryptRemote(env) {
   requireUnlocked();
   validateEnvelope(env);
+  let plain;
   try {
-    return await c.decryptJSON(env.payload, dataKey);
+    plain = await c.decryptJSON(env.payload, dataKey);
   } catch {
     throw new Error('Het bestand op GitHub is met een andere sleutel versleuteld. Controleer het pad, of wis dit apparaat en koppel opnieuw.');
   }
+  return checkedPayload(plain);
 }
 
 /** Neemt de remote versie over (incl. wachtwoordwijziging van een ander apparaat). */
 async function adoptRemote(env, nextData, sha, { keepLocal }) {
   requireUnlocked();
+  if (validatePayload) {
+    nextData = checkedPayload(nextData);
+    env = structuredClone(env);
+    // Persist the validated snapshot, not an unchecked envelope payload.
+    keepLocal = true;
+  }
   const meta = getSyncMeta();
   envelope = meta.keyDirty
     ? { ...env, kdf: envelope.kdf, wrappedKey: envelope.wrappedKey } // lokale wachtwoordwijziging wint
@@ -454,12 +464,13 @@ function getDeviceId() {
 }
 async function captureDeletionHistory() {
   requireUnlocked();
+  assertValidPayload();
   const deletions = collectDeletions(data);
   const state = mergeSyncStates(data[SYSTEM_KEY], null);
   const before = JSON.stringify(state.deletions);
   for (const [key, time] of Object.entries(deletions)) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   if (before !== JSON.stringify(state.deletions)) {
-    data = { ...data, [SYSTEM_KEY]: state }; revision++;
+    data = checkedPayload({ ...data, [SYSTEM_KEY]: state }); revision++;
     updateSyncMeta({ dirty: true }); await persist({ reencrypt: true });
   }
 }
@@ -472,36 +483,39 @@ async function prepareSyncData() {
   state = acknowledgeDeletions(state, id);
   const nextData = applyDeletionLedger({ ...data, [SYSTEM_KEY]: state });
   if (JSON.stringify(nextData) !== JSON.stringify(data)) {
-    data = nextData; revision++;
+    data = checkedPayload(nextData); revision++;
     updateSyncMeta({ dirty: true }); await persist({ reencrypt: true });
   }
 }
 function reconcileRemoteData(remoteData, migrate) {
-  const raw = structuredClone(remoteData || {});
+  assertValidPayload();
+  const raw = structuredClone(checkedPayload(remoteData || {}));
   const state = mergeSyncStates(data?.[SYSTEM_KEY], raw[SYSTEM_KEY]);
   for (const [key, time] of Object.entries(collectDeletions(raw))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   raw[SYSTEM_KEY] = state;
-  const migrated = migrate(structuredClone(raw)) || {};
+  const migrated = checkedPayload(migrate(structuredClone(raw)) || {});
   migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
   const next = reconcileBackup(migrated, data);
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
-  return next;
+  return checkedPayload(next);
 }
 function mergeRemoteData(remoteData, migrate, appMerge) {
-  const raw = structuredClone(remoteData || {});
+  assertValidPayload();
+  const raw = structuredClone(checkedPayload(remoteData || {}));
   const state = mergeSyncStates(data?.[SYSTEM_KEY], raw[SYSTEM_KEY]);
   for (const [key, time] of Object.entries(collectDeletions(raw))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   raw[SYSTEM_KEY] = state;
-  const migrated = migrate(structuredClone(raw)) || {};
+  const migrated = checkedPayload(migrate(structuredClone(raw)) || {});
   migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
-  const next = reconcileData(data, migrated, appMerge);
+  const next = reconcileData(validatePayload ? structuredClone(data) : data, migrated, appMerge);
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
-  return next;
+  return checkedPayload(next);
 }
 function reconcileRestoredBackup(remoteData) {
-  const next = reconcileBackup(data, remoteData);
+  assertValidPayload();
+  const next = reconcileBackup(data, checkedPayload(remoteData));
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
-  return next;
+  return checkedPayload(next);
 }
 
 
@@ -557,5 +571,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, assertValidPayload, hasPayloadValidator, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
 }
