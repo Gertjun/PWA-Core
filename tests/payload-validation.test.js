@@ -294,3 +294,31 @@ test('EA-06 truly clean sync downloads changes and skips unchanged remote',async
   assert.equal(await sync.syncNow(opts),'up-to-date');assert.equal(puts,2);
  }finally{Date.now=originalNow;globalThis.fetch=originalFetch;await v.dispose()}
 });
+
+test('CEA-08 lock cancels pending password and key unlocks with and without validator',async()=>{
+ for(const useValidator of [true,false]){
+  const storage=memoryStorage();
+  const v=createVault({storagePrefix:'cea-session-'+useValidator,kdfIterations:100000,storage,...(useValidator?{validatePayload:valid}:{})});
+  try{
+   await v.create(pw,good);
+   const key=v.getDataKey(),before=storage.snapshot();
+   v.lock();
+   const unlocking=v.unlockWithPassword(pw);
+   v.lock();
+   await assert.rejects(unlocking,/sessie is intussen gewijzigd/);
+   assert.equal(v.isUnlocked(),false);
+   const byKey=v.unlockWithKey(key);
+   v.lock();
+   await assert.rejects(byKey,/sessie is intussen gewijzigd/);
+   assert.equal(v.isUnlocked(),false);
+   await v.unlockWithPassword(pw);
+   const reload=v.reloadFromStorage();
+   v.lock();
+   assert.equal(await reload,false);
+   assert.equal(v.isUnlocked(),false);
+   assert.equal(storage.snapshot(),before);
+   await v.unlockWithPassword(pw);
+   assert.deepEqual(v.getData(),good);
+  }finally{await v.dispose()}
+ }
+});
