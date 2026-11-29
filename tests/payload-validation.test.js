@@ -353,3 +353,34 @@ test('CEA-09 imports cannot overwrite concurrent edits or reopen a locked vault'
   }finally{await dst.dispose();await v.dispose()}
  }
 });
+
+test('CEA-10 metadata failure leaves existing vault and revision unchanged before sync retry',async()=>{
+ const storage=memoryStorage(),v=make(storage,'cea-meta-failure');
+ const {createSync}=await import('../js/core/sync-factory.js');
+ const originalFetch=globalThis.fetch, originalSet=storage.setItem;
+ let fail=false,puts=0;
+ try{
+  await v.create(pw,good);
+  const old=storage.getItem(v.KEYS.vault),rev=v.getRevision();
+  storage.setItem=(k,value)=>{if(fail&&k===v.KEYS.sync)throw new Error('synthetic metadata failure');originalSet(k,value)};
+  fail=true;
+  const next={records:[{id:'one',amount:42}]};
+  await assert.rejects(v.setData(next),/synthetic metadata failure/);
+  assert.equal(v.getRevision(),rev);assert.deepEqual(v.getData(),good);
+  assert.equal(storage.getItem(v.KEYS.vault),old);
+  globalThis.fetch=async (_url,opts)=>{
+   if(opts.method==='PUT'){puts++;return Response.json({content:{sha:'new-sha'}})}
+   return new Response(null,{status:404});
+  };
+  const sync=createSync({vault:v,appName:'Synthetic fixture'});
+  const opts={settings:{owner:'fixture',repo:'fixture',branch:'main',path:'vault.json',token:'synthetic'},merge:(a,b)=>({...a,...b}),migrate:d=>d};
+  await assert.rejects(sync.syncNow(opts),/synthetic metadata failure/);
+  assert.equal(puts,0);assert.equal(v.getRevision(),rev);
+  assert.equal(storage.getItem(v.KEYS.vault),old);
+  fail=false;
+  await v.setData(next);
+  assert.equal(await sync.syncNow(opts),'uploaded');
+  assert.equal(puts,1);assert.equal(v.getSyncMeta().dirty,false);
+  assert.equal(v.getData().records[0].amount,42);
+ }finally{storage.setItem=originalSet;globalThis.fetch=originalFetch;await v.dispose()}
+});
