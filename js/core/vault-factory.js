@@ -401,8 +401,8 @@ async function restoreBackup(env, password) {
   // Bewaar de verwijdergeschiedenis van de huidige kluis vóór de back-up wordt geïnstalleerd.
   const safePlain = checkedPayload(reconcileBackup(checkedPayload(plain), data));
   assertUnchanged();
-  installEnvelope(env, key, safePlain, { persisted: false });
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
+  installEnvelope(env, key, safePlain, { persisted: false });
   await persist({ reencrypt: true });
   return { sameKey };
 }
@@ -448,9 +448,12 @@ async function reset() {
 
 async function setData(next) {
   requireUnlocked();
-  data = checkedPayload(next);
-  revision++;
+  const candidate = checkedPayload(next);
+  // Mark dirty before changing memory; a failed metadata write must not
+  // leave a new revision without a queued persistence operation.
   updateSyncMeta({ dirty: true });
+  data = candidate;
+  revision++;
   await persist({ reencrypt: true });
 }
 
@@ -460,9 +463,9 @@ async function changePassword(current, next) {
   const kdf = newKdf();
   const kek = await c.passwordKey(next, c.b64ToBytes(kdf.salt), kdf.iterations);
   const wrappedKey = await c.wrapDataKey(dataKey, kek);
+  updateSyncMeta({ dirty: true, keyDirty: true });
   envelope = { ...envelope, kdf, wrappedKey, updatedAt: Date.now() };
   revision++;
-  updateSyncMeta({ dirty: true, keyDirty: true });
   await persist({ reencrypt: false });
 }
 
@@ -490,12 +493,13 @@ async function adoptRemote(env, nextData, sha, { keepLocal }) {
     keepLocal = true;
   }
   const meta = getSyncMeta();
-  envelope = meta.keyDirty
+  const candidate = meta.keyDirty
     ? { ...env, kdf: envelope.kdf, wrappedKey: envelope.wrappedKey } // lokale wachtwoordwijziging wint
     : { ...env };
+  updateSyncMeta({ sha, dirty: keepLocal });
+  envelope = candidate;
   data = nextData;
   revision++;
-  updateSyncMeta({ sha, dirty: keepLocal });
   await persist({ reencrypt: keepLocal });
 }
 
@@ -528,8 +532,10 @@ async function captureDeletionHistory() {
   const before = JSON.stringify(state.deletions);
   for (const [key, time] of Object.entries(deletions)) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   if (before !== JSON.stringify(state.deletions)) {
-    data = checkedPayload({ ...data, [SYSTEM_KEY]: state }); revision++;
-    updateSyncMeta({ dirty: true }); await persist({ reencrypt: true });
+    const candidate = checkedPayload({ ...data, [SYSTEM_KEY]: state });
+    updateSyncMeta({ dirty: true });
+    data = candidate; revision++;
+    await persist({ reencrypt: true });
   }
 }
 async function prepareSyncData() {
@@ -541,8 +547,10 @@ async function prepareSyncData() {
   state = acknowledgeDeletions(state, id);
   const nextData = applyDeletionLedger({ ...data, [SYSTEM_KEY]: state });
   if (JSON.stringify(nextData) !== JSON.stringify(data)) {
-    data = checkedPayload(nextData); revision++;
-    updateSyncMeta({ dirty: true }); await persist({ reencrypt: true });
+    const candidate = checkedPayload(nextData);
+    updateSyncMeta({ dirty: true });
+    data = candidate; revision++;
+    await persist({ reencrypt: true });
   }
 }
 // Pure preparation for opt-in sync. Neither device registration nor ledger
