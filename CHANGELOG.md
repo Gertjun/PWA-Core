@@ -2,6 +2,13 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
+## 1.5.0 – kandidaat, niet uitgebracht
+
+- Optionele synchrone app-payloadvalidator aan de vault-grens; afwijzing met generieke fout, geïsoleerde snapshots, controle van import, herstel, migratie/merge en synchronisatie.
+- Versleutelde herstelkopie voor een ontsleutelbare maar ongeldige lokale kluis, zonder schrijfbare sessie te openen.
+- Valideer sync-plannen vooraf; bescherm tegen verouderde revisies, afgebroken sessies en imports; schrijf synchronisatiemetadata vóór de betreffende geheugenmutaties.
+- Regressies voor offline/retry, opslagfouten, schone/dirty/force-sync en opt-in/legacy gedrag. Release en app-acceptatie blijven open.
+
 ## 1.4.0 – voorbereid op 25 november 2026 (publicatie volgt)
 Bevat ook de post-tag fixes die eerder als 1.3.1 werden bijgehouden (hieronder).
 

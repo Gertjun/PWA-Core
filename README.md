@@ -6,6 +6,10 @@ Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps bewaren de gekozen core-bestanden lokaal in hun eigen repository en laden ze vanaf hun eigen GitHub Pages-origin. De browser haalt tijdens runtime nooit code op uit deze repository of een CDN.
 
+## Ontwikkelkandidaat EA-06 (29 november 2026)
+
+PR #69, `feature/app-payload-validation`: optionele payloadvalidatie en generieke sessie-, import- en metadatahardening. Kandidaat v1.5.0 (unreleased). Broncommit `efed9962afbccfad17cea292561dbe6f40144410`: 190/190 Node-tests en synthetische Chrome-browsertest groen (run 46312454950). Geen publicatie, app-distributie of fysieke acceptatie. Zie `docs/APP-PAYLOAD-VALIDATION.md` voor de beperkingen en releasepoorten.
+
 ## Waar vind je wat
 
 Elk onderwerp staat op één plek (D21).

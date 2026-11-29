@@ -159,3 +159,9 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 - **Kluis:** de bestaande envelope en wachtwoord-wrapping blijven intact; import met sleutel valideert de payload vóór schrijven en weigert een bestaande of beschadigde lokale kluis. De aanroeper houdt de exclusieve sessielock. De sync-configuratie wordt via versleutelde device-settings opgeslagen.
 - **Multi-vault:** het huidige v3-contract draagt één datasleutel over. Voor Vaste Lasten moet per geautoriseerd gegevensdomein de juiste sleuteloverdracht, mapping en gedeeltelijke foutafhandeling nog worden uitgewerkt en getest; geen overdracht van niet-ontgrendelde persoonlijke kluizen.
 - **Toestemming:** opdracht tot PIN-loze volledige overdracht op 25 november 2026; implementatie binnen PR #66. Merge, release en distributies blijven afzonderlijke goedkeuringsmomenten. Het risico van blijvend bruikbare gekopieerde gegevens is op 25 november 2026 expliciet geaccepteerd door de eigenaar, vastgelegd in PR #66 en mergecommit 33c9b18.
+
+### D26 – Optionele app-payloadvalidatie aan de Core-grens (EA-06, kandidaat)
+- **Keuze:** synchrone, deterministische opt-in validator; geen app-datamodel in Core. Alleen `true` accepteert een geïsoleerde snapshot. Controle vóór mutatie en opnieuw na migratie/merge; geen wijziging in encryptieformaat.
+- **Herstel:** ongeldige bestaande kluis niet als schrijfbare sessie openen; uitsluitend wachtwoordgeautoriseerde versleutelde export, geen automatische reparatie.
+- **Reden:** centrale bescherming tegen ongeldige gegevens en behoud van bestaande apps zonder validator; sessie- en opslaghardening is generiek.
+- **Status:** implementatie in PR #69; afzonderlijke merge-, release- en app-acceptatie blijven vereist. Zie `docs/APP-PAYLOAD-VALIDATION.md`.
