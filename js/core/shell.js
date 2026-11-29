@@ -654,11 +654,36 @@ function handleIncomingPairLink() {
 // ---------- Vergrendelen / ontgrendelen ----------
 
 function showLock() {
+  $('#btn-invalid-payload-export')?.remove();
   const enrolled = bio.isEnrolled();
   $('#btn-bio-unlock').hidden = !enrolled;
   $('#lock-divider').hidden = !enrolled;
   showError('#lock-error', '');
   showScreen('lock');
+}
+
+function showPayloadRecovery() {
+  if (!vault.hasPayloadValidator() || vault.isUnlocked()) return;
+  let button = $('#btn-invalid-payload-export');
+  if (!button) {
+    button = h('button', { id: 'btn-invalid-payload-export', type: 'button', class: 'btn btn-primary' }, 'Versleutelde herstelkopie downloaden');
+    $('#lock-error').after(button);
+  }
+  button.hidden = false;
+  button.onclick = async () => {
+    const form = $('#form-unlock');
+    const { password } = formValues(form);
+    if (!password) { showError('#lock-error', 'Vul je kluiswachtwoord in om de herstelkopie te downloaden.'); return; }
+    button.disabled = true;
+    try {
+      const envelope = await vault.exportInvalidLocalEnvelope(password);
+      await saveFile(`${APP.storagePrefix}-recovery-${today()}.json`, JSON.stringify(envelope, null, 2));
+      form.reset();
+      showError('#lock-error', 'Versleutelde herstelkopie aangeboden. De oorspronkelijke kluis blijft ongewijzigd.');
+    } catch (error) {
+      showError('#lock-error', error.message || 'Herstelkopie niet beschikbaar.');
+    } finally { button.disabled = false; }
+  };
 }
 
 function wireLock() {
@@ -679,6 +704,7 @@ function wireLock() {
       }
     }).catch((err) => {
       if (!$('#btn-storage-retry')) showError('#lock-error', err.message);
+      if (err instanceof vault.PayloadValidationError) showPayloadRecovery();
     });
   });
 
@@ -708,7 +734,8 @@ async function biometricUnlock({ auto = false } = {}) {
     });
   } catch (err) {
     const quiet = auto && (err?.name === 'NotAllowedError' || err?.name === 'AbortError');
-    if (!quiet) showError('#lock-error', bioMessage(err));
+    if (!quiet) showError('#lock-error', err instanceof vault.PayloadValidationError ? err.message : bioMessage(err));
+    if (err instanceof vault.PayloadValidationError) showPayloadRecovery();
   } finally {
     bioBusy = false;
   }

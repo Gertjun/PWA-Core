@@ -33,6 +33,8 @@ Optioneel (vanaf 1.4.0): `defaultOwner` en `defaultRepo`, waarmee de schil eigen
 
 De drie modulaire apps gebruiken dezelfde configuratiestructuur en dezelfde waarden voor de generieke instellingen. Hun eigen naam, versie, opslagprefix en datapad verschillen. De huidige opslagprefixen zijn `mw4-camo`, `energieverbruik` en `games-backlog`.
 
+Optioneel in de EA-06 kandidaat: `APP.validatePayload`, een synchrone, deterministische functie die uitsluitend `true` retourneert voor geldige payloads. De singleton en de factory ondersteunen hetzelfde opt-in contract. De validator krijgt een geïsoleerde kopie; hij mag geen gegevens loggen, geen I/O uitvoeren en geen migratie uitvoeren. Zonder validator blijft het bestaande gedrag behouden. Valideer ook ondersteunde oudere schema's, inclusief toegestane Core-metadata; migratie-uitvoer wordt opnieuw gecontroleerd. De standaard lock-UI biedt bij een validatiefout een wachtwoordgeautoriseerde versleutelde herstelkopie aan. De kluis blijft vergrendeld. De functie `exportInvalidLocalEnvelope(password)` schrijft niets en geeft uitsluitend de oorspronkelijke versleutelde envelop terug. Dit is geen reparatie van gegevens. App-eigen shells moeten dit fout- en herstelcontract zelf aansluiten.
+
 ### 2.2 App-contract: js/app.js
 
 De schil importeert `app` uit `../app.js`. Verplichte eigenschappen:
