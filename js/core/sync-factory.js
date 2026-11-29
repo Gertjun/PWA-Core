@@ -47,12 +47,26 @@ async function run(opts, attempt = 0) {
 
 async function upload(gh, sha, message) {
   await vault.flush();
+  vault.assertValidPayload?.();
   const rev = vault.getPersistedRevision();
   const newSha = await gh.putFile(vault.getEnvelope(), sha, `${appName}: ${message}`);
   vault.markSynced(newSha, rev);
 }
 
 async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity }) {
+  if (vault.hasPayloadValidator?.()) {
+    vault.assertValidPayload();
+    await vault.flush();
+    const before = vault.getRevision();
+    const remote = await gh.getFile();
+    const plain = remote ? await vault.decryptRemote(remote.envelope) : null;
+    if (remote && (plain?.schema ?? 0) > schemaVersion) throw new UpdateRequiredError();
+    if (vault.getRevision() !== before) throw new ConflictError();
+    const plan = vault.planValidatedSync({ remoteData: plain, remoteSha: remote?.sha ?? null, merge, migrate, expectedRevision: before });
+    if (!plan || !await vault.commitValidatedSync(plan, remote?.envelope, remote?.sha ?? null)) throw new ConflictError();
+    if (plan.outcome !== 'up-to-date') await upload(gh, remote?.sha ?? null, plan.outcome);
+    return plan.outcome;
+  }
   await vault.prepareSyncData();
   await vault.flush();
   const startRev = vault.getRevision();

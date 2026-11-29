@@ -20,14 +20,14 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 let remote = null, sha = 'synthetic-sha-0', offline = false, revision = 0;
 let stage = 'startup';
 const errors = [];
-async function makePage() {
+async function makePage({ validator = false } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) {
       const path = url.pathname;
       if (path === '/' || path === '/index.html') return route.fulfill({ contentType:'text/html', body:await readFile('tests/browser-pairing/index.html','utf8') });
-      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify(config) });
+      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify(config)+(validator ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '') });
       if (path === '/js/main.js') return route.fulfill({ contentType:'text/javascript', body:"import { start } from './core/shell.js'; start().catch(e=>{document.body.textContent='Fixture start failed'; throw e;});" });
       if (path === '/js/app.js') return route.fulfill({ contentType:'text/javascript', body:app });
       if (/^\/js\/core\/[a-z0-9-]+\.js$/.test(path) || path === '/css/base.css') {
@@ -154,8 +154,49 @@ try {
   assert.equal(await existing.locator('#form-setup-link').isVisible(),false);
   assert.equal(await existing.evaluate(p=>localStorage.getItem(p+':vault'),prefix),before);
   assert.match(await existing.locator('#toast').textContent(),/al een kluis/);
+  stage='invalid local vault recovery';
+  const recovery = await makePage({validator:true});
+  await recovery.goto(origin);
+  await visible(recovery,'#form-setup-new');
+  // Create an authentic encrypted legacy envelope using a separate synthetic
+  // factory instance without the new opt-in validator.
+  const original = await recovery.evaluate(async ({prefix,password})=>{
+    const {createVault}=await import('/js/core/vault-factory.js');
+    const source=createVault({storagePrefix:prefix+'-legacy',kdfIterations:100000});
+    try{
+      await source.create(password,{schema:1,marker:42});
+      const raw=JSON.stringify(source.getEnvelope());
+      localStorage.setItem(prefix+':vault',raw);
+      return raw;
+    }finally{await source.reset();await source.dispose()}
+  },{prefix,password});
+  await recovery.reload();
+  await visible(recovery,'#form-unlock');
+  await recovery.locator('#form-unlock [name=password]').fill(password);
+  await recovery.locator('#form-unlock button[type=submit]').click();
+  await visible(recovery,'#btn-invalid-payload-export');
+  assert.match(await recovery.locator('#lock-error').textContent(),/gegevenscontract/);
+  assert.equal(await recovery.locator('#screen-app').isVisible(),false);
+  assert.equal(await recovery.evaluate(p=>localStorage.getItem(p+':vault'),prefix),original);
+  stage='invalid vault recovery wrong password';
+  await recovery.locator('#form-unlock [name=password]').fill('Wrong-synthetic-password');
+  await recovery.locator('#btn-invalid-payload-export').click();
+  await recovery.waitForFunction(()=>!document.querySelector('#btn-invalid-payload-export').disabled);
+  assert.match(await recovery.locator('#lock-error').textContent(),/Onjuist wachtwoord/);
+  stage='invalid vault recovery download';
+  await recovery.locator('#form-unlock [name=password]').fill(password);
+  const downloading=recovery.waitForEvent('download',{timeout:10000});
+  await recovery.locator('#btn-invalid-payload-export').click();
+  const download=await downloading;
+  assert.match(download.suggestedFilename(),/recovery-.*\.json$/);
+  const downloaded=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.deepEqual(downloaded,JSON.parse(original));
+  assert.equal(await recovery.evaluate(p=>localStorage.getItem(p+':vault'),prefix),original);
+  assert.equal(await recovery.locator('#screen-app').isVisible(),false);
+  assert.equal(await recovery.evaluate(async()=> (await import('/js/core/vault.js')).isUnlocked()),false);
+  await recovery.context().close();
   assert.equal(errors.length,0,'unexpected browser error');
-  console.log('PASS: synthetic browser QR, offline retry, password fallback and existing-vault guard');
+  console.log('PASS: synthetic browser QR, offline retry, password fallback, existing-vault guard and encrypted recovery');
 } catch (error) {
   // Avoid dumping locator values, links, or secret material in CI logs.
   console.error('Browser pairing smoke test failed at stage:',stage,'(',error.name,')');

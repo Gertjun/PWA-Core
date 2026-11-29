@@ -3,12 +3,12 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt: 25 november 2026 · laatste tag v1.3.0, `main` v1.4.0 geïntegreerd; publicatie nog open
+Bijgewerkt: 29 november 2026 · tag v1.4.0 geverifieerd; v1.5.0 kandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #13. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #14. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #1 **v1.4.0 uitbrengen** — Na geslaagde merge van de koppel-PR (D24/D25) de post-tag fixes uit PR #58, #59 en #60 samen met de nieuwe koppelflow als v1.4.0 uitbrengen, in plaats van een losse v1.3.1. Daarna per app een afzonderlijke distributie-PR (#9–#11).
+- #1 **v1.4.0 releasebewijs completeren** — Tag en released manifest bestaan; controleer release-assets en immutability afzonderlijk.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
 
 ## Eén koppelflow in alle apps (D24/D25)
@@ -18,6 +18,7 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #12 **Acceptatie koppelen** — Eerst synthetische integrale browsertest met fictieve data en nagebootste GitHub API: v3 QR/tekst zonder PIN/wachtwoord, fragment opschonen, juiste kluis, foutieve sleutel, verlopen code, bestaande/beschadigde lokale kluis, offline/netwerk- en opslagfouten, lokale replay, legacy v2 en handmatige import. Daarna per app op iPhone en laptop: camera, Safari versus geïnstalleerde PWA, passkey bestaand/nieuw, wachtwoord-terugval, herinstallatie, offline en bestaande kluis. Geen echte tokens in tests of logs. 
 
 ## Audit-nazorg
+- #13 **App-specifieke validatie aan de Core-opslaggrens (EA-06)** — [Issue #68](https://github.com/Gertjun/PWA-Core/issues/68). Optioneel backwards-compatible contract, vóór opslag, import, herstel en sync. Zie [ontwerp en acceptatie](docs/APP-PAYLOAD-VALIDATION.md). CEA-01 t/m CEA-10 geïmplementeerd; 190/190 Node-tests en synthetische browsertest groen op efed996 (run 46312454950). Open: definitieve review, publicatievoorwaarden en finale CI (21 checksums groen op 41d681b), afzonderlijk merge-/releaseakkoord, Cryptotracker-integratie en app-praktijkacceptatie. Cryptotracker PR #88 blijft een afzonderlijke acceptatiepoort.
 - #2 **F08: legacy-opruiming op apparaten bevestigen** — De codefix is uitgevoerd; nog bevestigen dat oude gegevens op de apparaten zijn opgeruimd.
 - #6 **Cryptotracker: aanvullende read-only audit afronden** — Legacy plaintext-opruiming blijft een expliciete gebruikershandeling na geverifieerde migratie.
 
