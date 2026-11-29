@@ -322,3 +322,34 @@ test('CEA-08 lock cancels pending password and key unlocks with and without vali
   }finally{await v.dispose()}
  }
 });
+
+test('CEA-09 imports cannot overwrite concurrent edits or reopen a locked vault',async()=>{
+ for(const useValidator of [true,false]){
+  const storage=memoryStorage();
+  const v=createVault({storagePrefix:'cea-import-race-'+useValidator,kdfIterations:100000,storage,...(useValidator?{validatePayload:valid}:{})});
+  const dst=createVault({storagePrefix:'cea-key-import-race-'+useValidator,kdfIterations:100000,storage:memoryStorage(),...(useValidator?{validatePayload:valid}:{})});
+  try{
+   await v.create(pw,good);
+   const env=v.getEnvelope(),key=v.getDataKey();
+   const importing=v.importEnvelope(env,pw);
+   const rejected=assert.rejects(importing,/sessie is intussen gewijzigd/);
+   const latest={records:[{id:'one',amount:42}]};
+   await v.setData(latest);await rejected;
+   assert.deepEqual(v.getData(),latest);
+   const before=storage.snapshot();
+   const locking=v.importEnvelope(env,pw);
+   v.lock();
+   await assert.rejects(locking,/sessie is intussen gewijzigd/);
+   assert.equal(v.isUnlocked(),false);
+   assert.equal(storage.snapshot(),before);
+   const pairing=dst.importEnvelopeWithKey(env,key,{deviceSettings:{test:true},syncMeta:{dirty:true}});
+   dst.lock();
+   await assert.rejects(pairing,/sessie is intussen gewijzigd/);
+   assert.equal(dst.isUnlocked(),false);assert.equal(dst.hasVault(),false);
+   await dst.importEnvelopeWithKey(env,key);
+   assert.deepEqual(dst.getData(),good);
+   await v.unlockWithPassword(pw);
+   assert.deepEqual(v.getData(),latest);
+  }finally{await dst.dispose();await v.dispose()}
+ }
+});
