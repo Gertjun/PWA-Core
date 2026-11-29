@@ -61,6 +61,7 @@ const FORMAT_VERSION = 1;
 let dataKey = null;
 let data = null;
 let envelope = null;
+let sessionEpoch = 0;
 let revision = 0;          // telt lokale wijzigingen
 let persistedRevision = 0; // welke wijziging nu in `envelope` staat
 let queue = Promise.resolve();
@@ -281,18 +282,33 @@ async function create(password, initialData) {
   await persist({ reencrypt: true });
 }
 
+// An explicit lock cancels pending unlocks; a newer operation or local edit
+// must not be overwritten by an older asynchronous decryption.
+function assertSessionUnchanged(epoch, rev) {
+  assertActive();
+  if (sessionEpoch !== epoch || revision !== rev) throw new Error('De kluissessie is intussen gewijzigd.');
+}
+
 async function unlockWithPassword(password) {
+  const epoch = sessionEpoch, rev = revision;
   await flush();
+  assertSessionUnchanged(epoch, rev);
   const env = load(KEYS.vault);
   const { key, plain } = await openEnvelope(env, password);
-  installEnvelope(env, key, checkedPayload(plain));
+  const next = checkedPayload(plain);
+  assertSessionUnchanged(epoch, rev);
+  installEnvelope(env, key, next);
 }
 
 async function unlockWithKey(key) {
+  const epoch = sessionEpoch, rev = revision;
   await flush();
+  assertSessionUnchanged(epoch, rev);
   const env = load(KEYS.vault);
   validateEnvelope(env);
-  installEnvelope(env, key, checkedPayload(await c.decryptJSON(env.payload, key)));
+  const next = checkedPayload(await c.decryptJSON(env.payload, key));
+  assertSessionUnchanged(epoch, rev);
+  installEnvelope(env, key, next);
 }
 
 /** Bestaande kluis (bijv. van GitHub) op dit apparaat installeren. */
@@ -392,19 +408,25 @@ async function restoreBackup(env, password) {
  */
 async function reloadFromStorage() {
   if (!dataKey) return false;
+  const epoch = sessionEpoch, rev = revision, key = dataKey;
   await flush();
+  if (sessionEpoch !== epoch || revision !== rev) return false;
   const env = load(KEYS.vault);
   try {
     validateEnvelope(env);
-    installEnvelope(env, dataKey, checkedPayload(await c.decryptJSON(env.payload, dataKey)));
+    const next = checkedPayload(await c.decryptJSON(env.payload, key));
+    assertSessionUnchanged(epoch, rev);
+    installEnvelope(env, key, next);
     return true;
   } catch {
-    lock();
+    // A stale reload must not lock a newer session.
+    if (sessionEpoch === epoch && revision === rev) lock();
     return false;
   }
 }
 
 function lock() {
+  sessionEpoch++;
   dataKey = null; data = null;
 }
 
