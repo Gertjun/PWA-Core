@@ -313,12 +313,16 @@ async function unlockWithKey(key) {
 
 /** Bestaande kluis (bijv. van GitHub) op dit apparaat installeren. */
 async function importEnvelope(env, password) {
-  if (validatePayload) env = structuredClone(env);
+  const epoch = sessionEpoch, rev = revision;
+  const previous = storage.getItem(KEYS.vault);
+  env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
-  checkedPayload(plain);
+  const next = checkedPayload(plain);
   await flush();
+  assertSessionUnchanged(epoch, rev);
+  if (storage.getItem(KEYS.vault) !== previous) throw new Error('De kluis is intussen gewijzigd.');
   save(KEYS.vault, env);
-  installEnvelope(env, key, plain);
+  installEnvelope(env, key, next);
 }
 
 /** Importeert uitsluitend in een lege kluis, met een reeds geautoriseerde datasleutel.
@@ -326,6 +330,7 @@ async function importEnvelope(env, password) {
  */
 async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}) {
   assertActive();
+  const epoch = sessionEpoch, rev = revision;
   if (key?.type !== 'secret' || key.algorithm?.name !== 'AES-GCM' ||
       key.algorithm.length !== 256 || !key.extractable ||
       !key.usages.includes('encrypt') || !key.usages.includes('decrypt')) {
@@ -343,7 +348,7 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
   const deviceBox = deviceSettings === undefined ? undefined : await c.encryptJSON(deviceSettings, key);
   const meta = syncMeta === undefined ? undefined : structuredClone(syncMeta);
   await flush();
-  assertActive();
+  assertSessionUnchanged(epoch, rev);
   assertEmpty();
   // Commit the vault last. Until then a failed setup can be retried.
   // Preserve any pre-existing auxiliary records, even if corrupt.
