@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "coreVersion": "1.5.0",
-  "releaseStatus": "unreleased",
+  "releaseStatus": "released",
   "source": {
     "repository": "Gertjun/PWA-Core",
-    "ref": "feature/app-payload-validation",
-    "commit": "0f16072f83080055e8d95fb221a8d6921c515789"
+    "ref": "main",
+    "commit": "c40fbfa9f938366a3661238c3d29cef81677f225"
   },
   "allowlist": [
     "css/base.css",

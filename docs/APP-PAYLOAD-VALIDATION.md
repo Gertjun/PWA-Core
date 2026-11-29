@@ -49,3 +49,7 @@ CEA-01 t/m CEA-10: plan/commit en stale-revisioncontrole; eenmalige merge; herst
 - Geen fysieke Safari/iOS/iPadOS/Windows-passkey- of offline service-worker-acceptatie in deze run. Per app volgt integratie met schema/legacy-validator en eigen tests.
 - Metadata en kluisopslag zijn afzonderlijke Storage-writes; geen algemene atomische transactie. De metadatafouttest dekt afwijzing vóór mutatie en upload, niet alle mogelijke crashvensters of een mislukte bevestiging na succesvolle PUT.
 - Geen merge, tag, release of app-distributie zonder afzonderlijk akkoord.
+
+## Technische acceptatie en merge
+
+De eigenaar accepteerde EA-06 technisch op 29 november 2026 op `3c8a97ad8f617f71469ea901bb62e1359d59f74a`, inclusief de vastgelegde beperkingen. PR #69 is gemerged naar `c40fbfa9f938366a3661238c3d29cef81677f225`. GitHub-compare toont nul gewijzigde bestanden tussen kandidaat en mergecommit. De eigenaar bevestigde groene CI na merge; de connector gaf geen afzonderlijke post-merge status terug. De releasevoorbereidings-PR zet uitsluitend het manifest gereed; dit publiceert niets. Fysieke platformacceptatie, release-immutability en afzonderlijk publicatieakkoord blijven vereist.
