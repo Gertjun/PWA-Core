@@ -223,6 +223,24 @@ async function createDeviceSettingsRecovery(value) {
 }
 function getDataKey() { requireUnlocked(); return dataKey; }
 
+// Expliciete herstelroute voor een bestaande, ontsleutelbare maar ongeldige kluis.
+ // Geeft alleen de originele versleutelde envelop terug, zonder een sessie te openen.
+async function exportInvalidLocalEnvelope(password) {
+  assertActive();
+  if (!validatePayload || isUnlocked()) throw new Error('Herstelkopie is alleen beschikbaar voor een vergrendelde kluis met gegevensvalidator.');
+  await flush();
+  const raw = storage.getItem(KEYS.vault);
+  const env = JSON.parse(raw);
+  const { plain } = await openEnvelope(env, password);
+  try { checkedPayload(plain); }
+  catch (error) {
+    if (!(error instanceof PayloadValidationError)) throw error;
+    if (isUnlocked() || storage.getItem(KEYS.vault) !== raw) throw new Error('De kluis is intussen gewijzigd.');
+    return structuredClone(env);
+  }
+  throw new Error('De kluis bevat geldige gegevens; gebruik de normale back-upfunctie.');
+}
+
 function newKdf() {
   return { name: 'PBKDF2-SHA256', iterations: kdfIterations, salt: c.bytesToB64(c.randomBytes(16)) };
 }
@@ -267,14 +285,14 @@ async function unlockWithPassword(password) {
   await flush();
   const env = load(KEYS.vault);
   const { key, plain } = await openEnvelope(env, password);
-  installEnvelope(env, key, plain);
+  installEnvelope(env, key, checkedPayload(plain));
 }
 
 async function unlockWithKey(key) {
   await flush();
   const env = load(KEYS.vault);
   validateEnvelope(env);
-  installEnvelope(env, key, await c.decryptJSON(env.payload, key));
+  installEnvelope(env, key, checkedPayload(await c.decryptJSON(env.payload, key)));
 }
 
 /** Bestaande kluis (bijv. van GitHub) op dit apparaat installeren. */
@@ -344,11 +362,12 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
 /** Back-up terugzetten. Overschrijft daarna ook de versie op GitHub. */
 async function restoreBackup(env, password) {
   requireUnlocked();
+  if (validatePayload) env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
   const sameKey = await c.sameKey(key, dataKey);
   await flush();
   // Bewaar de verwijdergeschiedenis van de huidige kluis vóór de back-up wordt geïnstalleerd.
-  const safePlain = reconcileBackup(plain, data);
+  const safePlain = checkedPayload(reconcileBackup(checkedPayload(plain), data));
   installEnvelope(env, key, safePlain, { persisted: false });
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
   await persist({ reencrypt: true });
@@ -365,7 +384,7 @@ async function reloadFromStorage() {
   const env = load(KEYS.vault);
   try {
     validateEnvelope(env);
-    installEnvelope(env, dataKey, await c.decryptJSON(env.payload, dataKey));
+    installEnvelope(env, dataKey, checkedPayload(await c.decryptJSON(env.payload, dataKey)));
     return true;
   } catch {
     lock();
@@ -571,5 +590,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, assertValidPayload, hasPayloadValidator, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
 }

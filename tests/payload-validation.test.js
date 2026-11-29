@@ -77,3 +77,37 @@ test('EA-06 remote decryption, reconciliation and adoption reject invalid data',
   assert.equal(storage.getItem(v.KEYS.vault),JSON.parse(before).find(([k])=>k===v.KEYS.vault)[1]);
  }finally{await v.dispose()}
 });
+
+test('EA-06 invalid existing vault remains locked and export preserves encrypted bytes',async()=>{
+ const storage=memoryStorage();
+ const legacy=createVault({storagePrefix:'ea06-recovery',kdfIterations:100000,storage});
+ await legacy.create(pw,bad);
+ const key=legacy.getDataKey(), original=legacy.getEnvelope();
+ await legacy.dispose();
+ const v=make(storage,'ea06-recovery');
+ try{
+   const before=storage.snapshot(),rev=v.getRevision();
+   await assert.rejects(v.unlockWithPassword(pw),PayloadValidationError);
+   await assert.rejects(v.unlockWithKey(key),PayloadValidationError);
+   assert.equal(v.isUnlocked(),false);
+   assert.equal(v.getRevision(),rev);
+   await assert.rejects(v.exportInvalidLocalEnvelope('wrong password'));
+   assert.deepEqual(await v.exportInvalidLocalEnvelope(pw),original);
+   assert.equal(storage.snapshot(),before);
+   assert.equal(v.isUnlocked(),false);
+ }finally{await v.dispose()}
+});
+test('EA-06 invalid historical backup leaves unlocked vault and metadata unchanged',async()=>{
+ const storage=memoryStorage(),v=make(storage,'ea06-restore');
+ const legacy=createVault({storagePrefix:'ea06-bad-backup',kdfIterations:100000,storage:memoryStorage()});
+ try{
+   await v.create(pw,good);await legacy.create(pw,bad);
+   const before=storage.snapshot(),rev=v.getRevision();
+   await assert.rejects(v.restoreBackup(legacy.getEnvelope(),pw),PayloadValidationError);
+   assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+   assert.deepEqual(v.getData(),good);
+   await legacy.setData(good);
+   assert.equal((await v.restoreBackup(legacy.getEnvelope(),pw)).sameKey,false);
+   assert.equal(valid(v.getData()),true);
+ }finally{await legacy.dispose();await v.dispose()}
+});
