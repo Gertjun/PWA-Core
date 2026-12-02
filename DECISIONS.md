@@ -165,3 +165,9 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 - **Herstel:** ongeldige bestaande kluis niet als schrijfbare sessie openen; uitsluitend wachtwoordgeautoriseerde versleutelde export, geen automatische reparatie.
 - **Reden:** centrale bescherming tegen ongeldige gegevens en behoud van bestaande apps zonder validator; sessie- en opslaghardening is generiek.
 - **Status:** implementatie in PR #69; afzonderlijke merge-, release- en app-acceptatie blijven vereist. Zie `docs/APP-PAYLOAD-VALIDATION.md`.
+
+### D27 – Optionele synchronisatiedetails per kluis (2 december 2026)
+
+- Apps kiezen de nieuwe knopbediening via `APP.syncDetails`. Eigen shells kunnen dezelfde statusafleiding per kluis gebruiken.
+- Bevestigingstijd, domeinmutatietijd en wachtende lokale writes krijgen een eigen betekenis. Alleen de app kent de domeingebeurtenissen. De resolver vult nooit ontbrekende geschiedenis aan.
+- Core houdt de bestaande payloadgrens en revisiecontrole. Een uploadbevestiging kan een later lokaal herstel niet afvinken. De 21 distributiepaden blijven gelijk.

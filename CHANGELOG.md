@@ -2,12 +2,20 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.5.0 – kandidaat, niet uitgebracht
+## 1.6.0 – ontwikkelkandidaat
+
+- Optionele synchronisatiedialoog met laatst bevestigde synchronisatie, app-specifieke mutatietijd, lokale status en een aparte handmatige actie.
+- Bevestig uitsluitend een upload van de gereconcilieerde, lokaal opgeslagen revisie. Een later herstel blijft bestemd voor de volgende sync, ook wanneer een eerdere upload bevestigt.
+- Behoud de laatst bevestigde tijd bij offline gebruik of een fout en wis de tijd bij een nieuw verbindingsdoel. Toon vaste foutmeldingen in de shell.
+
+- Optionele Core-thema’s, gedeelde grafiekstijlen en een toegankelijke kaart voor grafiekvergroting en privacymodus.
+
+## 1.5.0 – uitgebracht op 29 november 2026
 
 - Optionele synchrone app-payloadvalidator aan de vault-grens; afwijzing met generieke fout, geïsoleerde snapshots, controle van import, herstel, migratie/merge en synchronisatie.
 - Versleutelde herstelkopie voor een ontsleutelbare maar ongeldige lokale kluis, zonder schrijfbare sessie te openen.
 - Valideer sync-plannen vooraf; bescherm tegen verouderde revisies, afgebroken sessies en imports; schrijf synchronisatiemetadata vóór de betreffende geheugenmutaties.
-- Regressies voor offline/retry, opslagfouten, schone/dirty/force-sync en opt-in/legacy gedrag. Release en app-acceptatie blijven open.
+- Regressies voor offline/retry, opslagfouten, schone/dirty/force-sync en opt-in/legacy gedrag. App-acceptatie wordt per afnemer bijgehouden.
 
 ## 1.4.0 – tag geverifieerd op 29 november 2026 (release-assets niet opnieuw gecontroleerd)
 Bevat ook de post-tag fixes die eerder als 1.3.1 werden bijgehouden (hieronder).
