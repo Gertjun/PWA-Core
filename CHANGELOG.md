@@ -8,6 +8,8 @@ Wijzigingen aan de centrale kern en distributiecontracten.
 - Bevestig uitsluitend een upload van de gereconcilieerde, lokaal opgeslagen revisie. Een later herstel blijft bestemd voor de volgende sync, ook wanneer een eerdere upload bevestigt.
 - Behoud de laatst bevestigde tijd bij offline gebruik of een fout en wis de tijd bij een nieuw verbindingsdoel. Toon vaste foutmeldingen in de shell.
 
+- Optionele Core-thema’s, gedeelde grafiekstijlen en een toegankelijke kaart voor grafiekvergroting en privacymodus.
+
 ## 1.5.0 – uitgebracht op 29 november 2026
 
 - Optionele synchrone app-payloadvalidator aan de vault-grens; afwijzing met generieke fout, geïsoleerde snapshots, controle van import, herstel, migratie/merge en synchronisatie.

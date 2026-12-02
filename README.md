@@ -28,6 +28,8 @@ Bijgewerkt op 2 december 2026.
 - Cryptotracker pint v1.5.0. Template, Vaste Lasten, Energieverbruik, Games Backlog en MW4-CAMO pinnen v1.4.0 volgens de geaccepteerde [fase-0-nulmeting](https://github.com/Gertjun/PWA-Core/pull/71).
 - De v1.6.0-kandidaat voegt een optioneel synchronisatiecontract en bescherming tegen achterhaalde uploadbevestigingen toe. [Fase 1 en acceptatiebewijs](docs/improvement-program/FASE-1.md)
 
+- Fase 2 voegt de gedeelde grafische standaard toe aan dezelfde ontwikkelkandidaat. [Thema’s, grafiekcontract en acceptatie](docs/improvement-program/FASE-2.md)
+
 ## Principes
 
 - Apps bevatten core-bestanden lokaal op hun eigen origin.

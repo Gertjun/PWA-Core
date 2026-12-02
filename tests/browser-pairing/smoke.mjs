@@ -68,6 +68,84 @@ async function makePage({ validator = false, details = false } = {}) {
   return page;
 }
 const visible = (page, selector) => page.locator(selector).waitFor({state:'visible',timeout:15000});
+async function checkVisualStandard(page) {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(origin);
+  await visible(page, '#form-setup-new');
+  const measured = await page.evaluate(async () => {
+    const { chartCard, contentStatus } = await import('/js/core/ui.js');
+    document.body.replaceChildren();
+    const chart = chartCard({ title: 'Synthetische grafiek', render(host, { expanded }) {
+      const div = document.createElement('p');
+      div.textContent = expanded ? 'Voorbeeldwaarde 314' : 'Voorbeeldwaarde 159';
+      host.append(div);
+    } });
+    const label = document.createElement('label');
+    label.className = 'field';
+    label.append('Voorbeeldinvoer', document.createElement('input'));
+    chart.element.append(label);
+    document.body.append(chart.element, contentStatus('error', 'Voorbeeldfout'));
+    window.setChartPrivate = chart.setPrivate;
+    const element = chart.element;
+    const canvas = document.createElement('canvas').getContext('2d');
+    function luminance(property) {
+      const color = getComputedStyle(element).getPropertyValue(property).trim();
+      const probe = document.createElement('span');
+      probe.style.color = color || 'black';
+      element.append(probe);
+      canvas.fillStyle = getComputedStyle(probe).color;
+      probe.remove();
+      canvas.fillRect(0, 0, 1, 1);
+      const channels = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => {
+        const c = n / 255;
+        return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+    }
+    function ratio(a, b) {
+      const x = luminance(a), y = luminance(b);
+      return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+    }
+    const result = {};
+    for (const theme of ['light', 'dark', 'black', 'navy', 'soft', 'contrast']) {
+      document.documentElement.dataset.pwaTheme = theme;
+      result[theme] = {
+        text: ratio('--text', '--surface'), muted: ratio('--muted', '--surface'),
+        accent: ratio('--accent', '--surface'), danger: ratio('--danger', '--surface'),
+        ok: ratio('--ok', '--surface'), warn: ratio('--warn', '--surface'),
+        border: ratio('--border', '--surface'), button: ratio('--accent-contrast', '--accent')
+      };
+    }
+    document.documentElement.style.fontSize = '200%';
+    document.body.style.fontSize = '100%';
+    return result;
+  });
+  for (const [theme, ratios] of Object.entries(measured)) {
+    for (const [part, ratio] of Object.entries(ratios)) {
+      assert.ok(ratio >= (part === 'border' ? 3 : 4.5), `${theme}/${part}: ${ratio}`);
+    }
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const button = page.getByRole('button', { name: 'Grafiek vergroten' });
+  assert.ok((await button.boundingBox()).height >= 44);
+  assert.ok((await page.getByRole('textbox', { name: 'Voorbeeldinvoer' }).boundingBox()).height >= 44);
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Synthetische grafiek' });
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await button.evaluate(el => document.activeElement === el));
+  await button.click();
+  await dialog.waitFor();
+  await page.evaluate(() => window.setChartPrivate(true));
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.getByText(/Voorbeeldwaarde/).count(), 0);
+  assert.equal(await button.isVisible(), false);
+  assert.match(await page.getByRole('status').textContent(), /Grafiek verborgen/);
+  await page.context().close();
+}
+
 try {
   stage='source create';
   const source = await makePage({ details: true });
@@ -260,8 +338,10 @@ try {
   assert.equal(await recovery.locator('#screen-app').isVisible(),false);
   assert.equal(await recovery.evaluate(async()=> (await import('/js/core/vault.js')).isUnlocked()),false);
   await recovery.context().close();
+  stage='grafische standaard en toegankelijkheid';
+  await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');
-  console.log('PASS: synthetische browsertest voor synchronisatiedetails, fout en retry, offline, oude sync-knop, QR, wachtwoord en versleuteld herstel');
+  console.log('PASS: synthetische browsertest voor synchronisatiedetails, fout en retry, offline, oude sync-knop, QR, wachtwoord, versleuteld herstel en grafische standaard');
 } catch (error) {
   // Avoid dumping locator values, links, or secret material in CI logs.
   console.error('Browser pairing smoke test failed at stage:',stage,'(',error.name,')');
