@@ -63,6 +63,7 @@ let data = null;
 let envelope = null;
 let sessionEpoch = 0;
 let revision = 0;          // telt lokale wijzigingen
+let restoreRevision = 0;   // koppelt een herstel aan de upload die het mag bevestigen
 let persistedRevision = 0; // welke wijziging nu in `envelope` staat
 let queue = Promise.resolve();
 const writeErrors = new Map();
@@ -403,6 +404,7 @@ async function restoreBackup(env, password) {
   assertUnchanged();
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
   installEnvelope(env, key, safePlain, { persisted: false });
+  restoreRevision = revision;
   await persist({ reencrypt: true });
   return { sameKey };
 }
@@ -507,7 +509,8 @@ function markSynced(sha, uploadedRevision) {
   const stillDirty = revision !== uploadedRevision;
   const meta = getSyncMeta();
   updateSyncMeta({
-    sha, dirty: stillDirty, keyDirty: stillDirty && meta.keyDirty, force: false, lastSyncAt: Date.now(),
+    sha, dirty: stillDirty, keyDirty: stillDirty && meta.keyDirty,
+    force: meta.force && restoreRevision > uploadedRevision, lastSyncAt: Date.now(),
   });
 }
 

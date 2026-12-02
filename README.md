@@ -2,13 +2,9 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status: v1.4.0 is de laatst geverifieerde bestaande tag; v1.5.0 is een ontwikkelkandidaat.** De eerste stabiele basis was v1.0.0.
+**Status:** [v1.5.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.5.0) is de laatst gepubliceerde versie. De eerste stabiele basis was v1.0.0.
 
-PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps bewaren de gekozen core-bestanden lokaal in hun eigen repository en laden ze vanaf hun eigen GitHub Pages-origin. De browser haalt tijdens runtime nooit code op uit deze repository of een CDN.
-
-## Ontwikkelkandidaat EA-06 (29 november 2026)
-
-PR #69, `feature/app-payload-validation`: optionele payloadvalidatie en generieke sessie-, import- en metadatahardening. Kandidaat v1.5.0 (unreleased). Broncommit `efed9962afbccfad17cea292561dbe6f40144410`: 190/190 Node-tests en synthetische Chrome-browsertest groen (run 46312454950). Geen publicatie, app-distributie of fysieke acceptatie. Zie `docs/APP-PAYLOAD-VALIDATION.md` voor de beperkingen en releasepoorten.
+PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
 ## Waar vind je wat
 
@@ -26,17 +22,11 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-Bijgewerkt: 29 november 2026. Dit blok wordt aan het eind van elke sessie overschreven.
+Bijgewerkt op 2 december 2026.
 
-- Historische app-pin (stand 25 november): `v1.3.0`
-- Tag/source commit: `fd47638355d975d85dfc376b07810b4b0e4b2a63`
-- Manifest-SHA256 die door de vijf app-lockfiles wordt gepind: `141e78258aaa54dce8778f7b0c2344ca2375a41568bbbfd4a6138551432abac3`
-- De tag en de v1.3.0-manifest zijn gecontroleerd. GitHub Release-assets en release-immutability konden in deze audit niet onafhankelijk worden bevestigd.
-- PR #66 gemerged op 25 november 2026 (`33c9b18`); v1.4.0 bevat ook de post-tag fixes uit PR #58, #59 en #60. CI op main groen (run 45597175865); 169 Node-tests en integrale Chrome-browsertest geslaagd. Risico D25 expliciet geaccepteerd. De v1.4.0-tag en het released manifest zijn op 29 november gecontroleerd; release-assets, immutability en fysieke acceptatie zijn niet opnieuw bevestigd.
-- Audit: F01–F03, F05 en F09–F11 opgelost; F04 (gedeelde GitHub Pages-origin) bewust geaccepteerd (D18); F06 en F07 gecontroleerd; F08 codefix uitgevoerd, opruiming op apparaten nog niet bevestigd (ROADMAP #2).
-- Schil per app (D23): MW4-CAMO, Energieverbruik en Games Backlog gebruiken de schil uit Core; Cryptotracker volgt met PR #78 (wacht op akkoord); Vaste Lasten wijkt nog af (ROADMAP #7).
-
-Volgens de stand van 25 november pinden alle vijf ontvangende apps v1.3.0; actuele app-pins zijn in deze controle niet opnieuw vastgesteld. Appmigraties en acceptatie blijven afzonderlijke trajecten; zie `docs/APP-ACCEPTANCE-MATRIX.md`.
+- De gepubliceerde v1.5.0 verwijst naar `25706c975e82766f9e91d6627a750aca8a125cde`. Die bevat EA-06 voor optionele payloadvalidatie en versleuteld herstel. Zie [releasebewijs](https://github.com/Gertjun/PWA-Core/actions/runs/46315832310) en [EA-06-contract en tests](docs/APP-PAYLOAD-VALIDATION.md).
+- Cryptotracker pint v1.5.0. Template, Vaste Lasten, Energieverbruik, Games Backlog en MW4-CAMO pinnen v1.4.0 volgens de geaccepteerde [fase-0-nulmeting](https://github.com/Gertjun/PWA-Core/pull/71).
+- De v1.6.0-kandidaat voegt een optioneel synchronisatiecontract en bescherming tegen achterhaalde uploadbevestigingen toe. [Fase 1 en acceptatiebewijs](docs/improvement-program/FASE-1.md)
 
 ## Principes
 

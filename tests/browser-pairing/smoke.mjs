@@ -12,22 +12,26 @@ const prefix = 'browser-pairing-fixture';
 const config = { name: 'Pairing test fixture', version: '0.0.0', storagePrefix: prefix, defaultDataPath: 'vault.json', defaultBranch: 'main', autoLockMinutes: 0, autoBiometricUnlock: false, syncDelaySeconds: 60, minPasswordLength: 12, kdfIterations: 100000 };
 const app = `export const app = {
   screens: [{id:'items', label:'Lijst', icon:'list'}], schemaVersion:1,
-  initialData:()=>({schema:1,marker:${JSON.stringify(marker)}}),
+  initialData:()=>({schema:1,marker:${JSON.stringify(marker)},modifiedAt:1712345678000}),
+  getMutationTimestamp:data=>data.modifiedAt,
   migrate:d=>d, merge:(a,b)=>({...b,...a}),
   render(root,ctx){root.textContent=ctx.data.marker;}
 };`;
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) });
 let remote = null, sha = 'synthetic-sha-0', offline = false, revision = 0;
 let stage = 'startup';
+let syncFailure = false;
+let syncReads = 0;
 const errors = [];
-async function makePage({ validator = false } = {}) {
+async function makePage({ validator = false, details = false } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) {
       const path = url.pathname;
       if (path === '/' || path === '/index.html') return route.fulfill({ contentType:'text/html', body:await readFile('tests/browser-pairing/index.html','utf8') });
-      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify(config)+(validator ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '') });
+      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}) })+(validator ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '') });
       if (path === '/js/main.js') return route.fulfill({ contentType:'text/javascript', body:"import { start } from './core/shell.js'; start().catch(e=>{document.body.textContent='Fixture start failed'; throw e;});" });
       if (path === '/js/app.js') return route.fulfill({ contentType:'text/javascript', body:app });
       if (/^\/js\/core\/[a-z0-9-]+\.js$/.test(path) || path === '/css/base.css') {
@@ -43,7 +47,11 @@ async function makePage({ validator = false } = {}) {
       if (offline) return route.abort('internetdisconnected');
       if (url.pathname === '/repos/synthetic-owner/synthetic-repo') return reply(200,{private:true,default_branch:'main'});
       if (url.pathname !== '/repos/synthetic-owner/synthetic-repo/contents/vault.json') return reply(404,{});
-      if (request.method()==='GET') return remote ? reply(200,{sha,encoding:'base64',content:remote}) : reply(404,{});
+      if (request.method()==='GET') {
+        syncReads++;
+        if (syncFailure) return reply(503, { message: 'synthetic diagnostic detail' });
+        return remote ? reply(200,{sha,encoding:'base64',content:remote}) : reply(404,{});
+      }
       if (request.method()==='PUT') {
         remote = request.postDataJSON().content;
         sha = 'synthetic-sha-'+(++revision);
@@ -62,7 +70,7 @@ async function makePage({ validator = false } = {}) {
 const visible = (page, selector) => page.locator(selector).waitFor({state:'visible',timeout:15000});
 try {
   stage='source create';
-  const source = await makePage();
+  const source = await makePage({ details: true });
   await source.goto(origin);
   await visible(source,'#form-setup-new');
   await source.locator('#form-setup-new [name=password]').fill(password);
@@ -70,6 +78,18 @@ try {
   await source.locator('#form-setup-new button[type=submit]').click();
   await visible(source,'#screen-app');
   assert.equal(await source.locator('#app-root').textContent(),marker);
+  stage='sync details before setup';
+  const trigger = source.locator('#btn-sync');
+  const dialog = source.locator('#dlg-core-sync-details');
+  const readsWithoutSettings = syncReads;
+  await trigger.click();
+  await visible(source, '#dlg-core-sync-details');
+  assert.match(await dialog.textContent(), /Laatst bevestigdOnbekend/);
+  assert.equal(await dialog.locator('time').getAttribute('datetime'), '2024-04-05T19:34:38.000Z');
+  assert.equal(syncReads, readsWithoutSettings);
+  await source.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await trigger.evaluate((button) => button === document.activeElement), true);
   stage='source configure';
   stage='source open settings';
   await source.locator('[data-screen=settings]').click();
@@ -94,6 +114,44 @@ try {
   assert.equal(await source.locator('#dlg-pair #pair-pin-panel').count(),0);
   await source.locator('#dlg-pair button').filter({hasText:'Klaar'}).click();
   const link = await source.evaluate(async code => (await import('/js/core/pairing-ui.js')).pairingLink(code,location.href),code);
+  stage='sync details after leaving settings';
+  await source.locator('[data-screen=items]').click();
+  const afterSetupReads = syncReads;
+  await trigger.click();
+  await visible(source, '#dlg-core-sync-details');
+  assert.equal(syncReads, afterSetupReads);
+  assert.equal(await dialog.locator('time').count(), 2);
+  const lastConfirmed = await dialog.locator('time').first().getAttribute('datetime');
+
+  stage='sync details failed attempt';
+  syncFailure = true;
+  const syncAction = dialog.getByRole('button', { name: 'Nu synchroniseren' });
+  await syncAction.click();
+  await dialog.getByRole('status').filter({ hasText: 'Synchronisatie mislukt' }).waitFor();
+  assert.equal(await dialog.locator('time').first().getAttribute('datetime'), lastConfirmed);
+  assert.doesNotMatch(await dialog.textContent(), /synthetic diagnostic detail/);
+
+  stage='sync details retry';
+  syncFailure = false;
+  await syncAction.click();
+  await dialog.getByRole('status').filter({ hasText: 'Gesynchroniseerd' }).waitFor();
+  stage='sync details offline and online';
+  await source.context().setOffline(true);
+  await dialog.getByRole('status').filter({ hasText: 'Offline' }).waitFor();
+  assert.equal(await syncAction.getAttribute('aria-disabled'), 'true');
+  await source.context().setOffline(false);
+  await dialog.getByRole('status').filter({ hasText: 'Gesynchroniseerd' }).waitFor();
+  await dialog.getByRole('button', { name: 'Sluiten' }).click();
+  await dialog.waitFor({ state: 'detached' });
+
+  stage='local settings do not upload';
+  const beforeLocalSettings = { reads: syncReads, writes: revision };
+  await source.evaluate(async () => {
+    const vault = await import('/js/core/vault.js');
+    const current = await vault.getDeviceSettings();
+    await vault.setDeviceSettings({ ...current, demoPreference: 'local' });
+  });
+  assert.deepEqual({ reads: syncReads, writes: revision }, beforeLocalSettings);
   stage='target QR';
   const target = await makePage();
   await target.goto(link);
@@ -115,6 +173,13 @@ try {
   assert.equal(await target.locator('#app-root').textContent(),marker);
   assert.equal(await target.evaluate(p=>!!localStorage.getItem(p+':pairing:used'),prefix),true);
   assert.equal(await target.evaluate(p=>!localStorage.getItem(p+':device').includes('synthetic-token'),prefix),true);
+  stage='legacy cloud button still syncs';
+  await target.waitForFunction(() => document.querySelector('#btn-sync').dataset.state === 'ok');
+  const legacySyncRequest = target.waitForRequest(request =>
+    request.method() === 'GET' && request.url().includes('/contents/vault.json'));
+  await target.locator('#btn-sync').click();
+  await legacySyncRequest;
+  assert.equal(await target.locator('#dlg-core-sync-details').count(), 0);
   stage='password fallback';
   await target.locator('#btn-lock').click();
   await visible(target,'#form-unlock');
@@ -196,7 +261,7 @@ try {
   assert.equal(await recovery.evaluate(async()=> (await import('/js/core/vault.js')).isUnlocked()),false);
   await recovery.context().close();
   assert.equal(errors.length,0,'unexpected browser error');
-  console.log('PASS: synthetic browser QR, offline retry, password fallback, existing-vault guard and encrypted recovery');
+  console.log('PASS: synthetische browsertest voor synchronisatiedetails, fout en retry, offline, oude sync-knop, QR, wachtwoord en versleuteld herstel');
 } catch (error) {
   // Avoid dumping locator values, links, or secret material in CI logs.
   console.error('Browser pairing smoke test failed at stage:',stage,'(',error.name,')');
