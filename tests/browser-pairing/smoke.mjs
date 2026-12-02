@@ -76,9 +76,15 @@ async function checkVisualStandard(page) {
     const { chartCard, contentStatus } = await import('/js/core/ui.js');
     document.body.replaceChildren();
     const chart = chartCard({ title: 'Synthetische grafiek', render(host, { expanded }) {
-      const div = document.createElement('p');
-      div.textContent = expanded ? 'Voorbeeldwaarde 314' : 'Voorbeeldwaarde 159';
-      host.append(div);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 100 50');
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', expanded ? 'Voorbeeldwaarde 314' : 'Voorbeeldwaarde 159');
+      const line = document.createElementNS(svg.namespaceURI, 'path');
+      line.setAttribute('d', 'M 5 35 L 35 15 L 60 25 L 95 5');
+      line.setAttribute('class', 'pwa-chart-line');
+      svg.append(line);
+      host.append(svg);
     } });
     const label = document.createElement('label');
     label.className = 'field';
@@ -133,6 +139,8 @@ async function checkVisualStandard(page) {
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Synthetische grafiek' });
   await dialog.waitFor();
+  const expandedChart = dialog.getByRole('img', { name: 'Voorbeeldwaarde 314' });
+  assert.ok((await expandedChart.boundingBox()).height >= 180);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.ok(await button.evaluate(el => document.activeElement === el));
@@ -140,7 +148,7 @@ async function checkVisualStandard(page) {
   await dialog.waitFor();
   await page.evaluate(() => window.setChartPrivate(true));
   await dialog.waitFor({ state: 'detached' });
-  assert.equal(await page.getByText(/Voorbeeldwaarde/).count(), 0);
+  assert.equal(await page.getByRole('img', { name: /Voorbeeldwaarde/, includeHidden: true }).count(), 0);
   assert.equal(await button.isVisible(), false);
   assert.match(await page.getByRole('status').textContent(), /Grafiek verborgen/);
   await page.context().close();
