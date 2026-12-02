@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "coreVersion": "1.6.0",
-  "releaseStatus": "unreleased",
+  "releaseStatus": "released",
   "source": {
     "repository": "Gertjun/PWA-Core",
-    "ref": "feature/pwa-improvement-phase-1",
-    "commit": "25706c975e82766f9e91d6627a750aca8a125cde"
+    "ref": "feature/pwa-improvement-phase-2",
+    "commit": "9639c86e3e8edf694ed2763ddd1f2e20ebd05618"
   },
   "allowlist": [
     "css/base.css",
