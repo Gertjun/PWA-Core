@@ -53,3 +53,7 @@ WP9.7 technisch afgesloten met [D1](BESLUITEN-D1-D2.md) en [actuele synthese](TE
 ## Documentatieactualisatie
 
 Energie README Stand op cf6a8e38e08f305f09c9617e0c79596a192a030d hersteld: gepubliceerde en kandidaatversie onderscheiden, #108 exact en D1, fysieke tests uitgesteld, geen releaseclaim. Vaste Lasten #910 nu nul bekende uitzonderingen; lokale README/ROADMAP nog bij volgende noodzakelijke bundel actualiseren. Games/MW4 README/architectuur/roadmaps opnieuw gelezen: Games W16/W19 en MW4 W5/W6 historische releaseverificatie nog open, actuele CI #64/#129 moet bij volgende noodzakelijke bundel in Stand. WP9.8 nog open. Geen externe Claude-projectkopieën gewijzigd.
+
+## Games en MW4 einddocumentatie – gedeeltelijk afgerond
+
+Games 523a8191fb6772a62717d5878776c431194d3c0b en MW4 11a199d6be96dfe2fc9a5787860d1a8e7dbc0e01: README Stand, architectuur en app-fasedocs geactualiseerd, D1/D2 en actuele bewezen CI #64/#129, nieuwe upgradeproeven #65/#130 nog open. Geen historische W16/W19/W5/W6 zonder afzonderlijke bronverificatie afgesloten. Externe Claude-projectkopieën niet gewijzigd. WP9.8 blijft open.
