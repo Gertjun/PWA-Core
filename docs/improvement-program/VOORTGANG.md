@@ -27,9 +27,9 @@ Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare
 | 5 | 12 | 12/18 | 8,00 | 0 |
 | 6 | 7 | 8/13 | 4,31 | 0 |
 | 7 | 7 | 8/12 | 4,67 | 0 |
-| 8 | 6 | 0/9 | 0 | 0 |
+| 8 | 6 | 4/9 | 2,67 | 0 |
 | 9 | 8 | 0/10 | 0 | 0 |
-| Totaal | 100 | 91/127 | 75,09 | 35 |
+| Totaal | 100 | 95/127 | 77,75 | 35 |
 
 Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
 
@@ -112,3 +112,7 @@ Cryptotracker #105 [audit](https://github.com/Gertjun/Cryptotracker/blob/a06741c
 ## Fase 8 – CI #1210-triage
 
 [Tests #1210](https://github.com/Gertjun/Cryptotracker/actions/runs/47094392565) exact a06741c0bb10173bab3ec3d18f077ef53a002ad9: 93/93 Node, 353 browser geslaagd, 1 gefaald, 44 skipped; [Core #1058](https://github.com/Gertjun/Cryptotracker/actions/runs/47094392586) groen. WP8.5 valuta beide profielen groen, WP8.4 telefoon stopt na focus/Home op zoomopenen. Vermoedelijk hero-layoutverschuiving bij blur; niet bewezen met eventtrace. [Cryptotracker #105](https://github.com/Gertjun/Cryptotracker/pull/105) HEAD 5b4c59a9f89f0e4c39b991599bf57eb1838e119b, tree ea423e50aad0eb417090dbd924f8ab07455c3bad. Stabiele privé-samenvatting zonder getallen/percentages, behoud valuta/modus/waarschuwingen, extra geometrie- en voor/na-privacyasserties, normale klik. [Tests #1211](https://github.com/Gertjun/Cryptotracker/actions/runs/47095504526): in_progress/open; [PWA-Core validation #1059](https://github.com/Gertjun/Cryptotracker/actions/runs/47095504533): completed/success. Telling nog 0/9 fase 8, 91/127 totaal, 75,09% technisch, 35% formeel tot volledige nieuwe CI. Geen financiële module-/schema-/Core-/syncwijziging, merge of publicatie. Fysiek Safari/PWA blijft open.
+
+## Fase 8 – CI #1211 en prestatiebundel
+
+[Tests #1211](https://github.com/Gertjun/Cryptotracker/actions/runs/47095504526) exact 5b4c59a9f89f0e4c39b991599bf57eb1838e119b: 93/93 Node, 354 browser geslaagd, 44 bestaande profielafhankelijke skips, 0 failures; [Core #1059](https://github.com/Gertjun/Cryptotracker/actions/runs/47095504533) groen. WP8.3/4/5/7 technisch binnen huidige scope, 4/9 fase 8; 95/127 totaal, 77,75% gewogen technisch, 35% formeel. [Cryptotracker #105](https://github.com/Gertjun/Cryptotracker/pull/105) HEAD d55d64065932d87293f72d9e41b2c0f23478c692, tree 95748d0570e21fa7dc3e22f03075b71aab16e725. WP8.8 benchmark 40/600 synthetische transacties en 4/8 munten, vijf runs per variant/profiel, vaste v5.7.0 main, exacte financiële/transactiedigest, app-start tot grafiek (legacy-testmodus), render/filter/zoom, DOM, requests en spreiding. Geïsoleerd na volledige bestaande suite, alleen fase-8-branch. [Tests #1212](https://github.com/Gertjun/Cryptotracker/actions/runs/47096923458): in_progress/open; [PWA-Core validation #1060](https://github.com/Gertjun/Cryptotracker/actions/runs/47096923460): completed/success. WP8.8 nog niet geteld, finale pin, versleutelde/native start en fysiek open. Geen productwijziging, merge of publicatie.
