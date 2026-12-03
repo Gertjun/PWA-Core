@@ -26,10 +26,10 @@ Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare
 | 4 | 17 | 16/18 | 15,11 | 0 |
 | 5 | 12 | 12/18 | 8,00 | 0 |
 | 6 | 7 | 8/13 | 4,31 | 0 |
-| 7 | 7 | 6/12 | 3,50 | 0 |
+| 7 | 7 | 7/12 | 4,08 | 0 |
 | 8 | 6 | 0/9 | 0 | 0 |
 | 9 | 8 | 0/10 | 0 | 0 |
-| Totaal | 100 | 89/127 | 73,92 | 35 |
+| Totaal | 100 | 90/127 | 74,50 | 35 |
 
 Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
 
@@ -94,3 +94,7 @@ CI #122 exact 74ddc1ca0515753a1265ab868dc7b7ef4756b974: 74/74 Node, 6/6 browser,
 ## Fase 7 – CI #123-triage
 
 CI #123 exact 95cda247e63b8de450b0aae3a5b87726676573fd: 76/76 Node, 6/8 browser, pin/precache groen; WP7.10 technisch onderbouwd. 6/12 fase 7, 89/127 totaal, 73,92% gewogen technisch, 35% formeel. WP7.8 offline beide browsers nog niet bereikt: testlocator primaire wapenkeuze faalt vóór netwerkuitval. Cleanup maskeerde timeout in andere pogingen. [MW4-CAMO #30](https://github.com/Gertjun/MW4-CAMO/pull/30) HEAD b84dcb7c1540cee6baec09db97099dde1e7999d6, tree 7dc02439a4c4ed11d78e66394ff043e99cb85803. Expliciete toegankelijke veldnamen, exacte comboboxlocators, extra waardeasserties, foutbestendige cleanup; echte offlineproef ongewijzigd. [CI #124](https://github.com/Gertjun/MW4-CAMO/actions/runs/47090344036): in_progress/open. Geen catalogus-/schema-/Core-/syncwijziging, merge of publicatie.
+
+## Fase 7 – CI #124 en toegankelijkheid/prestaties
+
+CI #124 exact b84dcb7c1540cee6baec09db97099dde1e7999d6: 76/76 Node, 8/8 browser, pin/precache groen; echte offline cacheherstart in beide browsers, WebKit indicator gesimuleerd, fysieke proef open. WP7.8 technisch onderbouwd; 7/12 fase 7, 90/127 totaal, 74,50% gewogen technisch, 35% formeel. [MW4-CAMO #30](https://github.com/Gertjun/MW4-CAMO/pull/30) HEAD 5d3840357cb5f4596d367cecb40da9ee59e77ad9, tree ce33dbc5eb1eeb6406fc770a88ae8062429f96a1. WP7.4 contrast/toetsenbord/320px/200% roottekstvergroting, WP7.11 uitgestelde detailrender en eenmalige telling, vergelijking vaste mainreferentie in dezelfde runner, vijf herhalingen, lege en volle synthetische kluis; app-level tijd, DOM en requestaantallen. Native zoom, volledige PWA-start/heap, fysieke en finale pin blijven open; >10%-signalen beoordelen. [CI #125](https://github.com/Gertjun/MW4-CAMO/actions/runs/47091274668): in_progress/open. WP7.4/11 nog niet geteld. Geen schema-/catalogus-/Core-/syncwijziging, merge of publicatie.
