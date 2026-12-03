@@ -26,3 +26,7 @@ Telling 106/127, 84,67% gewogen technisch, 35% formeel; geen fysieke PASS, accep
 ## Correctie Template-kandidaat
 
 Na akkoord voor de voorgestelde richting is de demo-identiteitsgrens aangescherpt op 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7. Alleen bekende lege legacyvormen zonder items, geldige items met onbekende velden behouden, geen absolute app-identiteitsgarantie. Nieuwe tests/recovery.test.js plus items.test.js dekken H01/H02/H03/H05/H08 gericht af: echte synthetische versleutelde kluizen, oude lege payload, verkeerd wachtwoord, vreemde write/restore, remote vóór PUT, recoverybytes, geldige sync en heropening. Bewijs nog open: [CI #38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317). Geen volledige H-matrix PASS. Energie #108 op c3424cef95c2a48e746dfd4ce5e832e115ec3404 groen, productie identiek aan #107.
+
+## CI #38 bewezen op Template
+
+[CI #38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317) job 144469900725 exact 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7 / b43d4f6e5e79b290dcc89475c8332ad0111827c4: 15/15 Node, 0 fail/skip, nieuwe cases 12–15 alle groen (legacyvormen, historische encrypted vault en heropening, locked vreemde vault en recoverybytes, vreemde write/restore/remote vóór PUT en geldige sync). Demo en 40/40 vergelijkende samples groen. Dit is directe app-evidence; geen absolute identiteit of volledige H07/H08 op fysieke clients. Nieuwe Template-head 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a verandert uitsluitend worker, tests en docs, herstelbronnen identiek; finale CI nog open. 
