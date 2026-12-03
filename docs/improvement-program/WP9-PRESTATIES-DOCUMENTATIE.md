@@ -57,3 +57,7 @@ Energie README Stand op cf6a8e38e08f305f09c9617e0c79596a192a030d hersteld: gepub
 ## Games en MW4 einddocumentatie – gedeeltelijk afgerond
 
 Games 523a8191fb6772a62717d5878776c431194d3c0b en MW4 11a199d6be96dfe2fc9a5787860d1a8e7dbc0e01: README Stand, architectuur en app-fasedocs geactualiseerd, D1/D2 en actuele bewezen CI #64/#129, nieuwe upgradeproeven #65/#130 nog open. Geen historische W16/W19/W5/W6 zonder afzonderlijke bronverificatie afgesloten. Externe Claude-projectkopieën niet gewijzigd. WP9.8 blijft open.
+
+## Vaste Lasten documentatie en nieuwe reviewmeting
+
+README/ROADMAP actualiseerd op ba555ccdc3b634b5f7b3f45e62a8264d148de9a4: W44/W45 #910 technisch bewezen, geen bekende uitzonderingen, formele releaseafsluiting blijft open. Energie #109 nieuwe materiële desktop setupomvang zie actuele eindvalidatie; niet stilzwijgend onder D1. Games/MW4 nieuwe upgradeproeven groen; historische docpunten en Crypto-documentatie blijven afzonderlijk open. Geen externe Claude-projectkopieën gewijzigd. WP9.8 open.
