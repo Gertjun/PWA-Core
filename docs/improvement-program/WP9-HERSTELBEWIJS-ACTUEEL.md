@@ -22,3 +22,7 @@ Op exacte a274fee... importeert js/config.js validatePayload uit js/items.js; va
 Voorgesteld besluit: voor de Template-demo alleen de aantoonbaar ondersteunde lege legacyvormen ({}, items:null/missing, geldig schema en bekende Core-metadata __pwaSync) bij ontbreken van items toestaan; niet-lege onbekende domeincollecties afwijzen vóór adoptie/PUT. Voor payloads met geldige items onbekende velden niet zomaar verwijderen; expliciete app-identiteitsgrens/documentatie voor afgeleide apps. Bevestig compatibiliteitsscope vóór implementatie. Daarna gerichte echte encrypted legacy/foreign/remote/restore-proeven met envelope/revisie/PUT-teller en behouden recoverybytes. Geen wijziging Template in deze stap.
 
 Telling 106/127, 84,67% gewogen technisch, 35% formeel; geen fysieke PASS, acceptatie, release of merge.
+
+## Correctie Template-kandidaat
+
+Na akkoord voor de voorgestelde richting is de demo-identiteitsgrens aangescherpt op 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7. Alleen bekende lege legacyvormen zonder items, geldige items met onbekende velden behouden, geen absolute app-identiteitsgarantie. Nieuwe tests/recovery.test.js plus items.test.js dekken H01/H02/H03/H05/H08 gericht af: echte synthetische versleutelde kluizen, oude lege payload, verkeerd wachtwoord, vreemde write/restore, remote vóór PUT, recoverybytes, geldige sync en heropening. Bewijs nog open: [CI #38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317). Geen volledige H-matrix PASS. Energie #108 op c3424cef95c2a48e746dfd4ce5e832e115ec3404 groen, productie identiek aan #107.

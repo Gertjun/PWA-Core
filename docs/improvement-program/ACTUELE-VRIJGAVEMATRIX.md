@@ -41,3 +41,9 @@ Alle zeven branchlijsten rechtstreeks gelezen. 15 branches: 7 main + 8 programma
 - WP9.3/5: H01–H08 en T0–T4 per exacte kandidaat consolideren, niet ieder generiek Core-contract blind dupliceren. Alle zes huidige appworkflows groen, maar bekende uitzonderingen, afbakening en skips expliciet registreren.
 - WP9.6: T5 uitgesteld conform opdrachtgever, niet uitgevoerd. WP9.7/8: prestatiesynthese en documentatie actualiseren. WP9.10: fase- en releasebesluiten expliciet vastleggen; T6 na publicatie.
 - Geen lokale volledige suite in deze stap, geen echte gegevens of SyncData, geen MES, geen merges, publicaties of wijzigingen aan repository-instellingen. Telling blijft 106/127, 84,67% gewogen technisch, 35% formeel. Deze momentopname is geen voltooide eindvalidatie.
+
+## Actualisatie na bovenstaande momentopname
+
+- Energieverbruik kandidaat c3424cef95c2a48e746dfd4ce5e832e115ec3404, tree 4714f6ff59513d3bbccecad5be8eefc312f69fc2, [#108](https://github.com/Gertjun/Energieverbruik/actions/runs/47165173572) groen: 159/159 Node, 17/17 browser, 4/4 vergelijkend. Alleen benchmark/doc gewijzigd sinds #107. Directe handler+layout gelijk of sneller in alle vier scenario's. Volledige klik/kluisaanmaak/import afwijkingen expliciet te beoordelen; zie register. 
+- Template nieuwe kandidaat 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7, tree b43d4f6e5e79b290dcc89475c8332ad0111827c4, [#38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317) nog te valideren. App-specifieke validator aangescherpt; officiële Core-blobs, manifest en lock ongewijzigd blijkens volledige treevergelijking. Oude #37 niet als nieuwe PASS gebruiken.
+- Overige kandidaten en bewijzen uit de tabel ongewijzigd. Geen definitieve vrijgave of acceptatie. 
