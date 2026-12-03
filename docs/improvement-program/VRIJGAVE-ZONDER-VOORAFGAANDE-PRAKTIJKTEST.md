@@ -30,3 +30,7 @@ Technische telling blijft 95/127 (77,75%), formeel 35%. Geen merge/publicatie, i
 ## Besluit opdrachtgever – 3 december 2026
 
 Op voorstel om de fysieke pilotpoort te vervangen door een technische acceptatiepoort, met geregistreerde risico's van uitgestelde praktijktests: **Akkoord, ga verder.** Daarmee mag de technische voorbereiding en pilotafhankelijke Core-adoptie worden voortgezet op basis van het vervangende technische bewijs. Geen T5-PASS, geen acceptatie van individuele prestatieafwijkingen of nieuwe schemaontwerpen, geen formele fase-3/4-acceptatie op exacte head en geen merge/publicatieautorisatie voor specifieke kandidaten. Technische veiligheids-/integratiepoorten blijven. Codespace vervalt. Voorafgaand aan vrijgave per app expliciete beoordeling van restpunten en actuele exacte SHA. Template #37 en Vaste Lasten #909 dienen als technische pilotbasis; aanvullende geautomatiseerde update/herstelproeven waar nodig. 95/127, 77,75% technisch; 35% formeel.
+
+## Actuele vrijgavepoort
+
+De eerdere kandidaatset is historisch. Alle exacte eindkandidaten en CI zijn nu geconsolideerd in [DEFINITIEF-ACCEPTATIEVOORSTEL.md](DEFINITIEF-ACCEPTATIEVOORSTEL.md). T0–T4 technisch afgerond; D5 en technische kandidaatacceptatie ter beslissing, T5 na publicatie, T6 daarna per app. Geen toestemming voor merge/publicatie geregistreerd.
