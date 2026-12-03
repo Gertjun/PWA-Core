@@ -15,7 +15,7 @@ Open: officiële Core-pin na pilot, syncdetails/mutatietijd en herstel, privacym
 
 ## Gewogen technische stand (conservatieve telling)
 
-Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare technische mijlpaal binnen de huidige scope; tel gedeeltelijke gedeelde adoptie, voorlopige prestatiemeting en eindacceptatie niet mee. Technische telling is geen garantie van fysieke acceptatie; beperkingen blijven expliciet open. Fase 3 demo technisch volledig onderbouwd op de officiële pin, maar niet als gehele fase formeel geaccepteerd. Bij fase 4 zijn 1–16 technisch onderbouwd binnen huidige pilotvoorbereiding; 17–18 blijven open. Bij fase 5 tellen 3–6 en 9–16; 1,2,7,8,17,18 blijven open. Fase 6: WP6.3, WP6.5, WP6.6, WP6.8, WP6.9 en WP6.11 technisch onderbouwd binnen huidige scope via CI #54–58; overige zeven pakketten open. Eindregressie op definitieve pin blijft nodig. Bestaande functionaliteit uit nulmeting zonder nieuwe pakketverificatie telt niet mee.
+Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare technische mijlpaal binnen de huidige scope; tel gedeeltelijke gedeelde adoptie, voorlopige prestatiemeting en eindacceptatie niet mee. Technische telling is geen garantie van fysieke acceptatie; beperkingen blijven expliciet open. Fase 3 demo technisch volledig onderbouwd op de officiële pin, maar niet als gehele fase formeel geaccepteerd. Bij fase 4 zijn 1–16 technisch onderbouwd binnen huidige pilotvoorbereiding; 17–18 blijven open. Bij fase 5 tellen 3–6 en 9–16; 1,2,7,8,17,18 blijven open. Fase 6: WP6.3–9 en WP6.11 technisch onderbouwd binnen huidige scope via CI #54–59; overige vijf pakketten open (1,2,10,12,13). Eindregressie op definitieve pin blijft nodig. Bestaande functionaliteit uit nulmeting zonder nieuwe pakketverificatie telt niet mee.
 
 | Fase | Gewicht | Technische pakketten | Technische bijdrage | Formele bijdrage |
 |---|---:|---:|---:|---:|
@@ -25,11 +25,11 @@ Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare
 | 3 | 8 | 13/13 | 8,00 | 0 |
 | 4 | 17 | 16/18 | 15,11 | 0 |
 | 5 | 12 | 12/18 | 8,00 | 0 |
-| 6 | 7 | 6/13 | 3,23 | 0 |
+| 6 | 7 | 8/13 | 4,31 | 0 |
 | 7 | 7 | 0/12 | 0 | 0 |
 | 8 | 6 | 0/9 | 0 | 0 |
 | 9 | 8 | 0/10 | 0 | 0 |
-| Totaal | 100 | 81/127 | 69,34 | 35 |
+| Totaal | 100 | 83/127 | 70,42 | 35 |
 
 Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
 
@@ -76,3 +76,9 @@ CI #57 op 9ddd1bc44265b61936f880d1d4f277600b560f83: 96/96 Node, pin/precache gro
 ## CI #58-triage
 
 CI #58 op 2cd9758ae03928e25c68d5400d2439f8328443b8: 96/96 Node, 20/24 functionele browserproeven. WP6.3 alle gerichte toevoeg-/duplicaatroutes groen in beide browsers; herijking 6/13 fase 6, 81/127 totaal, 69,34% technisch, 35% formeel. W20 lichtcontrast 17,72/5,20/5,90:1; focusproef stopt door pointermodaliteit. Offline scorefixture beide browsers bereikt, netwerkprobe Chromium kreeg antwoord ondanks native offline; WebKit native offline reload interne fout. Nieuwe proef stopt afzonderlijke echte loopback HTTP-origin, controleert onbereikbaarheid Node en browser; WebKit offline-indicator gesimuleerd, echte cache/SW/kluis behouden, fysieke/native offlinecontrole open. Focusproef gebruikt Tab en behoudt outline-eis. Geen productwijziging. HEAD 9faaa20b58cb831c24b5c406210194f776bf2947, tree 37d45c86c11a12f97b4109fe9f9e8f7ebe479605. [CI #59](https://github.com/Gertjun/Games-Backlog/actions/runs/47079852945): in_progress. Geen merge/publicatie.
+
+## Fase 6 technische mijlpaal en overdracht fase 7
+
+CI #59 op 9faaa20b58cb831c24b5c406210194f776bf2947, tree 37d45c86c11a12f97b4109fe9f9e8f7ebe479605: [run](https://github.com/Gertjun/Games-Backlog/actions/runs/47079852945) onafhankelijk groen; 96/96 Node, 24/24 functionele browserproeven, 2/2 vergelijkende prestatieproeven, pin/precache groen. Lichtcontrast 17,72/5,20/5,90:1, donker 15,50/8,01/7,31:1 (titel/teller/statusring), focus, 44px, 320px en 200% roottekstvergroting bewezen, native zoom/schermlezer/fysiek niet. Offline beide browsers groen met daadwerkelijk gestopte origin; WebKit navigator.onLine gesimuleerd, echte cache/SW/kluis en heropening. N=1000 Chromium filter 37,7→33,7 ms, ingeklapt 12,4→6,1, uitklappen 12,8→18,4, verrijking 22,6→32,4; WebKit 52→53, 23→16, 17→20, verrijking 14→14. 100-recordscenario's zonder >10%-signalen. Netwerk 12 aanvragen/2 batches beide. Uitklapvertraging verklaard door uitgestelde opbouw; Chromium-verrijking niet reproduceerbaar over #56/#59, geen bewezen oorzaak. WP6.12 open voor beoordeling en eindpin, volledige start/heap. WP6.4 en 6.7 technisch binnen scope toegevoegd, 8/13 fase 6; 83/127 totaal, 70,42% technisch, 35% formeel. Open 6.1/2 pilot, 6.10 expliciete ontwerpgoedkeuring, 6.12 prestatiebesluit, 6.13 eindacceptatie. Geen merge of publicatie.
+
+MW4-CAMO nulmeting main fbab35daeadf8e36c0598dba38a0a60e8c232f2b, tree f4b4d3be4be7bcc56042485ee965537395537a98. [Tests #120](https://github.com/Gertjun/MW4-CAMO/actions/runs/46738093888) 72/72 Node onafhankelijk groen, Pages #89 groen. App 1.35.0, schema 4, Core 1.4.0, prefix en datapad behouden. [Concept-PR #30](https://github.com/Gertjun/MW4-CAMO/pull/30) branch claude/pwa-improvement-phase-7, HEAD c1881876cc6459196e632515cf500a5def88accc, tree cd101b4e0f44e4358f1069effce9f6e6d6235f53. [Matrix](https://github.com/Gertjun/MW4-CAMO/blob/c1881876cc6459196e632515cf500a5def88accc/docs/PWA-FASE-7.md) 12 pakketten, WP7.3 nieuwe exacte catalogusfingerprint en 639 unieke voortgangssleutels. 35 wapens; geen catalogus-/appcode-/Core-/schemawijziging. [CI #121](https://github.com/Gertjun/MW4-CAMO/actions/runs/47080777239): completed/success. Fase 7 voorlopig 0/12. W2/W3/W8 in-game gegevens blijven open, W1/W4 na pilot. Geen formele fase-6 acceptatie, merge, release of productiegegevens.
