@@ -15,7 +15,7 @@ Open: officiële Core-pin na pilot, syncdetails/mutatietijd en herstel, privacym
 
 ## Gewogen technische stand (conservatieve telling)
 
-Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare technische mijlpaal binnen de huidige scope; tel gedeeltelijke gedeelde adoptie, voorlopige prestatiemeting en eindacceptatie niet mee. Technische telling is geen garantie van fysieke acceptatie; beperkingen blijven expliciet open. Fase 3 demo technisch volledig onderbouwd op de officiële pin, maar niet als gehele fase formeel geaccepteerd. Bij fase 4 zijn 1–16 technisch onderbouwd binnen huidige pilotvoorbereiding; 17–18 blijven open. Bij fase 5 tellen 3–6 en 9–16; 1,2,7,8,17,18 blijven open. Fase 6 eerste bundel is nog niet volledig bewezen. Bestaande functionaliteit uit nulmeting zonder nieuwe pakketverificatie telt niet mee.
+Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare technische mijlpaal binnen de huidige scope; tel gedeeltelijke gedeelde adoptie, voorlopige prestatiemeting en eindacceptatie niet mee. Technische telling is geen garantie van fysieke acceptatie; beperkingen blijven expliciet open. Fase 3 demo technisch volledig onderbouwd op de officiële pin, maar niet als gehele fase formeel geaccepteerd. Bij fase 4 zijn 1–16 technisch onderbouwd binnen huidige pilotvoorbereiding; 17–18 blijven open. Bij fase 5 tellen 3–6 en 9–16; 1,2,7,8,17,18 blijven open. Fase 6: WP6.5, WP6.6, WP6.8, WP6.9 en WP6.11 technisch onderbouwd binnen huidige scope via CI #54–55; overige acht pakketten open. Eindregressie op definitieve pin blijft nodig. Bestaande functionaliteit uit nulmeting zonder nieuwe pakketverificatie telt niet mee.
 
 | Fase | Gewicht | Technische pakketten | Technische bijdrage | Formele bijdrage |
 |---|---:|---:|---:|---:|
@@ -25,11 +25,11 @@ Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare
 | 3 | 8 | 13/13 | 8,00 | 0 |
 | 4 | 17 | 16/18 | 15,11 | 0 |
 | 5 | 12 | 12/18 | 8,00 | 0 |
-| 6 | 7 | 0/13 | 0 | 0 |
+| 6 | 7 | 5/13 | 2,69 | 0 |
 | 7 | 7 | 0/12 | 0 | 0 |
 | 8 | 6 | 0/9 | 0 | 0 |
 | 9 | 8 | 0/10 | 0 | 0 |
-| Totaal | 100 | 75/127 | 66,11 | 35 |
+| Totaal | 100 | 80/127 | 68,80 | 35 |
 
 Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
 
@@ -60,3 +60,7 @@ CI #53 op 41a23af4023cd31d0cce28aa6b848f28d35c1f26: 93/93 Node, pin/precache gro
 ## WP6.5/11/12 – weergaven en prestaties
 
 CI #54 op a150842b2acd83a7b65840d0b31ea286f3e7db16: onafhankelijk bevestigd 95/95 Node, 14/14 Playwright en pin/precache groen. WP6.6–9 gerichte scope bevestigd, fysieke/offline-cache/oudere kluis en eindregressie nog open. Nieuwe Games-HEAD 059315964454e6f2181bd46f4696202913a31bf0, tree 5cb1dfceb19f4ad8157d833cbe6012037a820f0b: bestaande weergaven behouden, unieke resultatenteller, luie opbouw ingeklapte groepen, facetten gecachet per refresh. Synthetische tests voor equivalentie en voorkeuren. WP6.12 vergelijkende app-render/filter/verrijkingsproef met exacte fase-6-nulmeting, 100/1000 records en vijf metingen per variant/browser. >10% mediaanverschil vereist verklaring en besluit; geen volledige PWA-opstart of heapmeting. [CI #55](https://github.com/Gertjun/Games-Backlog/actions/runs/47076970220): in_progress/open; Playwright browser smoke tests: in_progress; Unit, contract and release-pin tests: success. Telling voorlopig ongewijzigd (66,11% technisch, 35% formeel), herijking na bundelbewijs. Lokale git ls-remote bevestigt DNS-blokkade. Geen Core-/schema-/syncwijziging. [Werkpakketmatrix](https://github.com/Gertjun/Games-Backlog/blob/059315964454e6f2181bd46f4696202913a31bf0/docs/PWA-FASE-6.md).
+
+## CI #55, prestatieherhaling en WP6.10 – herijking
+
+CI #55 op 059315964454e6f2181bd46f4696202913a31bf0: 96/96 Node, 18/18 Playwright en pin/precache groen. Mediane prestaties bij N=1000: Chromium filter 46,2→27,2 ms, eerste render 171,6→245,8 ms, warm 170→220,7 ms; WebKit filter 54→55 ms, eerste render 296→297 ms, warm 287→298 ms. In alle vier browser/datasetcombinaties 12 aanvragen en 2 opslagbatches; ook >10%-signalen bij kleine dataset/import. WP6.12 blijft open; ongestileerde eerste meting binnen parallelle suite heeft ruime spreiding, niet als verklaring voor alle vertraging aanmerken. Herhaling met dezelfde basis, dataset, vijf proeven, echte CSS, één worker en apart artefact; extra ingeklapt/uitklappen, geen productcode gewijzigd. Nieuwe HEAD 83abed0377a17dca3dd35a23324c6bf4a166e733, tree a594d5b9edca11f65369b62d8bae61930224d059. [CI #56](https://github.com/Gertjun/Games-Backlog/actions/runs/47077656825): in_progress/open; Playwright browser smoke tests: in_progress; Unit, contract and release-pin tests: success. [WP6.10 ontwerp](https://github.com/Gertjun/Games-Backlog/blob/83abed0377a17dca3dd35a23324c6bf4a166e733/docs/WP6.10-HISTORIE-ONTWERP.md) concept schema 10 en betrouwbare gebeurtenissen/checkpoint vanaf bevestigde basis; expliciete toestemming en pilot-/compatibiliteitspoort vereist, geen schemawijziging. Herijking: 5/13 fase-6 pakketten (5,6,8,9,11) technisch onderbouwd binnen huidige scope op eerdere exacte groene HEAD; overige 8 open (1,2,3,4,7,10,12,13). 80/127 technisch, gewogen 68,80%; formeel 35%, onveranderd. Lokale git ls-remote deze sessie daadwerkelijk uitgevoerd: DNS-fout. Geen merge of publicatie.
