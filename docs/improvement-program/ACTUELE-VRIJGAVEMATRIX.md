@@ -57,3 +57,7 @@ Alle zeven branchlijsten rechtstreeks gelezen. 15 branches: 7 main + 8 programma
 ## Besluitactualisatie 3 december 2026
 
 D1 en D2 expliciet geaccepteerd; zie [besluitregistratie](BESLUITEN-D1-D2.md). Template actuele head 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a / ced9252969c691baa9c85c1a02fd0249acf73f7d [#39](https://github.com/Gertjun/PWA-Template/actions/runs/47168420026) groen. Overige actuele heads en CI zoals laatste actualisaties. Alle zes opnieuw gecontroleerd; 111/127, 88,06% gewogen, 1 uitgesteld, 15 actief open, 35% formeel. De eerdere voorstellen zijn hiermee voor hun exacte scope beslist. Vijf appacceptatiepakketten en fase 9 blijven open. Geen toestemming voor merge/publicatie.
+
+## WP9.1/9.7 afgesloten; actuele eindpoorten
+
+Zie [TECHNISCHE-EINDVALIDATIE.md](TECHNISCHE-EINDVALIDATIE.md). Template nieuwe test/doc/workflow-head ac46e619d87845d681e6eaca88ebe350c2c02f7d, runtime identiek aan #39; [CI #40](https://github.com/Gertjun/PWA-Template/actions/runs/47172478729) in_progress/open. D1/D2 blijven gelden, geen nieuwe materiële runtimewijziging. 113/127 technisch, 89,66%, 13 actief open, 1 uitgesteld, 35% formeel. W44/W45 afzonderlijk open; Crypto 44 profielskips 44/44 tegenovergestelde profiel PASS. Geen merge of publicatie.
