@@ -24,7 +24,7 @@ test('lock wacht op lopende updates en sync vóór flush en sleutelwissing', () 
 });
 
 test('sync-runs worden bijgehouden en niet gestart tijdens vergrendelen', () => {
-  assert.match(source, /function runSync\(options = \{\}\) \{\s*if \(locking \|\| !vault\.isUnlocked\(\)\) return Promise\.resolve\(\);/);
+  assert.match(source, /function runSync\(options = \{\}\) \{\s*if \(locking \|\| syncConnectionChanging \|\| !vault\.isUnlocked\(\)\) return Promise\.resolve\(\);/);
   assert.match(source, /if \(syncPromise\) return syncPromise;/);
 });
 

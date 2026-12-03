@@ -152,6 +152,16 @@ De kern voorkomt gelijktijdige sync-runs, controleert of lokale data tijdens het
 
 De 1.5.0-variant bereidt vóór sync de verwijderadministratie voor en schrijft na het ophalen ook de bijgewerkte administratie terug. Dit wijkt bewust af van de oudere sync-implementatie.
 
+### 4.3 Optionele synchronisatiedetails
+
+Zet `APP.syncDetails: true` om met de bestaande synchronisatieknop een dialoog te openen. De knop voert zonder opt-in de bestaande directe synchronisatie uit. De dialoog toont de bevestigde tijd voor het huidige verbindingsdoel, actuele syncstatus, eventuele wachtende lokale wijzigingen en een aparte handmatige actie.
+
+Optioneel kan `app.getMutationTimestamp(data)` de laatste bekende app-specifieke gegevensmutatie retourneren in Unix-milliseconden. Het ontvangt een kopie en hoort synchroon en zonder bijwerkingen te werken. Onbekende datums blijven onbekend. Leid ze alleen af uit door de app vastgelegde gebeurtenissen. De bevestigde tijd komt uit syncmetadata, los van dit domeintijdstip.
+
+Eigen shells kunnen `describeSync({ configured, online, blocked, syncing, failed, meta, storage })` en `resolveMutationTimestamp(resolver, data)` uit `sync-factory.js` gebruiken. De eerste geeft `{ state, lastSyncAt, dirty, pendingStorage }` voor één kluis. Mogelijke statussen zijn `off`, `blocked`, `storage-error`, `offline`, `syncing`, `error`, `pending`, `unconfirmed` en `ok`. Om meerdere kluizen weer te geven vraagt een app de status op per actieve vault-factory.
+
+Een sync-upload gebruikt de gereconcilieerde en lokaal opgeslagen revisie. Bij tussentijdse mutatie plant Core opnieuw binnen het bestaande retrybudget. De bevestiging van een in-flight upload laat nieuwere lokale wijzigingen dirty. Een net teruggezette back-up behoudt zijn herstelstatus voor de volgende poging. Gebruik `ctx.update` voor de gedeelde payload en `ctx.setDeviceSettings` voor versleutelde lokale instellingen.
+
 ## 5. Record- en verwijdercontract
 
 ### 5.1 Records

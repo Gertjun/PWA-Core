@@ -237,6 +237,59 @@ test('ontbrekende GitHub-instellingen worden veilig geweigerd vóór netwerkverk
   assert.equal(networkCalls, 0);
 });
 
+test('een herstel tijdens een lopende upload blijft bedoeld als herstel bij de volgende sync', async () => {
+  await clean();
+  await prepareCleanVault();
+  const backup = await makeRemote({ schema: 1, records: [{ id: 'restored', value: 'back-up' }] });
+  await vault.setData({ schema: 1, records: [{ id: 'local', value: 'to upload' }] });
+  const base = await makeRemote(initialData());
+  let remote = base;
+  let sha = 'base-sha';
+  const calls = installApi({
+    get: () => remoteResponse(remote, sha),
+    put: async (body, { put }) => {
+      remote = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
+      sha = `remote-${put.length}`;
+      if (put.length === 1) await vault.restoreBackup(backup, password);
+      return response({ content: { sha } });
+    },
+  });
+  const merge = () => { throw new Error('Herstel gebruikt de back-up en de verwijderledger.'); };
+
+  assert.equal(await sync.syncNow({ settings, merge, schemaVersion: 1 }), 'uploaded');
+  assert.equal(vault.getSyncMeta().dirty, true);
+  assert.equal(vault.getSyncMeta().force, true);
+
+  assert.equal(await sync.syncNow({ settings, merge, schemaVersion: 1 }), 'restored');
+  assert.equal(calls.put.length, 2);
+  assert.equal(vault.getSyncMeta().dirty, false);
+  assert.equal(vault.getSyncMeta().force, false);
+  assert.deepEqual((await crypto.decryptJSON(remote.payload, vault.getDataKey())).records,
+    [{ id: 'restored', value: 'back-up' }]);
+});
+
+test('legacy sync controleert een nieuwe lokale revisie na een vertraagde GET', async () => {
+  await clean();
+  await prepareCleanVault();
+  const remote = await makeRemote(initialData());
+  const calls = installApi({
+    get: async (_url, { get }) => {
+      if (get === 1) {
+        const data = structuredClone(vault.getData());
+        data.records[0].value = 'later lokaal';
+        await vault.setData(data);
+      }
+      return remoteResponse(remote, 'base-sha');
+    },
+  });
+
+  assert.equal(await sync.syncNow({ settings, merge: (local) => local, schemaVersion: 1 }), 'uploaded');
+  assert.equal(calls.get, 2);
+  assert.equal(calls.put.length, 1);
+  const uploaded = JSON.parse(Buffer.from(calls.put[0].body.content, 'base64').toString('utf8'));
+  assert.equal((await crypto.decryptJSON(uploaded.payload, vault.getDataKey())).records[0].value, 'later lokaal');
+});
+
 test.after(async () => {
   globalThis.fetch = originalFetch;
   await rm(root, { recursive: true, force: true });

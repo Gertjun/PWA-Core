@@ -3,13 +3,16 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt: 29 november 2026 · tag v1.4.0 geverifieerd; v1.5.0 kandidaat
+Bijgewerkt op 2 december 2026 · v1.5.0 gepubliceerd, v1.6.0-ontwikkelkandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #14. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #15. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #1 **v1.4.0 releasebewijs completeren** — Tag en released manifest bestaan; controleer release-assets en immutability afzonderlijk.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
+
+## PWA Improvement Program
+
+- #14 **Technische betrouwbaarheid en opvolging** — Zie [fase 1, WP1.1–WP1.12](docs/improvement-program/FASE-1.md) voor de kandidaat, fysieke releasecontroles en de aansluiting per app. [PR #71](https://github.com/Gertjun/PWA-Core/pull/71) bewaart de geaccepteerde nulmeting.
 
 ## Eén koppelflow in alle apps (D24/D25)
 - #9 **MW4-CAMO, Energieverbruik, Games Backlog naar v1.4.0** — Per app een distributie-PR: allowlist kopiëren (incl. `pairing-ui.js` en `qrcode.js`), precache bijwerken, `defaultOwner`/`defaultRepo` in `config.js`. In MW4 `js/device-pairing-ui.js`, `js/device-pairing.js`, `js/vendor/qrcode.js` en de aanroep in `js/main.js` verwijderen. Hint-teksten op het startscherm gelijktrekken.
