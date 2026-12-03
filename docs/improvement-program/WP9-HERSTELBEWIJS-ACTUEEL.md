@@ -29,4 +29,8 @@ Na akkoord voor de voorgestelde richting is de demo-identiteitsgrens aangescherp
 
 ## CI #38 bewezen op Template
 
-[CI #38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317) job 144469900725 exact 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7 / b43d4f6e5e79b290dcc89475c8332ad0111827c4: 15/15 Node, 0 fail/skip, nieuwe cases 12–15 alle groen (legacyvormen, historische encrypted vault en heropening, locked vreemde vault en recoverybytes, vreemde write/restore/remote vóór PUT en geldige sync). Demo en 40/40 vergelijkende samples groen. Dit is directe app-evidence; geen absolute identiteit of volledige H07/H08 op fysieke clients. Nieuwe Template-head 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a verandert uitsluitend worker, tests en docs, herstelbronnen identiek; finale CI nog open. 
+[CI #38](https://github.com/Gertjun/PWA-Template/actions/runs/47167052317) job 144469900725 exact 09b3b9854b706db0cc8cbe50bdcf3a42c47ffdb7 / b43d4f6e5e79b290dcc89475c8332ad0111827c4: 15/15 Node, 0 fail/skip, nieuwe cases 12–15 alle groen (legacyvormen, historische encrypted vault en heropening, locked vreemde vault en recoverybytes, vreemde write/restore/remote vóór PUT en geldige sync). Demo en 40/40 vergelijkende samples groen. Dit is directe app-evidence; geen absolute identiteit of volledige H07/H08 op fysieke clients. Nieuwe Template-head 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a verandert uitsluitend worker, tests en docs, herstelbronnen identiek; finale CI nog open.
+
+## Template #39 herbevestiging
+
+Op 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a is [#39](https://github.com/Gertjun/PWA-Template/actions/runs/47168420026) volledig groen, 17/17 Node incl. vier herstelcases en twee scopechecks; demo en prestatieproeven groen. H07 native/oud-nieuw en overige afbakeningen behouden. D1/D2 geen herstel- of faseacceptatie.

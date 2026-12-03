@@ -54,3 +54,20 @@ Geen merge/publicatie. Technische telling blijft 95/127 (77,75%), formeel 35%. C
 Zes actuele sw.js-bronnen rechtstreeks gelezen. Energieverbruik, Games en MW4 hebben de vroege pathname-scopeguard reeds; Crypto gebruikt registration.scope plus shellallowlist, Vaste Lasten eigen cache en scopeguard, version.json/GitHub bypass. Template ontbeerde de vroege scopeguard. Gecorrigeerd op 05067aa9737244ff5abf3a49e2b5bce2ecdf3f7a / tree ced9252969c691baa9c85c1a02fd0249acf73f7d: exact sw.js, tests/service-worker-scope.test.js, README, CHANGELOG en ontwikkelstandaard gewijzigd. Beide lokale Node 22.16.0 handlerproeven PASS, bronbytes gecontroleerd tegen Git-blobs d5c3db7c6a59789766720439b474b9abef7e5d69 en 531ae961825fb981a0466b015d3494c75bd7295a. Synthetische CacheStorage, geen echte browser-update of cross-versionbewijs. Eigen cache en updateprotocol ongewijzigd. [CI #39](https://github.com/Gertjun/PWA-Template/actions/runs/47168420026) in_progress/open.
 
 Actuele testworkflows: alle zes apprepo's expliciet contents:read; alle onderzochte action-referenties volledige SHA. Template/Games/MW4 checkout persist-credentials:false; Energie/Vaste Lasten/Crypto nog niet bij iedere primaire checkout, wel vaste prestatiebaseline. Core testworkflow nog geen expliciete permissions en primaire persist-credentials:false. Energie/Games/MW4 geen package-lock, npm install en Playwright-container versietag; Crypto tests/package-lock.json/npm ci; Template/Core tijdelijke Playwright exact versie zonder volledige lock; Vaste Lasten Python playwright exact versie zonder volledige transitive lock. Geen package-registry-audit of echte containerdigest geverifieerd; geen claim CVE-vrij of volledige reproducibility. Bundel resterende CI-hardening pas met noodzakelijke finale kandidaatwijzigingen; geen verzonnen lockfile of digest, geen onnodige rerun enkel om docstatus te wijzigen. WP9.2 nog open. Geen echte data, fysieke PASS, merge of publicatie.
+
+## T0/T4 deelbewijs – configuratie en schema na D1/D2
+
+Rechtstreeks bronvergelijking tussen de vastgelegde oorspronkelijke main en de huidige kandidaat op alle zes apps. Geen echte data.
+
+| App | Basis→kandidaat | Schema basis→kandidaat | Opslagidentiteit |
+|---|---|---|---|
+| Template | 1.6.0→1.6.1, worker gelijk kandidaat | 1→1 | mijn-app / workspaces/mijn-app/pwa-core-v1/vault.json onveranderd |
+| Vaste Lasten | kandidaat version.json 3.10.2, cache vaste-lasten-3.10.2-core-v1.6.0 | 2→4 (eerder uitgewerkte domeinwijzigingen) | default- en benoemde workspaceprefixen, samen/eigen-p1/eigen-p2 paden bronidentiek |
+| Energie | 1.46.0→1.47.0, worker gelijk kandidaat | 5→5 | energieverbruik / energieverbruik/vault.json onveranderd |
+| Games | 1.35.0→1.36.0, worker gelijk kandidaat | 9→9 | games-backlog / games-backlog/vault.json onveranderd |
+| MW4 | 1.35.0→1.36.0, worker gelijk kandidaat | 4→4 | mw4-camo / mw4-camo/vault.json onveranderd |
+| Crypto | 5.7.0→5.8.0, cache crypto-portfolio-5.8.0-core1.6.0 | Core sync 1→1 | cpt / crypto-portfolio.pwa-core-v1.json onveranderd |
+
+Bij vijf gewone configs defaultBranch main en kdfIterations 600000 ongewijzigd. Vaste Lasten eigen adapter: exacte default- en workspace-identiteit ongewijzigd; schema 2→4 niet verbergen als generieke pinupdate. #909 job 144263884579 Node 48 schema2-client kan versleutelde kluis na startmaand niet overschrijven; 106 upgrade beperkt tot domein en merge met schema2; 130 maandafsluiting bewaart offline versies en verhoogt alleen betrokken domein; 6 oudere onversleutelde backup bewaart afsluitingen/versiegrens. Dit is gericht oud-clientbewijs, nog geen volledige schema2↔4 cross-version runtime-/cachematrix. Geen nieuwe schemawijziging in deze stap.
+
+Template #39 groen, job 144474816611, 17/17, twee nieuwe scopechecks, demo, 40 samples, pin/precache. Alle zes huidige appworkflows groen. Geen algemene security- of T4-PASS: fysieke update, volledige cross-versionmatrix, exacte releaseartifact en resterende CI-dependency/logcontrole open. Geen nieuwe lokale tests, codewijzigingen, merges, publicaties of instellingenwijzigingen.
