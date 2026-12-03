@@ -14,7 +14,14 @@ async function server(dir){
  const base=resolve(root,dir);
  const s=createServer(async(req,res)=>{try{
    const u=new URL(req.url,'http://localhost'),p=resolve(base,'.'+(u.pathname==='/'?'/index.html':u.pathname));
-   assert.ok(p.startsWith(base+sep));const b=await readFile(p);
+   assert.ok(p.startsWith(base+sep));let b=await readFile(p);
+   // VL wraps the actual merge in an IIFE. Expose that exact closure only
+   // in this synthetic server response, without editing either checked-out app.
+   if(dir.startsWith('vl-')&&u.pathname==='/js/app.js'){
+     const original=b.toString('utf8'),end=original.lastIndexOf('})();');
+     assert.ok(end>0&&original.slice(end+5).trim()==='','unexpected VL IIFE ending');
+     b=Buffer.from(original.slice(0,end)+'globalThis.__wp9Merge=merge;\n'+original.slice(end));
+   }
    res.writeHead(200,{'Content-Type':mime[extname(p)]||'application/octet-stream','Cache-Control':'no-store'}).end(b);
  }catch{res.writeHead(404).end()}});
  await new Promise(r=>s.listen(0,'127.0.0.1',r));
@@ -53,7 +60,9 @@ async function clients(app,paths,run){
    const page=await ctx.newPage();page.setDefaultTimeout(20000);
    await page.addInitScript(()=>{globalThis.__CPT_TEST_LEGACY__=true;globalThis.__cgFast=true;});
    await page.clock.setFixedTime(NOW);await page.goto(s.url+'/index.html');
-   await page.waitForFunction(()=>typeof merge==='function');
+   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   try{await page.waitForFunction(app=>app==='vl'?typeof globalThis.__wp9Merge==='function':typeof merge==='function',app)}
+   catch(e){throw Error(app+' startup: '+errors.join('; ')+'; '+e.message)}
    pages.push(page);
   }
   await run(pages[0],pages[1],mock);
@@ -76,8 +85,8 @@ test('VL exact old/new: independent domains, supported schema2, barriers 3 and 4
     const initial=id=>({schema:2,domain:id,workspaceId:workspace,items:[{id:id+'-a',name:'Synthetic '+id,amount:10,freq:'m',day:1,month:1,cat:'overig',example:false,u:NOW}],del:{},paid:{}});
     const passwords=id=>pw+' '+id;
     const sync=id=>registry[id].sync.syncNow({settings:{...settings,path:domains[id].path},schemaVersion:isNew?A.CORE_DOMAIN_SCHEMA:2,
-      merge:(l,r)=>A.mergeDomainPayload(l,r,id,merge,domains),migrate:d=>A.validateDomainPayload(d,id,domains)});
-    const open=id=>A.openAndSyncDomain({id,password:passwords(id),legacyData:initial(id),registry,settings,createClient,mergeStore:merge,domains,allowCreate:!isNew});
+      merge:(l,r)=>A.mergeDomainPayload(l,r,id,globalThis.__wp9Merge,domains),migrate:d=>A.validateDomainPayload(d,id,domains)});
+    const open=id=>A.openAndSyncDomain({id,password:passwords(id),legacyData:initial(id),registry,settings,createClient,mergeStore:globalThis.__wp9Merge,domains,allowCreate:!isNew});
     const data=id=>registry[id].vault.getData();
     const update=async(id,fn)=>{const v=registry[id].vault,d=structuredClone(data(id));fn(d);await v.setData(d);await v.flush()};
     const reject=async(id)=>{const v=registry[id].vault,before=JSON.stringify(v.getEnvelope()),d=JSON.stringify(v.getData());let err;
