@@ -1,0 +1,36 @@
+# Programmavoortgang – 3 december 2026
+
+Dit register is een aanvulling op het geaccepteerde fase-0-masterplan, geen wijziging van die nulmeting. [PR #71](https://github.com/Gertjun/PWA-Core/pull/71) blijft op 8a976bc492ba54e4d3dc6f15b25905e35d8711b1. De tien fasegewichten en 127 werkpakket-ID's blijven ongewijzigd.
+
+## Overdracht fase 5 naar fase 6
+
+[Energieverbruik concept-PR #24](https://github.com/Gertjun/Energieverbruik/pull/24), branch feature/pwa-improvement-phase-5, HEAD 918fe5175899bc9f9acc937c352683da2a2a2af8, tree 21b10d4f7c0bf77723cb1d9623f6d142cca4f844, base e53c26b3b31afe9b8839636f88f6f8a61bd70283. Core-pin 1.4.0, commit 208062143441b96c2587dfef311ea0843618b87c.
+[Actions #100](https://github.com/Gertjun/Energieverbruik/actions/runs/47067810251) onafhankelijk gecontroleerd op deze SHA: 148/148 Node, 14/14 Playwright, pin/precache en synthetische prestatiemeting geslaagd; geen overgeslagen of mislukte unit-tests. W39–W44 technisch onderbouwd binnen geteste scope; [lokale matrix](https://github.com/Gertjun/Energieverbruik/blob/918fe5175899bc9f9acc937c352683da2a2a2af8/docs/PWA-FASE-5.md). Voor 175.297 synthetische regels: CSV 612,6 ms; import 32,3 ms; analysegegevens 4,0 ms; maandreeks 5,8 ms mediaan (Node 22.23.5, andere runner dan eerdere nulmeting).
+
+Open: officiële Core-pin na pilot, syncdetails/mutatietijd en herstel, privacymodus, gedeelde grafiekvergroting, volledige offline herstart, externe sync, eindregressie en finale prestatiemeting op de definitieve pin, fysieke iPhone/iPad/Windows, schermlezer, contrast, zoom 200% en lokale ROADMAP-praktijkcontroles. Dynamisch sluit klokwisseldagen uit wegens 24-uurs-cache; historische geschatte uurverdelingen zijn niet altijd herleidbaar. Geen fase-5-acceptatie of vrijgave van de pilotpoort.
+
+## Fase 6
+
+[Games Backlog concept-PR #18](https://github.com/Gertjun/Games-Backlog/pull/18), branch claude/pwa-improvement-phase-6, base 1d8e762d90b915dd5a796addc50ea45abe3e4c1a, base-tree e3111d291bdb780eb339e8336e265f13325fd3d6. Eerste kandidaat d6b6be2bfac1e84dd6da147a67d034405af67ba8, tree 4b40ae95758c4c54431e0410b22465654f2de5fd. [13 werkpakketten, plan en afhankelijkheden](https://github.com/Gertjun/Games-Backlog/blob/d6b6be2bfac1e84dd6da147a67d034405af67ba8/docs/PWA-FASE-6.md). W13: mogelijke duplicaten bij handmatig toevoegen en gekoppelde versies signaleren; geen automatisch samenvoegen, geen schemawijziging. Actions #49: [run](https://github.com/Gertjun/Games-Backlog/actions/runs/47072504852), 92/92 Node, pin/precache groen; browserjob bij momentopname nog lopend. Serie-import en overige W13-scope blijven open. Lokale Git-DNS faalt, tijdelijke CI-afspraak geldt. Geen productiegegevens of SyncData benaderd. Core 1.4.0 blijft.
+
+## Gewogen technische stand (conservatieve telling)
+
+Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare technische mijlpaal binnen de huidige scope; tel gedeeltelijke gedeelde adoptie, voorlopige prestatiemeting en eindacceptatie niet mee. Technische telling is geen garantie van fysieke acceptatie; beperkingen blijven expliciet open. Fase 3 demo technisch volledig onderbouwd op de officiële pin, maar niet als gehele fase formeel geaccepteerd. Bij fase 4 zijn 1–16 technisch onderbouwd binnen huidige pilotvoorbereiding; 17–18 blijven open. Bij fase 5 tellen 3–6 en 9–16; 1,2,7,8,17,18 blijven open. Fase 6 eerste bundel is nog niet volledig bewezen. Bestaande functionaliteit uit nulmeting zonder nieuwe pakketverificatie telt niet mee.
+
+| Fase | Gewicht | Technische pakketten | Technische bijdrage | Formele bijdrage |
+|---|---:|---:|---:|---:|
+| 0 | 8 | 10/10 | 8,00 | 8 |
+| 1 | 16 | 12/12 | 16,00 | 16 |
+| 2 | 11 | 12/12 | 11,00 | 11 |
+| 3 | 8 | 13/13 | 8,00 | 0 |
+| 4 | 17 | 16/18 | 15,11 | 0 |
+| 5 | 12 | 12/18 | 8,00 | 0 |
+| 6 | 7 | 0/13 | 0 | 0 |
+| 7 | 7 | 0/12 | 0 | 0 |
+| 8 | 6 | 0/9 | 0 | 0 |
+| 9 | 8 | 0/10 | 0 | 0 |
+| Totaal | 100 | 75/127 | 66,11 | 35 |
+
+Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
+
+Volgende stap: W13-browserbewijs op exacte SHA verifiëren, eventuele fout triëren, vervolgens W20 en gerichte status/filter/detail/overzicht-regressies. WP6.10 vraagt beoordeling van gegevenscontract voordat opslagsemantiek verandert.
