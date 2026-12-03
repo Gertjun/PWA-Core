@@ -49,3 +49,7 @@ WP5.17: HEAD 6c31be06c4b03adb24e04044c3b5240341a0605d, tree 3438f2a8986abfd83ba7
 ## Definitieve prestatiesynthese
 
 WP9.7 technisch afgesloten met [D1](BESLUITEN-D1-D2.md) en [actuele synthese](TECHNISCHE-EINDVALIDATIE.md). WP9.8 documentatiereconciliatie blijft open.
+
+## Documentatieactualisatie
+
+Energie README Stand op cf6a8e38e08f305f09c9617e0c79596a192a030d hersteld: gepubliceerde en kandidaatversie onderscheiden, #108 exact en D1, fysieke tests uitgesteld, geen releaseclaim. Vaste Lasten #910 nu nul bekende uitzonderingen; lokale README/ROADMAP nog bij volgende noodzakelijke bundel actualiseren. Games/MW4 README/architectuur/roadmaps opnieuw gelezen: Games W16/W19 en MW4 W5/W6 historische releaseverificatie nog open, actuele CI #64/#129 moet bij volgende noodzakelijke bundel in Stand. WP9.8 nog open. Geen externe Claude-projectkopieën gewijzigd.
