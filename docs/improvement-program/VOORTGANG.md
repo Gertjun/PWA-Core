@@ -192,3 +192,7 @@ Broninventaris onafhankelijke Git-treecontrole: Template baseline 36/34 runtime/
 ## Gewijzigde acceptatieroute op verzoek opdrachtgever
 
 [Vrijgave zonder voorafgaande praktijktest](VRIJGAVE-ZONDER-VOORAFGAANDE-PRAKTIJKTEST.md): opdrachtgever wil zelf na publicatie uitproberen. Codespace niet starten. T5 niet als PASS registreren; T0–T4, prestatiebeoordeling, technische pilotpoortbesluit, exacte acceptatie en afzonderlijke merge-/publicatieautorisatie behouden. Zes actuele PR-heads en groene CI opnieuw geverifieerd; vier latere apps nog niet op definitieve pin. Geen nieuwe pakketten of formele acceptatie. 95/127, 77,75% technisch; 35% formeel. Geen merge/publicatie.
+
+## Besluit opdrachtgever – 3 december 2026
+
+Op voorstel om de fysieke pilotpoort te vervangen door een technische acceptatiepoort, met geregistreerde risico's van uitgestelde praktijktests: **Akkoord, ga verder.** Daarmee mag de technische voorbereiding en pilotafhankelijke Core-adoptie worden voortgezet op basis van het vervangende technische bewijs. Geen T5-PASS, geen acceptatie van individuele prestatieafwijkingen of nieuwe schemaontwerpen, geen formele fase-3/4-acceptatie op exacte head en geen merge/publicatieautorisatie voor specifieke kandidaten. Technische veiligheids-/integratiepoorten blijven. Codespace vervalt. Voorafgaand aan vrijgave per app expliciete beoordeling van restpunten en actuele exacte SHA. Template #37 en Vaste Lasten #909 dienen als technische pilotbasis; aanvullende geautomatiseerde update/herstelproeven waar nodig. 95/127, 77,75% technisch; 35% formeel.
