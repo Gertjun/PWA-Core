@@ -26,10 +26,10 @@ Binnen iedere fase gelijke pakketgewichten. Tel alleen pakketten met aantoonbare
 | 4 | 17 | 16/18 | 15,11 | 0 |
 | 5 | 12 | 12/18 | 8,00 | 0 |
 | 6 | 7 | 8/13 | 4,31 | 0 |
-| 7 | 7 | 7/12 | 4,08 | 0 |
+| 7 | 7 | 8/12 | 4,67 | 0 |
 | 8 | 6 | 0/9 | 0 | 0 |
 | 9 | 8 | 0/10 | 0 | 0 |
-| Totaal | 100 | 90/127 | 74,50 | 35 |
+| Totaal | 100 | 91/127 | 75,09 | 35 |
 
 Fase 1 en 2 zijn eerder technisch geaccepteerd met expliciete beperkingen; de 35% betreft geregistreerde fasebesluiten, niet alle fysieke en distributiecontroles. Fase 3 [Template #6](https://github.com/Gertjun/PWA-Template/pull/6), CI op officiële pin [46951204479](https://github.com/Gertjun/PWA-Template/actions/runs/46951204479) geslaagd. Fase 4 [Vaste Lasten #50](https://github.com/Gertjun/vaste-lasten/pull/50), [CI #907](https://github.com/Gertjun/vaste-lasten/actions/runs/47046267836) op 91f2559f12f27ca8fd735c6b7c7a74d1f9f87811 geslaagd. Fase 5 matrix en CI hierboven. Geen nieuwe formele acceptatie, merge of publicatie.
 
@@ -98,3 +98,9 @@ CI #123 exact 95cda247e63b8de450b0aae3a5b87726676573fd: 76/76 Node, 6/8 browser,
 ## Fase 7 – CI #124 en toegankelijkheid/prestaties
 
 CI #124 exact b84dcb7c1540cee6baec09db97099dde1e7999d6: 76/76 Node, 8/8 browser, pin/precache groen; echte offline cacheherstart in beide browsers, WebKit indicator gesimuleerd, fysieke proef open. WP7.8 technisch onderbouwd; 7/12 fase 7, 90/127 totaal, 74,50% gewogen technisch, 35% formeel. [MW4-CAMO #30](https://github.com/Gertjun/MW4-CAMO/pull/30) HEAD 5d3840357cb5f4596d367cecb40da9ee59e77ad9, tree ce33dbc5eb1eeb6406fc770a88ae8062429f96a1. WP7.4 contrast/toetsenbord/320px/200% roottekstvergroting, WP7.11 uitgestelde detailrender en eenmalige telling, vergelijking vaste mainreferentie in dezelfde runner, vijf herhalingen, lege en volle synthetische kluis; app-level tijd, DOM en requestaantallen. Native zoom, volledige PWA-start/heap, fysieke en finale pin blijven open; >10%-signalen beoordelen. [CI #125](https://github.com/Gertjun/MW4-CAMO/actions/runs/47091274668): in_progress/open. WP7.4/11 nog niet geteld. Geen schema-/catalogus-/Core-/syncwijziging, merge of publicatie.
+
+## Fase 7 technische mijlpaal en start fase 8
+
+CI #125 exact 5d3840357cb5f4596d367cecb40da9ee59e77ad9, tree ce33dbc5eb1eeb6406fc770a88ae8062429f96a1: [run](https://github.com/Gertjun/MW4-CAMO/actions/runs/47091274668) 76/76 Node, 10/10 functionele browserproeven, 2/2 vergelijkende prestatieproeven, pin/precache groen. WP7.4 contrast licht/donker titel 17,82/15,35, teller 5,39/7,14, actieve chip 12,03/12,55, locked opdracht 17,82/15,35; 320px, toetsenbord, tikvlak en 200% roottekstvergroting groen. Native zoom/fysiek open. Volle scenario: Chromium raster 20,2→7,7 ms, warm 16,9→5,2, filter 6,5→3,3, detail 3,4→3,3, lijst 28,3→25,3, loadouts 13,8→12,2; WebKit raster 67→16, warm 37→11, filter 14→8, detail 5→7, lijst 24→26, loadouts 34→29. DOM 6280→533; requests Chromium 49→49, WebKit 166→85 (aangevraagde resources binnen benchmark, niet volledige succesvolle transfers; lokale serverlog toont afgebroken afbeeldingsverzoeken). Review >10%: Chromium leeg import 21,7→25; WebKit leeg detail 5→8, lege loadouts 1→2; gevuld import 21→25 en detail 5→7. Detail verklaard door uitgestelde opbouw; overige kleine verschillen niet bewezen oorzaak. WP7.11 blijft open voor prestatiebesluit, finale pin en volledige startup/heap. WP7.4 toegevoegd: 8/12 fase 7; 91/127 totaal, 75,09% technisch, 35% formeel. Open 7.1/2 pilot, 7.11 prestatie, 7.12 eindacceptatie. Geen merge/release.
+
+Cryptotracker v5.7.0 nulmeting main 8330f9ae8fcde862423e1caff89aff849b1a43eb, tree 9f70f6c00eaf479ede49ff45e6613e9e897eacaa. [Tests #1207](https://github.com/Gertjun/Cryptotracker/actions/runs/46840746143) 92/92 Node, 350 browser geslaagd, 44 skipped, geen failures, volledige job uitgevoerd; [Core #1055](https://github.com/Gertjun/Cryptotracker/actions/runs/46840745852) pin/precache 21/46 groen; Pages #168 groen. Acht fysieke v5.7.0-proeven eerder bevestigd; geen nieuw praktijkbewijs voor harmonisatie. [Concept-PR #105](https://github.com/Gertjun/Cryptotracker/pull/105), HEAD 146f5c5d6114a4c26191b56a718f844c021638cc, tree 75229627ee0e2b811357847dd6ae7d250ad84771, [matrix](https://github.com/Gertjun/Cryptotracker/blob/146f5c5d6114a4c26191b56a718f844c021638cc/docs/PWA-FASE-8.md). Alleen docs; bestaande D75/D85 lichte concept-PR controle en geen afzonderlijke volledige doc-run. Geen Core-, schema-, appcode- of financiële wijziging. Fase 8 0/9, eerst gerichte audit WP8.3–8.7. Geen merge/publicatie.
