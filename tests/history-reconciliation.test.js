@@ -57,3 +57,51 @@ test('AC7 opt-in cannot bypass replacement policy through direct adoption, creat
 test('AC1 no hook retains old replacement behavior',async()=>{
  const v=createVault({storage:memory(),storagePrefix:'reconcile-legacy',kdfIterations:100000,validatePayload:valid});try{await v.create(password,snapshot(['A']));const backup=v.getEnvelope();await v.setData(snapshot(['A','B']));await v.restoreBackup(backup,password);assert.deepEqual(ids(v.getData()),['A']);}finally{await v.dispose();}
 });
+
+test('AC2/3 local restore then forced sync preserves local-only and remote-only events',async()=>{
+ const calls=[];const {v}=make('reconcile-sequence',(a,b,c)=>{calls.push(c.operation);return union(a,b)});
+ try{
+  await v.create(password,snapshot(['A']));const backup=v.getEnvelope();await v.setData(snapshot(['A','B']));await v.restoreBackup(backup,password);
+  assert.deepEqual(ids(v.getData()),['A','B']);assert.equal(v.getSyncMeta().force,true);
+  const r=await fakeSync(v,snapshot(['A','C']));assert.equal(r.outcome,'restored');assert.equal(r.puts,1);assert.deepEqual(ids(await decryptJSON(r.uploaded.payload,v.getDataKey())),['A','B','C']);assert.deepEqual(calls,['restore','force']);assert.equal(v.getSyncMeta().force,false);
+  v.lock();await v.unlockWithPassword(password);assert.deepEqual(ids(v.getData()),['A','B','C']);
+ }finally{await v.dispose();}
+});
+for(const [name,extra] of [['bigint',()=>1n],['nan',()=>NaN],['undefined',()=>undefined],['date',()=>new Date(0)],['cycle',()=>{const x={};x.x=x;return x}],['sparse',()=>Array(2)],['map',()=>new Map()]]){
+ test('AC5 non-JSON result '+name+' rejected before write or PUT',async()=>{
+  const {v,storage}=make('reconcile-json-'+name,(a,b)=>({...union(a,b),extra:extra()}));try{
+   await v.create(password,snapshot(['A','B']));await clean(v);const before=storage.snapshot(),rev=v.getRevision();
+   await assert.rejects(v.restoreBackup(v.getEnvelope(),password),PayloadValidationError);
+   await assert.rejects(fakeSync(v,snapshot(['A'])),PayloadValidationError);
+   assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+  }finally{await v.dispose();}
+ });
+}
+test('AC6 final ledger output is validated before install',async()=>{
+ const storage=memory(),strict=d=>valid(d)&&d.records.some(x=>x.id==='required'),v=createVault({storage,storagePrefix:'reconcile-post-ledger',kdfIterations:100000,validatePayload:strict,reconcilePayload:union});
+ try{
+  const original=snapshot(['A'],[{id:'required',updatedAt:1}]);await v.create(password,original);await clean(v);
+  const incoming={...original,__pwaSync:{version:1,devices:{},deletions:{'records:required':5}}};
+  const before=storage.snapshot(),rev=v.getRevision();await assert.rejects(fakeSync(v,incoming),PayloadValidationError);assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);
+ }finally{await v.dispose();}
+});
+test('AC7 stale and forged plan cannot install a replacement',async()=>{
+ const {v,storage}=make('reconcile-stale');try{
+  await v.create(password,snapshot(['A','B']));await clean(v);const p=v.planValidatedSync({remoteData:snapshot(['A','C']),remoteSha:'incoming',merge:union,migrate:d=>d,expectedRevision:v.getRevision()});
+  assert.equal(await v.commitValidatedSync({...p},null,'incoming'),false);
+  await v.setData(snapshot(['A','B','D']));const before=storage.snapshot(),rev=v.getRevision();
+  assert.equal(await v.commitValidatedSync(p,null,'incoming'),false);assert.equal(storage.snapshot(),before);assert.equal(v.getRevision(),rev);assert.deepEqual(ids(v.getData()),['A','B','D']);
+ }finally{await v.dispose();}
+});
+test('AC7 direct reconciliation helpers respect opt-in',async()=>{
+ const calls=[];const {v}=make('reconcile-helpers',(a,b,c)=>{calls.push(c.operation);return union(a,b)});try{
+  await v.create(password,snapshot(['A','B']));assert.deepEqual(ids(v.reconcileRemoteData(snapshot(['A','C']),d=>d)),['A','B','C']);assert.deepEqual(ids(v.reconcileRestoredBackup(snapshot(['A','D']))),['A','B','D']);assert.deepEqual(ids(v.getData()),['A','B']);assert.deepEqual(calls,['download','force']);
+ }finally{await v.dispose();}
+});
+test('AC7 reload rejects external replacement without overwriting storage',async()=>{
+ const {v,storage}=make('reconcile-reload');try{
+  await v.create(password,snapshot(['A','B']));assert.equal(await v.reloadFromStorage(),true);
+  const env={...v.getEnvelope(),payload:await encryptJSON(snapshot(['A']),v.getDataKey())};storage.setItem(v.KEYS.vault,JSON.stringify(env));const before=storage.snapshot();
+  assert.equal(await v.reloadFromStorage(),false);assert.equal(v.isUnlocked(),false);assert.equal(storage.snapshot(),before);
+ }finally{await v.dispose();}
+});
