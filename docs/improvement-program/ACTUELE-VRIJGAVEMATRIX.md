@@ -1,0 +1,43 @@
+# Actuele vrijgavematrix – PWA Improvement Program
+
+Peildatum 3 december 2026. **Technische kandidaatmatrix, geen acceptatie- of mergeautorisatie.** Vervangt uitsluitend de actuele momentopname in oudere fase-9-documenten; behoud historische registraties. Exacte heads hieronder, vóór eventuele volgende wijzigingen opnieuw controleren. T5 vóór publicatie uitgesteld door opdrachtgever; niet als geslaagd registreren. T6 en werkelijk geserveerde versies pas na expliciet geautoriseerde publicatie.
+
+## Kandidaat en onafhankelijk testbewijs
+
+| Repo | PR | HEAD | Git-tree | Core | Laatste bewijs |
+|---|---:|---|---|---|---|
+| PWA-Template | 6 | a274fee5985642b944708761f21dc1fa78557220 | 74861cd52d2a8891d0f7828c951f39a5d8ab4e4e | 1.6.0 | [#37](https://github.com/Gertjun/PWA-Template/actions/runs/47117111660), 11/11 Node, demo, 40/40 samples |
+| vaste-lasten | 50 | f0d69da7355372a0357afaa53d801d4956b022b0 | 9c4bf74a8a9010487f9ad4ef7f5d1c3acfaca8a4 | 1.6.0 | [#909](https://github.com/Gertjun/vaste-lasten/actions/runs/47109429249), 168/168 Node, 1097 browsercontroles OK, 3 bekende legacyafwijkingen W44/W45, 40/40 samples |
+| Energieverbruik | 24 | f81a838912638c128d050bad7d965fa1c66b5c0e | 4fc7b5b7bffb66446abff18fe24e1df235e068b8 | 1.6.0 | [#107](https://github.com/Gertjun/Energieverbruik/actions/runs/47162554375), 159/159 Node, 17/17 functionele browser, 4/4 vergelijkende proeven, pin/precache groen |
+| Games-Backlog | 18 | cc92b7b18e7620acc8d0e566ff8d523e33f0e355 | 670e22b3e0caa82a40ba27df2a22d5a7821a8937 | 1.6.0 | [#64](https://github.com/Gertjun/Games-Backlog/actions/runs/47161538677), 102/102 Node, 26/26 browser, 2/2 vergelijkend |
+| MW4-CAMO | 30 | 14324288beef87738b99c602565c1d0a15b0c94e | 2f2d6e02062b518db39bf1658ee1af3f6473cdb3 | 1.6.0 | [#129](https://github.com/Gertjun/MW4-CAMO/actions/runs/47159845789), 82/82 Node, 12/12 browser, 2/2 vergelijkend |
+| Cryptotracker | 105 | 071fe450cd159f0cfee0543608f24236ae259ecc | 0d4622f86a58b28a9b7b022e7a8b015bf57240b9 | 1.6.0 | [#1217](https://github.com/Gertjun/Cryptotracker/actions/runs/47158050015), [#1065](https://github.com/Gertjun/Cryptotracker/actions/runs/47158050175), 96/96 Node, 356 browser PASS, 44 skips, 8/8 vergelijkend |
+
+Alle zes exacte kandidaat-trees rechtstreeks opnieuw gelezen, niet afgekapt: **126/126** gedeelde allowlistblobs identiek aan officiële Core 1.6.0 commit 3cddf39ff1e145e9b6134449ab55f199d6a1c259, zes manifesten identiek (4962f91a5a233b4c4a1bb3aa5c35b5758aae43d2), zes lockblobs identiek (a429d7c10a3fc145205b2ef224c8c40145e14663). Alleen Cryptotracker twee bekende app-specifieke js/core-bestanden (runtime, legacy-adapter) buiten allowlist; geen afwijkende vendored modules. Dit is bronintegriteit, geen cross-version-runtimebewijs. Core-main ongewijzigd; eerdere release-evidence #454, niet een nieuw uitgevoerde Core-workflow.
+
+## Prestatiebesluiten – voorstel, nog geen opdrachtgeverakkoord
+
+Alle vergelijkingen per run met gelijke synthetische dataset, vijf afwisselende paren, geen fysieke toestellen. Grens >10% of meer aanvragen blijft reviewgrens; niet automatisch als PASS interpreteren. Afzonderlijke lokale en externe aanvragen; versleuteling niet uitschakelen om prestatiewinst te behalen.
+
+| App | Belangrijkste bewijs / restpunt | Advies |
+|---|---|---|
+| Template | #37 1000 telefoon overzicht 29,53→38,62 ms; setup 234,24→241,39; unlock 229,04→228,01. Twee lokale items.js-aanvragen over twee paginalaads bewezen; extern 0/0. | Bewuste extra grafiek-/UI-scope en gedeeld domeincontract; kleine absolute afwijkingen expliciet accepteren of afwijzen, geen bewezen volledige causaliteit. |
+| Vaste Lasten | #909 500 telefoon herstel 156,14→169,86 ms, filter 30→33; 100 filter 9→10 beide. +2 lokale month-close.js-aanvragen in ieder paar (klassiek script + module-import), extern gelijk. | Behoud compatibiliteitsroute en maandafsluiting; kleine vertraging en dubbele lokale aanvraag expliciet beoordelen. Drie bekende W44/W45-afwijkingen, schema3/4 en update oude SW afzonderlijk. |
+| Energieverbruik | #107 365 desktop import 341,94→379,44 ms (+10,97%), 1826 desktop 1443,80→1559,77 (+8,03%); telefoon 1826 1289,30→1393,13 (+8,05%). Telefoon 1826 periode 389,57→501,15 (+28,64%), 365 264,50→289,19 (+9,33%). Eerdere grote lege-kluissetup +51,6% niet gereproduceerd: 496,20→511,48 (+3,08%); 365 setup 495,91→489,32. +2 lokale modules, extern 2/2. | Onderzoek periodepad gericht: onderscheid synchrone app-render/layout van Playwright klik/wacht en weather-re-render; geen herhaling zonder nieuwe diagnostiek. Validatieversnelling behouden, niet beweren volledige importwinst bewezen. WP5.17 open. |
+| Games | #64 1000 Chromium filter 35→30 ms, ingeklapt 11,6→6,8; DOM 1247→117. Workerverrijking 8,9→13,0, expand 13,2→17,1; metadata-aanvragen 12/12, writes 2/2; WebKit 1000 enrich 2/2 ms. | Kleine absolute verschillen afwegen tegen DOM-/renderwinst, uitgestelde opbouw verklaart extra expandwerk. Verrijkingscode identiek, oorzaak 4,1ms niet bewezen; niet eindeloos herhalen. |
+| MW4 | #129 gevuld WebKit raster 97→25 ms, nodes 6280→533, 81 minder afbeeldingaanvragen, +1 validator; totaal 166→86. Detail 7→10, lijst 37→42. Chromium gevuld grid 29→11,1. | Bewuste uitgestelde details, extra lokale validator; kleine absolute afwijkingen expliciet beoordelen. |
+| Crypto | #1217 600 versleutelde unlock telefoon 566,27→558,82; laptop 579,28→565,81; alle vier encrypted reviewRequired=[]; legacy 600 laptop startup 249,86→302,66 (+21,13%), eerdere #1216 277,20→259,75, bereiken overlappen. | Normale versleutelde route groen, resterende synthetische legacy-afwijking expliciet beoordelen; geen bewezen structurele oorzaak. |
+
+## Actuele branchinventaris (WP9.9 deelbewijs)
+
+Alle zeven branchlijsten rechtstreeks gelezen. 15 branches: 7 main + 8 programmabranches. Geen onverwachte oude branches in deze lijsten. Main-SHA's onveranderd: Core 3cddf39..., Template 4ff0a30..., Vaste Lasten 6f4c0b2..., Energie e53c26b..., Games 1d8e762..., MW4 fbab35d..., Crypto 8330f9a.... Main volgens GitHub beschermd in zes repos; Template niet. Core #71 planbranch 8a976bc492ba54e4d3dc6f15b25905e35d8711b1, #74 registerbranch gericht op #71. Alle appbranches behouden tot merge/acceptatie. Geen automatische branchverwijdering of instellingwijziging. Eindinventaris na eventuele publicatie herhalen.
+
+## Poorten en resterende beslissingen
+
+- WP6.10 Games schema10: afzonderlijk schema-akkoord of expliciet uitstel. Voorkeur uitstel tot aparte release om schema9 en synchronisatiecompatibiliteit te behouden; geen beslissing namens opdrachtgever.
+- WP4.17/5.17/6.12/7.11/8.8: prestaties beoordelen op bovenstaande exacte heads, inclusief bekende beperkingen. WP4.18/5.18/6.13/7.12/8.9: finale technische criteria, documentatie, uitzonderingen en expliciete acceptatie.
+- WP9.1/4: 126/126, 6/6 manifesten en lockblobs nu groen als deelbewijs; schema-/cross-version-, exacte releaseartifact- en runtime-updatepoorten nog afzonderlijk.
+- WP9.2: scopeguard/cache-isolatiecorrectie in kandidaten; security-/dependency-/log- en CI-hardeningpunten uit WP9-AUDIT-INTEGRITEIT.md niet als afgerond claimen.
+- WP9.3/5: H01–H08 en T0–T4 per exacte kandidaat consolideren, niet ieder generiek Core-contract blind dupliceren. Alle zes huidige appworkflows groen, maar bekende uitzonderingen, afbakening en skips expliciet registreren.
+- WP9.6: T5 uitgesteld conform opdrachtgever, niet uitgevoerd. WP9.7/8: prestatiesynthese en documentatie actualiseren. WP9.10: fase- en releasebesluiten expliciet vastleggen; T6 na publicatie.
+- Geen lokale volledige suite in deze stap, geen echte gegevens of SyncData, geen MES, geen merges, publicaties of wijzigingen aan repository-instellingen. Telling blijft 106/127, 84,67% gewogen technisch, 35% formeel. Deze momentopname is geen voltooide eindvalidatie.
