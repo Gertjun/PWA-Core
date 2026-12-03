@@ -2,34 +2,64 @@ name: T6 public Pages verification (read-only)
 on:
   push:
     branches: [ci/t6-pages-verification]
-    paths: ['.github/workflows/t6-pages-proof.yml']
+    paths: ['.github/workflows/t6-pages-proof.yml','docs/improvement-program/t6-public-inventory.json','docs/improvement-program/t6-public-smoke.mjs']
 permissions:
   contents: read
 jobs:
   verify-public:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
-      - name: Verify published Vaste Lasten baseline and deployment evidence access
-        env:
-          REPO: vaste-lasten
-          SHA: 6f4c0b229162afa47cad2f72167301d5edf96b5f
-          EXPECTED_VERSION: 3.10.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare actual public Pages responses with exact merged Git blobs
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, urllib.request, hashlib, subprocess
-          repo,sha,version=(os.environ[k] for k in ['REPO','SHA','EXPECTED_VERSION'])
-          def get(url):
-              req=urllib.request.Request(url,headers={'User-Agent':'PWA-T6-public-verifier','Cache-Control':'no-cache'})
-              with urllib.request.urlopen(req,timeout=30) as r:
-                  return r.read()
-          blobs={"index.html":"286d2b0c1455b9e023c48c1ebad7f1ddf8ea9f51","pwa-core.lock.json":"953b40e47b1c9e54b53a3148646d959d2a238428","sw.js":"d5c60e4f385829d08f971f20e51b729439fa104d","version.json":"b4cef8527dc69ad6019fbc87f206e093a0a41a3e"}
-          for path in ['version.json','index.html','sw.js','pwa-core.lock.json']:
-              data=get(f'https://gertjun.github.io/{repo}/{path}?t6={sha}')
-              actual=subprocess.check_output(['git','hash-object','--stdin'],input=data).decode().strip()
-              assert actual==blobs[path],(path,actual,blobs[path])
-              if path=='version.json': assert json.loads(data)['version']==version
-              print('PUBLIC_MATCH',path,actual,flush=True)
-          print('PASS T6 preflight: public baseline bytes and version match',flush=True)
+          import json,urllib.request,urllib.parse,hashlib,time,concurrent.futures
+          apps=json.load(open('docs/improvement-program/t6-public-inventory.json'))
+          def check(app,path,expected):
+              url='https://gertjun.github.io/'+app['repo']+'/'+urllib.parse.quote(path,safe='/')+'?t6='+app['sha']
+              last=None
+              for attempt in range(4):
+                  try:
+                      req=urllib.request.Request(url,headers={'User-Agent':'PWA-T6-public-verifier','Cache-Control':'no-cache'})
+                      with urllib.request.urlopen(req,timeout=25) as r:
+                          assert r.status==200
+                          data=r.read()
+                      actual=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                      assert actual==expected,(path,actual,expected)
+                      if path=='version.json': assert json.loads(data)['version']==app['version']
+                      if path=='js/config.js': assert app['version'].encode() in data
+                      if path=='sw.js': assert app['version'].encode() in data
+                      if path=='pwa-core.lock.json': assert json.loads(data)['version']=='1.6.0'
+                      return len(data)
+                  except Exception as e:
+                      last=e
+                      time.sleep(3*(attempt+1))
+              raise RuntimeError(f"{app['repo']} {path}: {last}")
+          failed=[]
+          for app in apps:
+              try:
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                      sizes=list(pool.map(lambda p:check(app,*p),app['assets'].items()))
+                  print('PASS PUBLIC_BYTES',app['repo'],app['version'],app['sha'],len(sizes),sum(sizes),flush=True)
+              except Exception as e:
+                  print('FAIL PUBLIC_BYTES',app['repo'],str(e),flush=True)
+                  failed.append(app['repo'])
+          if failed: raise SystemExit('Failed '+','.join(failed))
           PY
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Smoke actual public app shells in empty isolated contexts
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t6-browser"
+          cp tests/browser-deps/package*.json "$RUNNER_TEMP/t6-browser/"
+          npm ci --prefix "$RUNNER_TEMP/t6-browser" --ignore-scripts --no-audit --no-fund
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/t6-browser/node_modules/playwright-core/index.mjs"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          node docs/improvement-program/t6-public-smoke.mjs
