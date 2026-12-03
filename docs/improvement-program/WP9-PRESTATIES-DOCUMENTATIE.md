@@ -61,3 +61,7 @@ Games 523a8191fb6772a62717d5878776c431194d3c0b en MW4 11a199d6be96dfe2fc9a578786
 ## Vaste Lasten documentatie en nieuwe reviewmeting
 
 README/ROADMAP actualiseerd op ba555ccdc3b634b5f7b3f45e62a8264d148de9a4: W44/W45 #910 technisch bewezen, geen bekende uitzonderingen, formele releaseafsluiting blijft open. Energie #109 nieuwe materiële desktop setupomvang zie actuele eindvalidatie; niet stilzwijgend onder D1. Games/MW4 nieuwe upgradeproeven groen; historische docpunten en Crypto-documentatie blijven afzonderlijk open. Geen externe Claude-projectkopieën gewijzigd. WP9.8 open.
+
+## Historische documentatie W16/W19, W5/W6 en Crypto
+
+Zie technische eindvalidatie: drie doc-only kandidaatcommits met bronmatig gecontroleerde historische versies en onafhankelijke upgradeproeven. WP6.13/7.12/8.9 technisch onderbouwd. WP9.8 open voor volledige actuele Stand-reconciliatie en overige documentatie; geen onterechte fysieke PASS of externe projectkopieclaim. D3/D4 voorstel open.
