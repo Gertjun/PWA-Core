@@ -50,7 +50,7 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
       if (array && key === 'length') continue;
       const desc = Object.getOwnPropertyDescriptor(value, key);
       if (typeof key !== 'string' || !desc.enumerable || !Object.hasOwn(desc, 'value') ||
-          (array && (!/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= value.length))) throw new PayloadValidationError();
+          (array && (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length))) throw new PayloadValidationError();
       assertJsonValue(desc.value, ancestors);
     }
     ancestors.delete(value);

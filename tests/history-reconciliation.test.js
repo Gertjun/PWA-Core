@@ -105,3 +105,8 @@ test('AC7 reload rejects external replacement without overwriting storage',async
   assert.equal(await v.reloadFromStorage(),false);assert.equal(v.isUnlocked(),false);assert.equal(storage.snapshot(),before);
  }finally{await v.dispose();}
 });
+
+test('AC5 dense JSON arrays including multi-digit indices remain valid',async()=>{
+ const events=Array.from({length:15},(_,i)=>'E'+String(i).padStart(2,'0'));
+ const {v}=make('reconcile-dense-arrays');try{await v.create(password,snapshot(events));const backup=v.getEnvelope();await v.restoreBackup(backup,password);assert.deepEqual(ids(v.getData()),events);}finally{await v.dispose();}
+});

@@ -50,7 +50,7 @@
     "js/core/sync-factory.js": "22aa3919a80309bbe224771b9636cd6c09ebf1f279f125fadd768ad2f45a4765",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "fc0e6d765203d519a57ec83978afb41b184491dab48762b33a7fccffb0eb099b",
+    "js/core/vault-factory.js": "6b0415d50e2b61bc9712554a74be80b2a41dd219b364c10bbe0eb65849d51d48",
     "js/core/vault.js": "dd8dd3306a6ec20e6485feaa4f31c630ed7a84acca93fc69f6aa01495b237253"
   }
 }
