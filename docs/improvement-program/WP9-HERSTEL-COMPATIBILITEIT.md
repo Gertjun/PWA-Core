@@ -51,3 +51,17 @@ CI #1214 exact 5f306fa3db1f5ae850bf6f120a76b241b872b37e, tree bc494ec815489cfb72
 ## Volgende poort
 
 Technische onafhankelijke voorbereiding is vergevorderd, maar geen pilotafhankelijke uitvoering zonder fysiek bewijs. Eerst de resterende beoordelingspunten (prestatie Games/MW4/Crypto, WP6.10 ontwerp) en fysieke fase-3/4-pilots organiseren. Bestaande veiligheids-/acceptatiepoorten blijven. Geen nieuwe Core-distributie, merge, release, of productiegegevens. Telling 95/127, 77,75% technisch; 35% formeel.
+
+## Definitieve technische pin- en schema-matrix
+
+Alle zes apps zijn op Core 1.6.0, immutable release 3cddf39ff1e145e9b6134449ab55f199d6a1c259; 126/126 gedeelde blobs, ZIP 22/22 inclusief manifest, lock identiek. Oude app-pins: Template/VL/Energie/Games/MW4 1.4.0, Crypto 1.5.0. 
+| App | Oud → kandidaat | Schema oud → nieuw | Cross-version |
+|---|---|---|---|
+| Template | 1.6.0 → 1.6.1 | 1→1 | beide clients convergeren; toekomstig schema stopt |
+| Vaste Lasten | 3.10.1 → 3.10.2 | 2→2/3/4 per domein | schema2 samenvoegen, oude client stopt bij schema3/4 zonder PUT, niet opgewaardeerd domein blijft bruikbaar |
+| Energie | 1.46.0 → 1.47.0 | 5→5 | beide clients convergeren, toekomstig schema stopt |
+| Games | 1.35.0 → 1.36.0 | 9→9 | beide clients convergeren, toekomstig schema stopt; WP6.10 uitgesteld |
+| MW4 | 1.35.0 → 1.36.0 | 4→4 | beide clients convergeren, toekomstig schema stopt |
+| Crypto | 5.7.0 → 5.8.0 | 1→1 | beide adapters convergeren na kasherstel/deletion; schema2 geweigerd |
+
+Zie [finale H-bewijsmatrix](WP9-HERSTELBEWIJS-ACTUEEL.md) en [CI #3](https://github.com/Gertjun/PWA-Core/actions/runs/47211374216). Alle zes browserupgrades groen op gevalideerde broncommits; doc-only opvolgers veranderen geen runtime. WP9.3/4 technisch afgerond binnen synthetische scope; fysieke T5 uitgesteld, T6 na expliciete publicatie. Geen echte data of universele compatibiliteitsclaim.
