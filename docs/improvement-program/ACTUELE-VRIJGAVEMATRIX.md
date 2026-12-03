@@ -120,3 +120,35 @@ Alle drie volledige oude/nieuwe trees niet afgekapt, alleen Markdown gewijzigd. 
 **D3-voorstel (nog niet geaccepteerd):** Energie #109 desktop lege-kluissetup 180,54→417,28 ms (365) en 178,92→411,40 (1826), circa +237/+232 ms, sterk overlappende bereiken, runtime onveranderd, oorzaak niet bewezen. Incidentele setup, niet normale ontgrendeling; directe render gelijk/sneller. Accepteren als expliciete extra beperking, geen nieuwe generieke reviewgrens; behoud validatie. D4-voorstel: accepteer uitsluitend bewezen normale tweede updateklik bij Vaste Lasten 3.10.1→3.10.2, met release-instructie, en behandel toekomstig updatergedrag als aparte onderhoudsbeoordeling; geen cache-/gegevenswissen. Beide besluiten niet impliciet uit D1 of D2 afleiden.
 
 WP9.4 heeft nu alle zes echte browserupgradeproeven bewezen, maar gelijktijdige oude/nieuwe syncclients, exacte releaseartifacts en integrale schema-/cross-versionmatrix nog open. WP9.2/3/5/6/8/9/10 blijven open. **116/127 technisch, 91,45% gewogen, 10 actief open, 1 uitgesteld, 35% formeel.** Geen nieuwe lokale tests, werkelijke data, SyncData, MES, fysieke PASS, merges of publicaties.
+
+## Actuele exacte kandidaatstand – vervangt voorgaande momentopnamen
+
+| Repo / PR | Head | CI en resultaat |
+|---|---|---|
+| Core #75 | 5d2fbe1d40a13674fe9ddf1bac2aed0d1e8bde25 | #455 194 Node, browser, manifest groen; CI-only, release v1.6.0 ongewijzigd |
+| Template #6 | 0c973147a4b2a317d1387aed237563d27e9548a9 | #41 17 Node, demo, upgrade en benchmark groen |
+| VL #50 | 6d3c4078e6ddca34d53f4c6e239683d8b43b0bb0 | #915 169 Node, 1132 UI OK/0 fouten, offline XLSX, echte upgrade D4, prestatie groen |
+| Energie #24 | 763fa7a6ce7dd86882f13e050bd7cbc7fc065297 | #111 159 Node, 17 functioneel, 4 benchmark, upgrade groen |
+| Games #18 | a453062369747427a35d9606bda2bd194e5870e1 | #67 102 Node, 26 functioneel, 2 benchmark, upgrade groen |
+| MW4 #30 | 57647ce2a91661ab151287f046714a3e7fc3a9db | #134 82 Node, 14 functioneel zonder retry, 2 benchmark, upgrade groen |
+| Crypto #105 | 9dfdac2bba04af06132e6479c761f68c1f1ea7f6 | #1220/#1068 96 Node, 356 browserpass (44 profielskips geen PASS), 8 benchmark, upgrade/pin groen |
+
+Alle 6 echte browserupgradeproeven op deze exacte heads groen, releasebytebewijs en vier cross-versionparen in WP9.4 #1. Geen algemene T4/H01-H08-PASS; twee bijzondere adapters en finale consolidatie open. D1–D4 geldig, fysieke T5 uitgesteld, T6 na geautoriseerde publicatie.
+
+## WP9.9 – actuele branchinventarisatie (technisch afgerond, geen opruiming)
+
+Via GitHub API alle branches en open PR's per repo rechtstreeks uitgelezen (per_page=100, maximaal 4 branches en 3 PR per repo; geen extra programma- of andere branches aangetroffen). **16 branches: 7 main + 9 programma-/documentatiebranches; 9 open PR's.** Geen mainwijziging sinds nulmeting van deze eindfase. Alle app-PR's naar eigen main, #74 naar docs/pwa-improvement-program (#71), Core #75 naar main. Core #75 en Crypto #105 ready; overige concept. Branches behouden tot acceptatie, integratie, publicatie en expliciet toegestane opschoning. Template-main nog onbeschermd volgens API; overige zes main beschermd. Afzonderlijke repositorybeveiligingsbeslissing, geen instellingen wijzigen zonder toestemming.
+
+| Repo | Main (ongewijzigd) | Actieve branch / PR | Head |
+|---|---|---|---|
+| Core | 3cddf39ff1e145e9b6134449ab55f199d6a1c259 | docs/pwa-improvement-program #71 | 8a976bc492ba54e4d3dc6f15b25905e35d8711b1 |
+| Core | idem | docs/pwa-improvement-voortgang #74 | ffe3fd3bb827d3fa0b47fef0182ef28d2dc6e510 (bewijscommit vóór deze registratie) |
+| Core | idem | ci/wp9-2-core-hardening #75 | 5d2fbe1d40a13674fe9ddf1bac2aed0d1e8bde25 |
+| Template | 4ff0a30b7b7e5d8cb52440a5a7d38113a850dfb6 | feature/pwa-improvement-phase-3 #6 | 0c973147a4b2a317d1387aed237563d27e9548a9 |
+| VL | 6f4c0b229162afa47cad2f72167301d5edf96b5f | feature/pwa-improvement-phase-4-pilot #50 | 6d3c4078e6ddca34d53f4c6e239683d8b43b0bb0 |
+| Energie | e53c26b3b31afe9b8839636f88f6f8a61bd70283 | feature/pwa-improvement-phase-5 #24 | 763fa7a6ce7dd86882f13e050bd7cbc7fc065297 |
+| Games | 1d8e762d90b915dd5a796addc50ea45abe3e4c1a | claude/pwa-improvement-phase-6 #18 | a453062369747427a35d9606bda2bd194e5870e1 |
+| MW4 | fbab35daeadf8e36c0598dba38a0a60e8c232f2b | claude/pwa-improvement-phase-7 #30 | 57647ce2a91661ab151287f046714a3e7fc3a9db |
+| Crypto | 8330f9ae8fcde862423e1caff89aff849b1a43eb | feature/pwa-improvement-phase-8 #105 | 9dfdac2bba04af06132e6479c761f68c1f1ea7f6 |
+
+WP9.9 technisch afgerond als inventarisatie en behoudadvies volgens werkpakket; geen branchverwijdering of formele faseacceptatie. Na eventuele nieuwe branch/merge opnieuw verifiëren.
