@@ -53,3 +53,6 @@ CEA-01 t/m CEA-10: plan/commit en stale-revisioncontrole; eenmalige merge; herst
 ## Technische acceptatie en merge
 
 De eigenaar accepteerde EA-06 technisch op 29 november 2026 op `3c8a97ad8f617f71469ea901bb62e1359d59f74a`, inclusief de vastgelegde beperkingen. PR #69 is gemerged naar `c40fbfa9f938366a3661238c3d29cef81677f225`. GitHub-compare toont nul gewijzigde bestanden tussen kandidaat en mergecommit. De eigenaar bevestigde groene CI na merge; de connector gaf geen afzonderlijke post-merge status terug. De releasevoorbereidings-PR zet uitsluitend het manifest gereed; dit publiceert niets. Fysieke platformacceptatie, release-immutability en afzonderlijk publicatieakkoord blijven vereist.
+
+
+D28 (v1.7.0-kandidaat) voegt optioneel vergelijking van twee gevalideerde snapshots toe bij vervanging; de bestaande validator blijft verplicht en controleert finale output. Zie [reconciliatiecontract](HISTORY-RECONCILIATION.md).

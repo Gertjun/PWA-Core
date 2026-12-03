@@ -5,9 +5,10 @@
 
 Bijgewerkt op 2 december 2026 · v1.5.0 gepubliceerd, v1.6.0-ontwikkelkandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #15. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #16. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
+- #15 **Historische reconciliatie (D28)** — [contract en acceptatie](docs/HISTORY-RECONCILIATION.md); kandidaat v1.7.0, onafhankelijke CI en review, vervolgens afzonderlijke toestemming voor merge/publicatie en app-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
 
 ## PWA Improvement Program

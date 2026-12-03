@@ -379,3 +379,7 @@ Legacy v2-apparaatkoppeling draagt uitsluitend de minimale configuratie over die
 ### Acceptatie per app
 
 Een app is pas gemigreerd als tests aantonen dat alleen de noodzakelijke GitHub Sync-configuratie en bij v3 de geautoriseerde kluissleutel worden overgedragen, het nieuwe apparaat die configuratie veilig opslaat en de normale GitHub Sync de bestaande gegevens ophaalt. De oude cryptografische pairing-implementatie moet aantoonbaar uit app-code, tests en documentatie zijn verwijderd. App-specifieke UI en mapping mogen blijven.
+
+
+## Optionele reconciliatie bij vervangende operaties (v1.7.0-kandidaat)
+`APP.reconcilePayload` / `createVault({reconcilePayload, validatePayload})`: zie [D28 contract en routes](HISTORY-RECONCILIATION.md). Geen wijziging voor bestaande callers zonder hook.
