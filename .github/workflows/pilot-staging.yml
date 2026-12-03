@@ -1,0 +1,22 @@
+name: Pilot staging smoke (geen deployment)
+on:
+  push:
+    branches: [docs/pwa-improvement-voortgang]
+    paths:
+      - tools/pilot-stage.py
+      - tests/pilot-stage-smoke.py
+      - .github/workflows/pilot-staging.yml
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Syntax en echte bronsets, uitsluitend loopback
+        run: |
+          python3 -m py_compile tools/pilot-stage.py tests/pilot-stage-smoke.py
+          python3 tests/pilot-stage-smoke.py

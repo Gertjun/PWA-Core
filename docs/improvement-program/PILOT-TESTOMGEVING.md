@@ -41,3 +41,5 @@ Voor echte multi-device synchronisatie/QR: afzonderlijke door opdrachtgever inge
 ## Validatiestatus
 
 De vier commit/tree/pin-combinaties zijn via GitHub onafhankelijk gecontroleerd; stagingtool nog niet uitgevoerd tegen echte bronrepos vanuit Codespaces. Pas bij succesvolle `prepare`, daadwerkelijke HTTPS-URL's en platformpreflight is de omgeving operationeel. Geen fysieke acceptatie of prestatiebesluit. Dit is een ondersteunende tool buiten de 127 werkpakketten.
+
+Broninventaris onafhankelijke Git-treecontrole: Template baseline 36/34 runtime/precache, kandidaat 37/35; Vaste Lasten baseline 45/41, kandidaat 46/42; alle vier 21 Core-allowlistbestanden aanwezig, geen ontbrekende precache-entry, geen niet-regulier bestand, geen afgekorte tree. Nieuwe eenmalige lichte staging-smoke op programmabranch, geen volledige Core-suite: echte vaste bronfetch, hashcontrole, loopback HTTP-GET/HEAD, verboden routes en POST geweigerd, baseline→kandidaat, geen overschrijven/downgrade. Nog geen PASS tot CI. Geen deployment of externe port.
