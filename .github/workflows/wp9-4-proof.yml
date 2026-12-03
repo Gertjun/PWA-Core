@@ -2,13 +2,13 @@ name: WP9.4 cross-version and immutable asset proof
 on:
   push:
     branches: [docs/pwa-improvement-voortgang]
-    paths: ['.github/workflows/wp9-4-proof.yml','docs/improvement-program/verify-cross-version.mjs']
+    paths: ['.github/workflows/wp9-4-proof.yml','docs/improvement-program/verify-cross-version.mjs','docs/improvement-program/verify-adapter-cross-version.mjs']
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -50,7 +50,13 @@ jobs:
           get_source() {
             local dir="$1" repo="$2" sha="$3"
             git init -q "$dir"
-            git -C "$dir" sparse-checkout set --no-cone '/js/' '/core-manifest.json' '/pwa-core.lock.json'
+            if [[ "$dir" == vl-* || "$dir" == crypto-* ]]; then
+              : # full application shell for real browser contexts
+            elif [[ "$dir" == core-ci ]]; then
+              git -C "$dir" sparse-checkout set --no-cone '/tests/browser-deps/'
+            else
+              git -C "$dir" sparse-checkout set --no-cone '/js/' '/core-manifest.json' '/pwa-core.lock.json'
+            fi
             git -C "$dir" remote add origin "https://github.com/Gertjun/$repo.git"
             git -C "$dir" fetch --quiet --depth=1 --filter=blob:none origin "$sha"
             git -C "$dir" checkout -q --detach FETCH_HEAD
@@ -65,5 +71,21 @@ jobs:
           get_source games-new Games-Backlog a453062369747427a35d9606bda2bd194e5870e1
           get_source mw4-old MW4-CAMO fbab35daeadf8e36c0598dba38a0a60e8c232f2b
           get_source mw4-new MW4-CAMO 57647ce2a91661ab151287f046714a3e7fc3a9db
+          get_source vl-old vaste-lasten 6f4c0b229162afa47cad2f72167301d5edf96b5f
+          get_source vl-new vaste-lasten 6d3c4078e6ddca34d53f4c6e239683d8b43b0bb0
+          get_source crypto-old Cryptotracker 8330f9ae8fcde862423e1caff89aff849b1a43eb
+          get_source crypto-new Cryptotracker 9dfdac2bba04af06132e6479c761f68c1f1ea7f6
+          get_source core-ci PWA-Core 5d2fbe1d40a13674fe9ddf1bac2aed0d1e8bde25
       - name: Execute four app-specific cross-version synthetic sync scenarios
         run: WP9_APP_ROOT="$RUNNER_TEMP/wp9-apps" node --experimental-default-type=module --test docs/improvement-program/verify-cross-version.mjs
+      - name: Execute exact multi-vault and crypto adapter browser scenarios
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wp9-browser"
+          cp "$RUNNER_TEMP/wp9-apps/core-ci/tests/browser-deps/"package*.json "$RUNNER_TEMP/wp9-browser/"
+          npm ci --prefix "$RUNNER_TEMP/wp9-browser" --ignore-scripts --no-audit --no-fund
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/wp9-browser/node_modules/playwright-core/index.mjs"
+          export WP9_APP_ROOT="$RUNNER_TEMP/wp9-apps"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROMIUM_PATH"
+          node --experimental-default-type=module --test docs/improvement-program/verify-adapter-cross-version.mjs
