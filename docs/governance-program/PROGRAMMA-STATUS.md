@@ -14,13 +14,13 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 |---|---:|---:|---:|---|
 | WP1 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
-| WP3 | 20% | 80% | 0% | centrale standaarden en beperkte shadowproef opgeleverd; onafhankelijke review open |
-| WP4 | 10% | 0% | 0% | niet gestart |
+| WP3 | 20% | 100% | 100% | formeel geaccepteerd |
+| WP4 | 10% | 0% | 0% | gestart; Template documentatiemigratie |
 | WP5 | 20% | 0% | 0% | niet gestart |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
-Totaal bij WP3-start: 30% werkoplevering, 30% formeel. Actuele stand: 46% voorlopige werkoplevering (WP1+WP2 30 + WP3 16), 30% formeel. [WP3-VALIDATIE.md](WP3-VALIDATIE.md) bevat kandidaatbewijs en reviewpoort. Geen WP4-start. WP3 wordt voorlopig geteld in vijf gelijke deelcriteria: A normenindex en bronclassificatie; B gedeelde werk-/kwaliteitsafspraken; C afwijkingen en restregister; D CI-shadowonderzoek, trace en scopecontrole; E onafhankelijke beoordeling en formeel akkoord. Geen runtime- of workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
+Totaal bij WP4-start: 50% werkoplevering, 50% formeel. WP4: Template AGENTS, standaarddocumentatie en gecontroleerde links; startbaarheid en bestaande architectuur behouden; geen runtimeverschil tenzij apart geautoriseerd (niet in deze opdracht). Geen runtime-/workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
 
 ## Behoud van open punten
 
@@ -55,3 +55,7 @@ Bron: teruggevonden oorspronkelijke onafhankelijke WP2-eindbeoordeling van 4 dec
 Gewichtsduiding (WP2-R02): de opdrachtgever heeft de zeven programmagewichten 15/15/20/10/20/15/5% (totaal 100%) en WP-acceptatiecriteria formeel geaccepteerd. De vijf gelijke interne WP2-deelgewichten (20% van WP2 per deelcriterium A–E) waren een voorgestelde interne werkopleveringsmaatstaf, geen afzonderlijk formeel vastgestelde herweging. De WP3-deelweging is eveneens uitsluitend een voorlopige werkopleveringsmaatstaf. Geen deelscore of intern percentage vormt formele deelacceptatie; formele programmavoortgang volgt uitsluitend uit expliciete opdrachtgeveracceptatie van volledige werkpakketten. WP1+WP2 30% formeel; WP3 nog 0% formeel.
 
 CI-impactselectie uitsluitend aanvullend/shadow; onbekend → volledige toepasselijke controles; verplichte suites, main-vangnetten, deployment en releasepoorten behouden; gelijkwaardigheid onafhankelijk bewijzen en formeel accepteren vóór enige toekomstige vervanging. WP3-reviewer beoordeelt de verwerking van R04.1 en WP2-R01–R03 op de nieuwe exacte kandidaat; geen zelfverklaarde onafhankelijke PASS.
+
+## Formele acceptatie WP3 — 4 december 2026
+
+Opdrachtgever accepteert WP3 – Centrale standaarden op commit 4a420711543878e7d41659a43d876c12d4c52b9a, tree da97ff5ad1570a0583d1b78723af6d7f9e58eaa5, inclusief positieve onafhankelijke herbeoordeling WP3-R01–R03, behouden WP2-R01–R03, R04.1, bestaande normen, restrisico's, acceptatiecriteria, programmagewichten en vastgelegde beperkingen. Bron: expliciete opdrachtgeversverklaring in Governance-chat op 4 december 2026; exacte commit/tree en branchhead via GitHub API bevestigd. Positieve onafhankelijke herbeoordeling door opdrachtgever bevestigd; volledig onafhankelijk reviewverslag niet in deze uitvoeringschat, geen eigen onafhankelijke PASS geclaimd. E gesloten door expliciete acceptatie op exacte kandidaat. De eerdere WP3-status en historische reviewpassages zijn snapshots, opgevolgd door dit akkoord. [Geaccepteerde INDEX](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/INDEX.md), [WORKFLOW](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/WORKFLOW.md), [EXCEPTIONS](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/EXCEPTIONS.md). WP3-branch blijft bevroren; nieuwe centrale dossierbranch governance/wp4-template op deze exacte basis. De formeel geaccepteerde WP3-commit is aangewezen als referentiebasis uitsluitend voor de expliciet geautoriseerde WP4-voorbereiding/review, niet als gemergede/productieve normpublicatie (WP2-R01). Geen wijziging van historische technische contracten, app-pins, verplichte checks, fysieke poorten of reststatus. WP1–WP3 formeel 50%. Start WP4 geautoriseerd; geen merge, release, publicatie of instellingenwijziging.
