@@ -24,14 +24,14 @@ let stage = 'startup';
 let syncFailure = false;
 let syncReads = 0;
 const errors = [];
-async function makePage({ validator = false, details = false, mergeRestore = false, previewRestore = false } = {}) {
+async function makePage({ validator = false, details = false, mergeRestore = false, previewRestore = false, guarded = false } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) {
       const path = url.pathname;
       if (path === '/' || path === '/index.html') return route.fulfill({ contentType:'text/html', body:await readFile('tests/browser-pairing/index.html','utf8') });
-      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}), ...((mergeRestore || previewRestore) ? {restoreMode:'merge'} : {}) })+(validator || mergeRestore || previewRestore ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '')+((mergeRestore || previewRestore) ? '; APP.reconcilePayload=(a,b)=>({...a,marker:[...new Set([a.marker,b.marker])].sort().join(" + ")});' : '')+(previewRestore ? '; APP.summarizeRestore=(a,b,c)=>[{label:"Toegevoegde registraties",value:c.marker===a.marker?0:1}];' : '') });
+      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(guarded ? {revisionBoundUpdates:true} : {}), ...(details ? { syncDetails: true } : {}), ...((mergeRestore || previewRestore) ? {restoreMode:'merge'} : {}) })+(validator || mergeRestore || previewRestore || guarded ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '')+((mergeRestore || previewRestore) ? '; APP.reconcilePayload=(a,b)=>({...a,marker:[...new Set([a.marker,b.marker])].sort().join(" + ")});' : '')+(previewRestore ? '; APP.summarizeRestore=(a,b,c)=>[{label:"Toegevoegde registraties",value:c.marker===a.marker?0:1}];' : '') });
       if (path === '/js/main.js') return route.fulfill({ contentType:'text/javascript', body:"import { start } from './core/shell.js'; start().catch(e=>{document.body.textContent='Fixture start failed'; throw e;});" });
       if (path === '/js/app.js') return route.fulfill({ contentType:'text/javascript', body:app });
       if (/^\/js\/core\/[a-z0-9-]+\.js$/.test(path) || path === '/css/base.css') {
@@ -488,6 +488,30 @@ try {
   assert.equal(await secured.evaluate(async()=>{try{await globalThis.fixtureContext.getAppDeviceSettings();return false;}catch{return true;}}),true);
   await secured.context().close();
   console.log('PASS: app namespace survives Core writes and merge restore, absent from pairing, external signals abort on pagehide, lock, privacy and storage conflict');
+  stage='revision-bound app mutation race';
+  const guarded=await makePage({mergeRestore:true,guarded:true});
+  await guarded.goto(origin);await visible(guarded,'#form-setup-new');
+  await guarded.locator('#form-setup-new [name=password]').fill(password);
+  await guarded.locator('#form-setup-new [name=confirm]').fill(password);
+  await guarded.locator('#form-setup-new button[type=submit]').click();await visible(guarded,'#screen-app');
+  const race=await guarded.evaluate(async()=>{
+    const ctx=globalThis.fixtureContext,v=await import('/js/core/vault.js');
+    let release,started,invocations=0;
+    const ready=new Promise(r=>started=r),gate=new Promise(r=>release=r);
+    const pending=ctx.update(async draft=>{invocations++;started();await gate;draft.marker='Stale local snapshot';}).then(()=> 'unexpected success',e=>e.name);
+    await ready;
+    const plan=v.planValidatedSync({remoteData:{schema:1,marker:'Received while mutator awaits'},remoteSha:'synthetic-guard-race',merge:(a,b)=>({...a,marker:b.marker}),migrate:d=>d,expectedRevision:v.getRevision()});
+    if(!await v.commitValidatedSync(plan,v.getEnvelope(),'synthetic-guard-race'))throw Error('Sync commit rejected');
+    const before=JSON.stringify(Object.entries(localStorage).sort()),revision=v.getRevision(),expected=v.getData().marker;
+    release();const outcome=await pending;
+    const unchanged=before===JSON.stringify(Object.entries(localStorage).sort())&&v.getRevision()===revision&&v.getData().marker===expected;
+    await ctx.update(d=>{d.marker+=' / fresh';});
+    return {outcome,unchanged,invocations,expected,final:v.getData().marker};
+  });
+  assert.equal(race.outcome,'StaleDataUpdateError');assert.equal(race.unchanged,true);assert.equal(race.invocations,1);
+  assert.equal(race.expected,'Received while mutator awaits');assert.equal(race.final,'Received while mutator awaits / fresh');
+  await guarded.context().close();
+  console.log('PASS: revision-bound shell rejects stale async mutator after sync, no writes or automatic retry, fresh mutation succeeds');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');
