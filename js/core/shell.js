@@ -1422,14 +1422,20 @@ function wireSettings() {
     const file = restoreForm.elements.file.files[0];
     const { password } = formValues(restoreForm);
     if (!file) return showError('#restore-error', 'Kies eerst een back-upbestand.');
-    if (!window.confirm('Back-up terugzetten? Dit vervangt de gegevens op dit apparaat én op GitHub.')) return;
+    const mergeRestore = APP.restoreMode === 'merge';
+    const confirmation = mergeRestore
+      ? 'Back-up samenvoegen met je huidige gegevens? Je huidige wachtwoord en passkey blijven behouden. De gecombineerde gegevens worden bij de volgende synchronisatie verwerkt.'
+      : 'Back-up terugzetten? Dit vervangt de gegevens op dit apparaat én op GitHub.';
+    if (!window.confirm(confirmation)) return;
     showError('#restore-error', '');
     await withBusy(restoreForm.querySelector('[type=submit]'), async () => {
       let env;
       try { env = JSON.parse(await file.text()); } catch { throw new Error('Dit bestand is geen geldig JSON.'); }
-      const { sameKey } = await vault.restoreBackup(env, password);
-      if (!sameKey) bio.disable(); // passkey hoort bij de oude sleutel
-      await vault.setDeviceSettings(settings); // opnieuw versleutelen met (mogelijk) nieuwe sleutel
+      const restored = await vault.restoreBackup(env, password);
+      if (restored.mode !== 'merge') {
+        if (!restored.sameKey) bio.disable(); // passkey hoort bij de oude sleutel
+        await vault.setDeviceSettings(settings); // opnieuw versleutelen met (mogelijk) nieuwe sleutel
+      }
       blocked = (vault.getData()?.schema ?? 0) > SCHEMA_VERSION;
       if (blocked) {
         showUpdateRequired();
@@ -1443,7 +1449,7 @@ function wireSettings() {
       render();
       updateSyncIndicator();
       updateBioUI();
-      toast('Back-up teruggezet. Je wachtwoord is nu dat van de back-up.', 'ok');
+      toast(restored.mode === 'merge' ? 'Back-up samengevoegd. Je huidige wachtwoord en passkey blijven behouden.' : 'Back-up teruggezet. Je wachtwoord is nu dat van de back-up.', 'ok');
       runSync({ quiet: true });
     }).catch((err) => showError('#restore-error', err.message));
   });

@@ -14,10 +14,14 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
-export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload } = {}) {
+export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload, restoreMode = 'replace' } = {}) {
   if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
   if (reconcilePayload !== undefined && (typeof reconcilePayload !== 'function' || typeof validatePayload !== 'function')) {
     throw new TypeError('reconcilePayload vereist een functie en validatePayload.');
+  }
+  if (!['replace','merge'].includes(restoreMode)) throw new TypeError('Ongeldige restoreMode.');
+  if (restoreMode === 'merge' && (!validatePayload || !reconcilePayload)) {
+    throw new TypeError('restoreMode merge vereist validatePayload en reconcilePayload.');
   }
   // Opt-in plans may only be committed once, with the originally checked snapshot.
   const issuedPlans = new WeakMap();
@@ -434,12 +438,12 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
 /** Back-up terugzetten. Overschrijft daarna ook de versie op GitHub. */
 async function restoreBackup(env, password) {
   requireUnlocked();
-  const startRevision = revision, startKey = dataKey;
+  const startRevision = revision, startKey = dataKey, startEpoch = sessionEpoch;
   // De check is ook voor bestaande apps relevant: een herstel mag geen
   // tussentijdse lokale wijziging of nieuwe sessie overschrijven.
   const assertUnchanged = () => {
     requireUnlocked();
-    if (revision !== startRevision || dataKey !== startKey) {
+    if (revision !== startRevision || dataKey !== startKey || sessionEpoch !== startEpoch) {
       throw new Error('De kluis is tijdens het herstel gewijzigd. Herstel afgebroken; probeer opnieuw.');
     }
   };
@@ -454,10 +458,18 @@ async function restoreBackup(env, password) {
   const safePlain = reconcileReplacement(data, incoming, 'restore', incoming);
   assertUnchanged();
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
-  installEnvelope(env, key, safePlain, { persisted: false });
+  if (restoreMode === 'merge') {
+    // Preserve current wrapping, data key and device settings; the backup
+    // password only authenticates/decrypts the incoming snapshot.
+    // Force + keyDirty protects the active wrapping during the next sync.
+    data = safePlain;
+    revision++;
+  } else {
+    installEnvelope(env, key, safePlain, { persisted: false });
+  }
   restoreRevision = revision;
   await persist({ reencrypt: true });
-  return { sameKey };
+  return restoreMode === 'merge' ? { sameKey, mode: 'merge', activeKeyChanged: false } : { sameKey };
 }
 
 /**

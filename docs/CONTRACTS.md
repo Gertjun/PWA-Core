@@ -383,3 +383,5 @@ Een app is pas gemigreerd als tests aantonen dat alleen de noodzakelijke GitHub 
 
 ## Optionele reconciliatie bij vervangende operaties (v1.7.0-kandidaat)
 `APP.reconcilePayload` / `createVault({reconcilePayload, validatePayload})`: zie [D28 contract en routes](HISTORY-RECONCILIATION.md). Geen wijziging voor bestaande callers zonder hook.
+
+`APP.restoreMode` / `createVault({restoreMode:'merge',validatePayload,reconcilePayload})`: opt-in, default `replace`. Zie [D29](MERGE-RESTORE.md). `sameKey` vergelijkt bron met actieve sleutel; merge retourneert tevens `mode:'merge',activeKeyChanged:false`. Bestaande callers houden oude resultaatvorm.
