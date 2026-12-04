@@ -15,12 +15,12 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 | WP1 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP3 | 20% | 100% | 100% | formeel geaccepteerd |
-| WP4 | 10% | 80% | 0% | Template documentatiekandidaat gereed; onafhankelijke beoordeling open |
-| WP5 | 20% | 0% | 0% | niet gestart |
+| WP4 | 10% | 100% | 100% | formeel geaccepteerd |
+| WP5 | 20% | 0% | 0% | gestart: preflight en bronvergelijking |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
-Totaal bij WP4-start: 50% werkoplevering, 50% formeel. Actuele stand: 58% voorlopige werkoplevering (WP1–WP3 50 + WP4 8), 50% formeel. [WP4-VALIDATIE.md](WP4-VALIDATIE.md) bevat exacte Template-kandidaat, migratietrace, statische scopecontrole, setupbeperking en open reviewpoort. De vijf interne WP4-deelcriteria zijn een voorlopige werkopleveringsmaatstaf, geen formele deelweging of deelacceptatie. WP5 niet gestart. WP4: Template AGENTS, standaarddocumentatie en gecontroleerde links; startbaarheid en bestaande architectuur behouden; geen runtimeverschil tenzij apart geautoriseerd (niet in deze opdracht). Geen runtime-/workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
+Totaal bij WP4-start: 50% werkoplevering, 50% formeel. Historische stand vóór WP4-review: 58% voorlopige werkoplevering, 50% formeel. Actuele stand bij WP5-start: 60% werkoplevering, 60% formeel. [WP4-VALIDATIE.md](WP4-VALIDATIE.md) bevat exacte Template-kandidaat, migratietrace, statische scopecontrole, setupbeperking en open reviewpoort. De vijf interne WP4-deelcriteria zijn een voorlopige werkopleveringsmaatstaf, geen formele deelweging of deelacceptatie. WP5 gestart na expliciete WP4-acceptatie; nog geen deelacceptatie. WP4: Template AGENTS, standaarddocumentatie en gecontroleerde links; startbaarheid en bestaande architectuur behouden; geen runtimeverschil tenzij apart geautoriseerd (niet in deze opdracht). Geen runtime-/workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
 
 ## Behoud van open punten
 
@@ -59,3 +59,16 @@ CI-impactselectie uitsluitend aanvullend/shadow; onbekend → volledige toepasse
 ## Formele acceptatie WP3 — 4 december 2026
 
 Opdrachtgever accepteert WP3 – Centrale standaarden op commit 4a420711543878e7d41659a43d876c12d4c52b9a, tree da97ff5ad1570a0583d1b78723af6d7f9e58eaa5, inclusief positieve onafhankelijke herbeoordeling WP3-R01–R03, behouden WP2-R01–R03, R04.1, bestaande normen, restrisico's, acceptatiecriteria, programmagewichten en vastgelegde beperkingen. Bron: expliciete opdrachtgeversverklaring in Governance-chat op 4 december 2026; exacte commit/tree en branchhead via GitHub API bevestigd. Positieve onafhankelijke herbeoordeling door opdrachtgever bevestigd; volledig onafhankelijk reviewverslag niet in deze uitvoeringschat, geen eigen onafhankelijke PASS geclaimd. E gesloten door expliciete acceptatie op exacte kandidaat. De eerdere WP3-status en historische reviewpassages zijn snapshots, opgevolgd door dit akkoord. [Geaccepteerde INDEX](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/INDEX.md), [WORKFLOW](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/WORKFLOW.md), [EXCEPTIONS](https://github.com/Gertjun/PWA-Core/blob/4a420711543878e7d41659a43d876c12d4c52b9a/docs/governance/EXCEPTIONS.md). WP3-branch blijft bevroren; nieuwe centrale dossierbranch governance/wp4-template op deze exacte basis. De formeel geaccepteerde WP3-commit is aangewezen als referentiebasis uitsluitend voor de expliciet geautoriseerde WP4-voorbereiding/review, niet als gemergede/productieve normpublicatie (WP2-R01). Geen wijziging van historische technische contracten, app-pins, verplichte checks, fysieke poorten of reststatus. WP1–WP3 formeel 50%. Start WP4 geautoriseerd; geen merge, release, publicatie of instellingenwijziging.
+
+
+## Formele acceptatie WP4 — 4 december 2026
+
+Opdrachtgever accepteert WP4 op Template-commit 87ee0708079bfc874ae05448eff2536af7ed35e9, tree d587ada439d913fdbfb344921df30d89fac6ceb5, en Core-dossiercommit 13be6bf427812c22965928db87524b8042ea0d7e, tree e5e1e42b4f4c2a203a1b2ac61d5d892f6cd55cb9. Bron: expliciete opdrachtgeversverklaring in Governance-chat op 4 december 2026; beide branchheads en exacte trees opnieuw bevestigd via GitHub API. Onafhankelijke eindbeoordeling A–E 5/5 PASS, oorspronkelijke criteria PASS, 29/29 contractcriteria behouden, nul blokkerende bevindingen; geen nieuwe runtime-CI of fysieke/setup-PASS. [Exacte Template](https://github.com/Gertjun/PWA-Template/tree/87ee0708079bfc874ae05448eff2536af7ed35e9); [geaccepteerd dossier](https://github.com/Gertjun/PWA-Core/blob/13be6bf427812c22965928db87524b8042ea0d7e/docs/governance-program/WP4-VALIDATIE.md). De positieve review en beperkingen zijn door opdrachtgever bevestigd.
+
+| ID | Niet-blokkerend reviewpunt | Vervolg |
+|---|---|---|
+| WP4-R01 | Core-main gewijzigd sinds dossierpeiling: PR #82 gemerged op 373d9587cb36ff03c7bde0dd0182d989de860904; CI 47342457856 success; laatste toen aangetroffen release v1.10.0 | Nieuwe preflight bij WP5; historische dossierpeiling behouden. |
+| WP4-R02 | Enkele oude veiligheids-/testregels via centrale contracten behouden | WP5/WP6 expliciet versleutelde gegevensopslag, loggingverboden, herstel- en multi-devicetests toetsen. |
+| WP4-R03 | Handmatige setup statisch gecontroleerd, niet uitgevoerd | T-W02 open; afzonderlijke setupvalidatie bij volgende nieuwe app. |
+
+IR07, T-W02, overige restrisico's en bestaande acceptatiepoorten blijven open; branchbeschermingsvoorstel is geen instellingenautorisatie. WP1–WP4 formeel 60%. Beide WP4-branches bevroren; nieuwe centrale governance/wp5-apps vanaf exact geaccepteerd dossier. WP3 en WP4 aangewezen als referentiebasis uitsluitend voor geautoriseerde WP5-voorbereiding/review, niet voor automatische productie-inwerkingtreding. WP5 uitsluitend documentatie/afstemming; geen runtime, pin-upgrade, merge, tag/release, publicatie of instellingenwijziging. Actieve appbranches respecteren; geen concurrerende wijzigingen. Geen formele WP5-deelacceptatie.
