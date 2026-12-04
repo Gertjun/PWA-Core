@@ -2,7 +2,11 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.7.0 – releasekandidaat (niet gepubliceerd)
+## 1.8.0 – ontwikkelkandidaat (niet gepubliceerd)
+
+- Optionele merge-herstelmodus met behoud actuele sleutel, wachtwoord en device settings; correcte shellbevestiging. Vereist bestaande validatie/reconciliatie. Default restore blijft behouden.
+
+## 1.7.0 – gepubliceerd op 4 december 2026
 
 - Optionele synchrone `reconcilePayload` met gevalideerde geïsoleerde inputs voor restore, download en force; Core-ledger en eindvalidatie behouden. Directe vervangende routes begrensd bij opt-in, legacy onveranderd.
 
