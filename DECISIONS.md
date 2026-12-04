@@ -186,3 +186,5 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 
 ### D30 – Optionele inhoudelijke herstelpreview (Project Tracker PT-D13)
 - Opdrachtgever accepteert PT-D13 op 4 december 2026: centraal optioneel, backwards compatible, actuele credentials behouden, revisiegebonden bevestiging. Afzonderlijke branch en PR, geen merge/publicatie. Opt-in `summarizeRestore(current,incoming,candidate)` uitsluitend met merge mode; Core retourneert beperkte tekst-/telregels en opaque plan. Geen writes tijdens voorbereiding/annulering; stale/replay fail-closed. Zie docs/RESTORE-PREVIEW.md. Implementatie en technische acceptatie nog open.
+
+- **Technische acceptatie D30:** opdrachtgever accepteert op 4 december 2026 exact `69ffc3b61eafaf1ea4973be6dcb084251ea4f398`, PR #79, [CI 47324558087](https://github.com/Gertjun/PWA-Core/actions/runs/47324558087), 234/234 Node, Chromium en 21 checksums. Opdracht uitsluitend definitieve releasekandidaat v1.9.0, aanvullende TTL-grensproef en eindvalidatie. Geen merge, tag of publicatie. Runtime blijft byte-identiek met geaccepteerde kandidaat.

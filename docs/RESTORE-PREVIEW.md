@@ -9,3 +9,6 @@ Node: read-only, cancel, verkeerde password/invalid payload/summary, exact once,
 
 ## Eerste CI en aanvullende browserdekking
 [CI 47324265857](https://github.com/Gertjun/PWA-Core/actions/runs/47324265857) op 2bdd8162d466f8293003568a06e572aac42ac230: 234/234 Node, 21 SHA256 en bestaande Chromium groen. Eerste workflow had nog standaard PR-checkout; exacte checkout wordt expliciet afgedwongen in deze kandidaat. Aanvullende echte Chromium previewfixture (opt-in) controleert tekst, annulering zonder opslag-/netwerkmutatie, bevestigen, union en actief wachtwoord. Legacy merge-browserproef blijft behouden. Nieuwe CI vereist.
+
+## Technische acceptatie en releasevoorbereiding
+Opdrachtgever accepteert 69ffc3b61eafaf1ea4973be6dcb084251ea4f398 met [CI 47324558087](https://github.com/Gertjun/PWA-Core/actions/runs/47324558087), 234/234 Node, Chromium en 21 checksums. Aanvullende deterministische klokproef controleert 299999, 300000 en 300001 ms en byte-/revisiebehoud bij weigering. Geen runtimewijziging. Manifest releaseStatus released uitsluitend voor vrijgavecontrole; nog geen tag of publicatie. Source commit is de geaccepteerde runtimebron, source ref de beoogde tag. TTL gebruikt bestaande Date.now-klok; geen claim monotone tijd of beveiliging tegen klokmanipulatie. Fysieke passkeys/platformtests blijven open. Exacte eind-CI vereist.

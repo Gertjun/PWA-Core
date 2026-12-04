@@ -68,3 +68,22 @@ test('shell opt-in confirmation is after preparation and cancellation precedes s
  assert.ok(block.indexOf('window.confirm(confirmation +')<block.indexOf('commitRestorePreview'));
  assert.ok(block.indexOf('finally { vault.cancelRestorePreview')<block.indexOf('runSync({ quiet: true })'));
 });
+
+test('preview TTL: just before boundary succeeds, exact boundary and later fail without writes',async()=>fixture('preview-ttl',summary,async(v,b,s)=>{
+ const realNow=Date.now;let clock=1_800_000_000_000;
+ try{
+  Date.now=()=>clock;
+  let p=await v.prepareRestorePreview(b.getEnvelope(),bp);
+  const bytes=s.snapshot(),rev=v.getRevision();
+  clock+=300000;
+  await assert.rejects(v.commitRestorePreview(p),/verlopen/);
+  assert.equal(s.snapshot(),bytes);assert.equal(v.getRevision(),rev);
+  await assert.rejects(v.commitRestorePreview(p),/Ongeldig/);
+  p=await v.prepareRestorePreview(b.getEnvelope(),bp);clock+=300001;
+  await assert.rejects(v.commitRestorePreview(p),/verlopen/);
+  assert.equal(s.snapshot(),bytes);assert.equal(v.getRevision(),rev);
+  p=await v.prepareRestorePreview(b.getEnvelope(),bp);clock+=299999;
+  await v.commitRestorePreview(p);
+  assert.deepEqual(v.getData().events.map(e=>e.id),['A','B']);
+ }finally{Date.now=realNow;}
+}));

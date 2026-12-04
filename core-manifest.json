@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "coreVersion": "1.9.0",
-  "releaseStatus": "unreleased",
+  "releaseStatus": "released",
   "source": {
     "repository": "Gertjun/PWA-Core",
-    "ref": "feature/restore-preview",
-    "commit": "5feed396cb7c96a2afdd6268599d7e39b72c26d2"
+    "ref": "v1.9.0",
+    "commit": "69ffc3b61eafaf1ea4973be6dcb084251ea4f398"
   },
   "allowlist": [
     "css/base.css",

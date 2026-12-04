@@ -2,7 +2,7 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.9.0 – ontwikkelkandidaat (niet gepubliceerd)
+## 1.9.0 – releasekandidaat (niet gepubliceerd)
 
 - Opt-in samenvatting vóór merge-herstel met eenmalige, revisie-/sessiegebonden bevestiging en afbreken zonder writes. Legacy restore onveranderd; geen ontvangende apps gewijzigd.
 
