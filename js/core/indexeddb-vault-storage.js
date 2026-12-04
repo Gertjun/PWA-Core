@@ -153,8 +153,10 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     if(await verify(structuredClone(current.snapshot))!==true)throw new IndexedVaultStorageError('INVALID_SOURCE');
     assertSession(hasSession,signal);
     if(current.state==='active'){
+      const confirmed=await read();
       assertMarker(storage,current.migrationId,hasSession,signal);
-      return current; // explicit retry, never a new write
+      if(confirmed?.revision!==current.revision||confirmed.state!=='active'||!sameSnapshot(confirmed.snapshot,current.snapshot))throw new StorageRevisionConflictError();
+      return confirmed; // explicit retry, never a new write
     }
     const source=current.snapshot,m=marker(current.migrationId);
     const assertSource=()=>{

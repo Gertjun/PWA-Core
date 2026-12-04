@@ -109,9 +109,16 @@ try{
     check(active.state==='active'&&active.migrationId===staged.revision&&active.revision!==staged.revision,'promotion failed');
     check(active.snapshot.envelope===sourceRaw&&active.snapshot.device===sourceDevice&&active.snapshot.deviceId===sourceId,'source bytes not preserved');
     check((await resumed.activateLegacy({storage:localStorage,verify:verifyCut,hasSession})).revision===active.revision,'retry changed record');
-    const updated=await resumed.commit(active.revision,{...active.snapshot,sync:'{"dirty":false}'},{storage:localStorage,hasSession});
+    let updated=await resumed.commit(active.revision,{...active.snapshot,sync:'{"dirty":false}'},{storage:localStorage,hasSession});
     check(updated.migrationId===active.migrationId,'marker identity changed');
     check((await resumed.readMigrated({storage:localStorage,hasSession})).revision===updated.revision,'authoritative read failed');
+    // The async verification window must not return a stale durable record.
+    await rejects(resumed.activateLegacy({storage:localStorage,hasSession,verify:async s=>{
+      const valid=await verifyCut(s);
+      updated=await resumed.commit(updated.revision,{...updated.snapshot,sync:'{"dirty":true}'},{storage:localStorage,hasSession});
+      return valid;
+    }}),'StorageRevisionConflictError');
+    check((await resumed.readMigrated({storage:localStorage,hasSession})).revision===updated.revision,'retry race lost update');
     // A missing marker (e.g. explicit old-client reset) is not an empty
     // vault or permission to write; no fallback to previous legacy bytes.
     localStorage.removeItem(cut+':vault');
@@ -126,7 +133,7 @@ try{
   return {migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
- console.log('D33_STORAGE_M1 '+JSON.stringify(result));
+ console.log('D33_STORAGE_M2 '+JSON.stringify(result));
  console.log('PASS: isolated IndexedDB encrypted record, staged migration cutover/recovery, legacy refusal, stale CAS, abort, namespace and large reopen; not active vault integration');
  await context.close();
 }finally{await browser.close();}
