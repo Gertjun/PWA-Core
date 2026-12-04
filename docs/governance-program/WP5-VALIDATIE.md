@@ -70,3 +70,59 @@ Bij start heads Films 08bbb30d9424dfda0b99bfc1fbaee44e506a5379, PT 3003400ba9490
 ## 5. Volgende poort
 
 WP5a eerste vijf doc-kandidaten klaar voor afzonderlijke onafhankelijke leesreview: exacte refs/trees, inhoudelijke migratietrace, geen verlies van unieke regels, links, versionering, D23–D25/afwijkingsregistratie, historische CI inclusief relevante skips, geen nieuwe runtime-CI. Review ook resterende tekstuele overlap en eventuele tegenstrijdige historische aanwijzingen; geen verdere verwijdering zonder bewijs. WP5b concrete voorstellen gereed, uitvoering/afstemming en bewijs op actuele heads nog open. WP5 als geheel nog niet technisch of formeel geaccepteerd. Geen formele deelweging vastgesteld; rapporteer 5/8 documentatiekandidaten plus 3/8 leesgerichte overdrachtsvoorstellen, geen willekeurig nieuw percentage. 60% formeel programma; WP5 gewicht 20% onveranderd; WP6 niet gestart. G01–G23, IR01–IR08, R04.1, WP2-R01–R03, WP3-R01–R03, WP4-R01–R03, IMP-D1–D5/T5/WP6.10/WP9.6/WP9.10 en #68 blijven behouden; geen automatische risicosluiting, geen runtimeconformiteit geclaimd waar bewijs open is. Geen merge/release/tag/publicatie/settings/SyncData of nieuwe runtime-CI vanuit deze mijlpaal.
+
+## 6. Aanvullende auteurscontrole vóór onafhankelijke WP5a-review — 4 december 2026
+
+Alle tien repos opnieuw op branches/open PR's gecontroleerd. De vijf WP5a-heads en hun main-bases uit §2, de Template-WP4-head, de Core-WP3/WP4-heads en Core-main zijn ongewijzigd. Geen concurrerende appwrites. Core #78/#80 blijven open; officiële v1.11.0 nog steeds immutable op 373d9587cb36ff03c7bde0dd0182d989de860904. Geen nieuwe Actions-runs op de vijf exacte WP5a-kandidaten (0 per head). Alle 50 vastgepinde cross-repo/historische Markdown-linkvoorkomens uit §2 opnieuw geverifieerd tegen volledige niet-afgeknotte bomen op de betreffende Core-v1.6.0/WP3/Template-WP4/locale app-bases: 50/50 bestemmingspaden aanwezig. Dit is een auteurscontrole, geen onafhankelijke inhoudelijke review.
+
+### Historische main-CI: werkelijke job-/stapresultaten
+
+Direct via GitHub API runs en alle jobs/steps gelezen. De head is telkens exact de main-basis uit §1. De kolom SKIPPED registreert wat daadwerkelijk niet is uitgevoerd; geen gevolgtrekking uit alleen een groene runstatus.
+
+| App | Run en job-ID's | Werkelijk uitgevoerd, success | SKIPPED |
+|---|---|---|---|
+| Crypto | [47217366432](https://github.com/Gertjun/Cryptotracker/actions/runs/47217366432), tests 144650298581, quick 144650301517; [47217366423](https://github.com/Gertjun/Cryptotracker/actions/runs/47217366423), validate-core-pin 144650297911 | syntax, npm ci, Playwright-installatie, npm run test:all; Core releasepin/checksums en precache | gehele quick-job; vaste prestatiereferentie, echte HTTPS-upgrade/offline administratie, geïsoleerde vergelijkende prestatiemeting |
+| Energie | [47217294447](https://github.com/Gertjun/Energieverbruik/actions/runs/47217294447), unit 144650048192, E2E 144650048572 | unit, Core-pin/precache, Playwright, rapporten | unit: baselinecheckout, synthetische import/analyseprestatie, Node-prestatiebewijs; E2E: baselinecheckout, echte upgrade/offline import, versleutelde import/periodenvergelijking |
+| Vaste Lasten | [47216755119](https://github.com/Gertjun/Vaste-Lasten/actions/runs/47216755119), sync 144648178034, UI 144648177291 | Node/synchronisatie, syntax, HTML-assets, pin/precache, Python Playwright UI | pilot-baseline, echte upgrade twee kluizen, pilotprestatie, prestatiebewijs; fouttestrapport |
+| Games | [47217321629](https://github.com/Gertjun/Games-Backlog/actions/runs/47217321629), unit 144650144067, browser 144650144661 | unit/contract, Core-pin/checksums/precache, onveranderlijke baseline, browser smoke, functioneel bewijs, geïsoleerde vergelijkende performance, rapporten | echte upgrade/offline vaultcontinuïteit |
+| MW4 | [47217349290](https://github.com/Gertjun/MW4-CAMO/actions/runs/47217349290), unit 144650240719, browser 144650241173 | unit, Core-pin/precache, baseline, Chromium/WebKit, functioneel bewijs, geïsoleerde prestatieproeven | echte upgrade/offline gegevensbehoud |
+
+Alle bovengenoemde uitgevoerde testjobs zijn success. Workflowbron op exacte main-bases gecontroleerd:
+- Crypto tests.yml regels 15/31 en pwa-core-validation.yml 13: draftquick versus volledige niet-draft/main/dispatch-jobs; tests.yml 53/60/63 fase8-branchvoorwaarde voor aanvullende stappen. Geen quick-only acceptatie.
+- Energie test.yml 49/56/59 en 92/99/102: fase5-branchvoorwaarde.
+- VL tests.yml 69/76/79/82: fase4-pilotbranch; regel 89 failure() voor fouttestrapport.
+- Games test.yml 74 en MW4 tests.yml 67: upgrade uitsluitend respectieve historische fasebranch; performance is niet op dezelfde manier overgeslagen en is daadwerkelijk uitgevoerd op main. Geen algemene vrijstelling voor volgende releases.
+- Geen interne testassertie-aantallen afgeleid uit jobsuccess. Crypto's historische 44 profielskips blijven skips, niet 44 extra PASS; afzonderlijke eerdere andere-profieldekking alleen volgens historisch dossier, niet opnieuw gemeten.
+
+Historische Pages build/report/deploy-jobs op exact dezelfde bases alle success:
+| App | Run | Build / report / deploy job |
+|---|---|---|
+| Crypto | 47217362539 | 144650295598 / 144650531246 / 144650531666 |
+| Energie | 47217287998 | 144650041364 / 144650285665 / 144650286019 |
+| VL | 47216749213 | 144648168466 / 144648414916 / 144648415243 |
+| Games | 47217317300 | 144650140017 / 144650393092 / 144650393375 |
+| MW4 | 47217344265 | 144650234312 / 144650479896 / 144650480238 |
+
+Dit is historische deploymentworkflowmetadata, geen nieuwe T6-bytecontrole of fysieke praktijkacceptatie. Bestaande T6 en T5-grenzen blijven.
+
+### Historische fasebranch-CI: aanvullend bewijs voor daadwerkelijk uitgevoerde upgrade/prestatie
+
+| App | Exacte historische geteste head | Run / relevante jobs | Werkelijk uitgevoerde aanvullende stappen |
+|---|---|---|---|
+| Crypto | 9dfdac2bba04af06132e6479c761f68c1f1ea7f6 | [47200473176](https://github.com/Gertjun/Cryptotracker/actions/runs/47200473176), tests 144590380244; Core [47200473071](https://github.com/Gertjun/Cryptotracker/actions/runs/47200473071), validate 144590380242 | baseline, echte HTTPS-upgrade/offline administratie, vergelijkende performance, pin/precache success; quick 144590383467 skipped |
+| Energie | 3ac54fc360b664b31f9b4169345129f0f7406fae | [47211923828](https://github.com/Gertjun/Energieverbruik/actions/runs/47211923828), E2E 144631282699, unit 144631283311 | beide baselines, synthetische import/analyse, Node-bewijs, echte upgrade/offline import en versleutelde periodevergelijking success |
+| VL | bed18ac191ba4c1850e666695863b2413273031a | [47211814600](https://github.com/Gertjun/Vaste-Lasten/actions/runs/47211814600), sync 144630901901, UI 144630902333 | baseline, echte upgrade twee kluizen, geïsoleerde pilotprestatie en bewijs success; fouttestrapport skipped |
+| Games | 822e89c630d7137f65f6c3da00dbae0461a0729a | [47211957485](https://github.com/Gertjun/Games-Backlog/actions/runs/47211957485), unit 144631402656, browser 144631403081 | baseline, echte upgrade/offline vaultcontinuïteit, geïsoleerde performance success |
+| MW4 | 0e1bc78e7c5892574c4dc723905fcb24fecc1c77 | [47212061947](https://github.com/Gertjun/MW4-CAMO/actions/runs/47212061947), browser 144631765440, unit 144631765910 | baseline, echte upgrade/offline gegevensbehoud, geïsoleerde performance en bewijs success |
+
+Alle runs success, event pull_request op betreffende historische fasebranch. Volledige recursieve bomen (geen truncation) rechtstreeks vergeleken: historische geteste head → actuele main-basis. Energie, VL, Games en MW4 gehele bestandenverzameling identiek (pad, type, modus, SHA; geen toevoegingen/verwijderingen). Crypto uitsluitend CHANGELOG.md, README.md, ROADMAP.md, docs/PWA-FASE-8.md gewijzigd, geen verwijderingen. In combinatie met WP5a-scopebewijs §2 is uitvoerbare code/test/config/workflowgelijkheid aantoonbaar. Dit verklaart de historische bewijsbasis voor documentatiereview, geen overdracht als nieuwe CI-run op WP5a, geen vervanging van toekomstige verplichte releasechecks. PR-event SHA geregistreerd als API head_sha; eventuele checkout-merge-ref/logdetails niet opnieuw uit joblogs vastgesteld; geen zelfstandige nieuwe claim op PR-mergetree of interne aantallen.
+
+### WP5b herpeiling en conflictstop
+
+Films en Chemical nog op de exacte ontwikkelheads uit §4, CI 47344017869 en 47343383739 success (aggregate). Project Tracker is opnieuw vooruitgegaan: concept-PR #1 head 735609613547132a6adfaa4e1ef96bf936396b7c, tree a215ac3df36072e21db9ff1b7bca13d5f919f213, lock v1.11.0 op 373d9587cb36ff03c7bde0dd0182d989de860904; 22/22 distributiebestanden opnieuw identiek. README vermeldt eerdere M2.6h/i en nieuwe M2.6j geïsoleerde versleutelde conflictkluis. Laatste [run 47345429138](https://github.com/Gertjun/Project-Tracker/actions/runs/47345429138), job 145083742869: exacte kandidaat, syntax, officiële distributie, pin/precache success; Node regressies failure; synthetische foundation Chromium skipped. Geen oorzaak uit metadata afleiden; eigen ontwikkeltraject moet triage/herstel uitvoeren. Geen nieuwe WP5b-edit, geen nieuwe faseacceptatie, geen Core-upgrade of inbreuk op actieve schrijfeigenaar. Drie handoffvoorstellen blijven bruikbaar als ontwerp, opnieuw exacte basis en toestemming/afstemming controleren bij uitvoering.
+
+### Onafhankelijke reviewpoort WP5a — opdracht
+
+Beoordeel uitsluitend de vijf exacte app-kandidaten uit §2 en het actuele centrale WP5-dossier, in een onafhankelijke context. Hercontroleer actuele branchheads, bases en trees; exacte diff/volledige bomen, inhoudelijke migratietrace per oorspronkelijke CLAUDE-regel, behoud van unieke domeinregels en strengere test-/releasevoorwaarden, conflictstop bij oude tekst of externe onbeschikbare bronnen. Toets versiegebonden Core-contracten en 29 criteria, D23–D25/N06/N17 feitelijk statisch waar toepasselijk, WP5-AF01 als open bestaande afwijking, geen nieuwe vrijstelling of runtimeclaim. Beoordeel werkelijk historische CI-jobs/stappen en skips, bewijsrelatie met basis, geen overdragen van testresultaten als nieuwe run. Controleer centrale normhiërarchie, WP2-R01–R03, WP3-R01–R03, WP4-R01–R03, IR01–IR08, R04.1, IMP-D1–D5/T5/WP6.10/WP9.6/WP9.10 en bestaande acceptatiecriteria/gewichten. Rapporteer per app PASS/FAIL voor doc-integratie en per bevinding ernst/bron/correctie. Beoordeel WP5b alleen op veilige overdracht, niet als geïmplementeerd; WP5-integrale acceptatie blijft open. Geen edits, runtime-CI, merge/release/tag/publicatie/settings. Geen volledige nulmeting/shadow herhalen. Auteurscontrole niet als onafhankelijk oordeel aanmerken.
+
+Formele programmavoortgang blijft 60%; WP5a vijf kandidaten klaar voor onafhankelijke review, WP5b drie voorstellen in afstemming. Geen nieuwe interne deelgewichten en geen impliciete acceptatie.
