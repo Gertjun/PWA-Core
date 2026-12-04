@@ -24,14 +24,14 @@ let stage = 'startup';
 let syncFailure = false;
 let syncReads = 0;
 const errors = [];
-async function makePage({ validator = false, details = false, mergeRestore = false } = {}) {
+async function makePage({ validator = false, details = false, mergeRestore = false, previewRestore = false } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) {
       const path = url.pathname;
       if (path === '/' || path === '/index.html') return route.fulfill({ contentType:'text/html', body:await readFile('tests/browser-pairing/index.html','utf8') });
-      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}), ...(mergeRestore ? {restoreMode:'merge'} : {}) })+(validator || mergeRestore ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '')+(mergeRestore ? '; APP.reconcilePayload=(a,b)=>({...a,marker:[...new Set([a.marker,b.marker])].sort().join(" + ")});' : '') });
+      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}), ...((mergeRestore || previewRestore) ? {restoreMode:'merge'} : {}) })+(validator || mergeRestore || previewRestore ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '')+((mergeRestore || previewRestore) ? '; APP.reconcilePayload=(a,b)=>({...a,marker:[...new Set([a.marker,b.marker])].sort().join(" + ")});' : '')+(previewRestore ? '; APP.summarizeRestore=(a,b,c)=>[{label:"Toegevoegde registraties",value:c.marker===a.marker?0:1}];' : '') });
       if (path === '/js/main.js') return route.fulfill({ contentType:'text/javascript', body:"import { start } from './core/shell.js'; start().catch(e=>{document.body.textContent='Fixture start failed'; throw e;});" });
       if (path === '/js/app.js') return route.fulfill({ contentType:'text/javascript', body:app });
       if (/^\/js\/core\/[a-z0-9-]+\.js$/.test(path) || path === '/css/base.css') {
@@ -64,7 +64,7 @@ async function makePage({ validator = false, details = false, mergeRestore = fal
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', () => errors.push('page error'));
-  page.on('dialog', dialog => { page.lastConfirmation=dialog.message(); return dialog.accept(); });
+  page.on('dialog', dialog => { page.lastConfirmation=dialog.message(); return page.cancelConfirmation ? dialog.dismiss() : dialog.accept(); });
   return page;
 }
 const visible = (page, selector) => page.locator(selector).waitFor({state:'visible',timeout:15000});
@@ -378,6 +378,49 @@ try {
   await visible(restorePage,'#screen-app');
   await restorePage.context().close();
   console.log('PASS: merge restore browser confirmation, retained password and combined data');
+  stage='restore preview browser';
+  const previewPage=await makePage({previewRestore:true});
+  await previewPage.goto(origin);
+  await visible(previewPage,'#form-setup-new');
+  await previewPage.locator('#form-setup-new [name=password]').fill(password);
+  await previewPage.locator('#form-setup-new [name=confirm]').fill(password);
+  await previewPage.locator('#form-setup-new button[type=submit]').click();
+  await visible(previewPage,'#screen-app');
+  const previewFixture=await previewPage.evaluate(async ({prefix,backupPassword})=>{
+    const v=await import('/js/core/vault.js');
+    const {createVault}=await import('/js/core/vault-factory.js');
+    const source=createVault({storagePrefix:prefix+'-preview-source',kdfIterations:100000});
+    try{
+      await source.create(backupPassword,{schema:1,marker:'Backup fixture'});
+      return {backup:JSON.stringify(source.getEnvelope()),wrapped:JSON.stringify(v.getEnvelope().wrappedKey)};
+    }finally{await source.reset();await source.dispose();}
+  },{prefix,backupPassword});
+  await previewPage.locator('#form-restore [name=file]').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(previewFixture.backup)});
+  await previewPage.locator('#form-restore [name=password]').evaluate((el,pw)=>{el.value=pw;},backupPassword);
+  const bytesBefore=await previewPage.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort()));
+  const readsBefore=syncReads;
+  const remoteRevisionBefore=revision;
+  previewPage.cancelConfirmation=true;
+  await previewPage.locator('#form-restore').evaluate(el=>el.requestSubmit());
+  await previewPage.waitForFunction(()=>!document.querySelector('#form-restore button[type=submit]').disabled);
+  assert.match(previewPage.lastConfirmation,/Toegevoegde registraties: 1/);
+  assert.match(previewPage.lastConfirmation,/lokale kluis en back-up/);
+  assert.equal(await previewPage.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort())),bytesBefore);
+  assert.equal(syncReads,readsBefore);assert.equal(revision,remoteRevisionBefore);
+  assert.equal(await previewPage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),marker);
+  previewPage.cancelConfirmation=false;
+  await previewPage.locator('#form-restore').evaluate(el=>el.requestSubmit());
+  await previewPage.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Back-up samengevoegd'));
+  assert.match(previewPage.lastConfirmation,/Toegevoegde registraties: 1/);
+  assert.equal(await previewPage.evaluate(async()=>JSON.stringify((await import('/js/core/vault.js')).getEnvelope().wrappedKey)),previewFixture.wrapped);
+  assert.equal(await previewPage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),'Backup fixture + '+marker);
+  await previewPage.locator('#btn-lock').click();
+  await visible(previewPage,'#form-unlock');
+  await previewPage.locator('#form-unlock [name=password]').fill(password);
+  await previewPage.locator('#form-unlock button[type=submit]').click();
+  await visible(previewPage,'#screen-app');
+  await previewPage.context().close();
+  console.log('PASS: opt-in restore preview cancel without writes, confirm exact union, password retained');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');
