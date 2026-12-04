@@ -13,6 +13,53 @@ function memoryStorage(){
   return {get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,
     setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
 }
+// Explicit startup operation. No automatic migration or fallback; a staged
+// candidate can only be resumed by its own authenticated recovery route.
+export async function initializeIndexedVault({storagePrefix,kdfIterations,password,validatePayload,
+  mode,initialData,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  if(typeof validatePayload!=='function'||typeof password!=='string'||!['create','migrate','resume'].includes(mode))
+    throw new TypeError('Expliciete kluisoperatie, wachtwoord en app-validatie vereist.');
+  if(mode==='create')assertJsonValue(initialData);
+  else if(initialData!==undefined)throw new TypeError('Alleen een nieuwe kluis accepteert initiële gegevens.');
+  const seed=mode==='create'?cloneJson(initialData):undefined;
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock,signal};
+  let backend;
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  async function withPrivateVault(snapshot,action){
+    const memory=memoryStorage();
+    if(snapshot)for(const [field,suffix] of Object.entries(fields)){
+      if(snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,snapshot[field]);
+    }
+    const vault=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload});
+    try{return await action(vault,memory);}
+    finally{await vault.dispose();}
+  }
+  const verify=snapshot=>withPrivateVault(snapshot,async vault=>{
+    await vault.unlockWithPassword(password);
+    if(snapshot.device!==null)await vault.getDeviceSettings({strict:true});
+    return true;
+  });
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    const status=await backend.inspect(options);
+    if(mode==='create'&&status.state==='empty'){
+      const snapshot=await withPrivateVault(null,async(vault,memory)=>{
+        await vault.create(password,seed);vault.getDeviceId();await vault.flush();
+        return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+      });
+      await backend.stageFresh({...options,snapshot,verify});
+    }else if(mode==='migrate'&&status.state==='legacy'){
+      await backend.stageLegacy({...options,verify});
+    }else if(mode==='resume'&&['staged','staged-marked'].includes(status.state)){
+      // The exact staged bytes, not a new caller-supplied payload.
+    }else throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    const kind=mode==='resume'?status.sourceKind:mode==='create'?'fresh':'legacy';
+    const active=await (kind==='fresh'?backend.activateFresh:backend.activateLegacy)({...options,verify});
+    return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
+  }finally{backend?.close();await lock.release();}
+}
 export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
   storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
   if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');

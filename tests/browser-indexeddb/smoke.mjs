@@ -18,7 +18,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
-  const {openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
+  const {openIndexedVaultSession,initializeIndexedVault}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -267,6 +267,36 @@ try{
   await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
   check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
   missing.close();await deletionHandle.release();
+  // Explicit authenticated startup, without trusted verification callbacks
+  // supplied by the caller. A wrong password must never promote a stage.
+  const initOptions={kdfIterations:100000,password:pw,validatePayload:appOptions.validatePayload};
+  const initFresh={...initOptions,storagePrefix:'d33-init-fresh'};
+  const created=await initializeIndexedVault({...initFresh,mode:'create',initialData:{schema:1,text:'Fresh orchestrated'}});
+  check(created.state==='active'&&created.sourceKind==='fresh','fresh orchestration failed');
+  await rejects(initializeIndexedVault({...initFresh,mode:'create',initialData:{schema:1,text:'Overwrite'}}),'IndexedVaultStorageError','MIGRATION_STAGE');
+  const opened=await openIndexedVaultSession(initFresh);
+  check(opened.getData().text==='Fresh orchestrated'&&opened.getStorageStatus().durableRevision===created.revision,'orchestrated fresh open');
+  await opened.close();
+  const initLegacy={...initOptions,storagePrefix:'d33-init-legacy'};
+  const oldVault=createVault({...initLegacy});
+  await oldVault.create(pw,{schema:1,text:'Legacy orchestrated'});
+  await oldVault.setDeviceSettings({keep:'synthetic'});
+  const deviceId=oldVault.getDeviceId(),legacyRaw=localStorage.getItem(initLegacy.storagePrefix+':vault');
+  await oldVault.dispose();
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate',password:'wrong'}),'WrongPasswordError');
+  check(localStorage.getItem(initLegacy.storagePrefix+':vault')===legacyRaw,'wrong password changed legacy');
+  const interruption=new AbortController();
+  const interrupted={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);interruption.abort();}};
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate',storage:interrupted,signal:interruption.signal}),'IndexedVaultStorageError','ABORTED');
+  await rejects(initializeIndexedVault({...initLegacy,mode:'resume',password:'wrong'}),'WrongPasswordError');
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate'}),'IndexedVaultStorageError','MIGRATION_STAGE');
+  const promoted=await initializeIndexedVault({...initLegacy,mode:'resume'});
+  const migrated=await openIndexedVaultSession(initLegacy);
+  check(migrated.getData().text==='Legacy orchestrated'&&(await migrated.getDeviceSettings()).keep==='synthetic','legacy migration lost content');
+  check(migrated.getStorageStatus().durableRevision===promoted.revision,'migration revision mismatch');
+  const migratedBackend=await openIndexedVaultStorage({storagePrefix:initLegacy.storagePrefix});
+  try{const saved=await migratedBackend.read();check(saved.snapshot.envelope===legacyRaw&&saved.snapshot.deviceId===deviceId,'migration changed original envelope or actor');}finally{migratedBackend.close();}
+  await migrated.close();
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
@@ -347,7 +377,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));
