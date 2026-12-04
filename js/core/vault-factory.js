@@ -14,7 +14,7 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
-export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload, restoreMode = 'replace' } = {}) {
+export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload, restoreMode = 'replace', summarizeRestore } = {}) {
   if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
   if (reconcilePayload !== undefined && (typeof reconcilePayload !== 'function' || typeof validatePayload !== 'function')) {
     throw new TypeError('reconcilePayload vereist een functie en validatePayload.');
@@ -22,6 +22,9 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
   if (!['replace','merge'].includes(restoreMode)) throw new TypeError('Ongeldige restoreMode.');
   if (restoreMode === 'merge' && (!validatePayload || !reconcilePayload)) {
     throw new TypeError('restoreMode merge vereist validatePayload en reconcilePayload.');
+  }
+  if (summarizeRestore !== undefined && (typeof summarizeRestore !== 'function' || restoreMode !== 'merge')) {
+    throw new TypeError('summarizeRestore vereist restoreMode merge en een functie.');
   }
   // Opt-in plans may only be committed once, with the originally checked snapshot.
   const issuedPlans = new WeakMap();
@@ -118,6 +121,10 @@ let persistedRevision = 0; // welke wijziging nu in `envelope` staat
 let queue = Promise.resolve();
 const writeErrors = new Map();
 let lastWriteError = null;
+// One active opaque preview per vault; never store the incoming password/key.
+let restorePreview = null;
+let previewGeneration = 0;
+const invalidateRestorePreview = () => { restorePreview = null; previewGeneration++; };
 
 class WrongPasswordError extends Error {
   constructor() { super('Onjuist wachtwoord.'); this.name = 'WrongPasswordError'; }
@@ -435,9 +442,82 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
   installEnvelope(snapshot, key, plain);
 }
 
-/** Back-up terugzetten. Overschrijft daarna ook de versie op GitHub. */
+// Read-only preparation for apps that explicitly opt in. Never flush pending
+// writes, issue network requests, update metadata, or expose candidate plaintext.
+function previewBinding() {
+  requireUnlocked();
+  if (persistedRevision !== revision) throw new Error('Bevestig eerst de lokale opslag.');
+  const raw = storage.getItem(KEYS.vault);
+  if (raw === null || raw !== JSON.stringify(envelope)) throw new Error('De lokale kluis is intussen gewijzigd.');
+  return { epoch: sessionEpoch, revision, key: dataKey, raw, sync: storage.getItem(KEYS.sync), device: storage.getItem(KEYS.device) };
+}
+function assertPreviewBinding(binding) {
+  const current = previewBinding();
+  if (current.epoch !== binding.epoch || current.revision !== binding.revision ||
+      current.key !== binding.key || current.raw !== binding.raw ||
+      current.sync !== binding.sync || current.device !== binding.device) {
+    throw new Error('De kluis is intussen gewijzigd. Maak een nieuw herstelvoorbeeld.');
+  }
+}
+function validatedSummary(current, incoming, candidate) {
+  try {
+    const rows = summarizeRestore(structuredClone(current), structuredClone(incoming), structuredClone(candidate));
+    if (rows && typeof rows.then === 'function') { Promise.resolve(rows).catch(() => {}); throw new PayloadValidationError(); }
+    assertJsonValue(rows);
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 16) throw new PayloadValidationError();
+    const safeText = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
+      value.length <= max && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(value);
+    if (!rows.every(row => row && !Array.isArray(row) && Object.keys(row).length === 2 &&
+      Object.hasOwn(row,'label') && Object.hasOwn(row,'value') && safeText(row.label,80) &&
+      (safeText(row.value,160) || (Number.isSafeInteger(row.value) && row.value >= 0)))) throw new PayloadValidationError();
+    return Object.freeze(rows.map(row => Object.freeze({label:row.label,value:row.value})));
+  } catch { throw new PayloadValidationError(); }
+}
+async function prepareRestorePreview(env, password) {
+  if (!summarizeRestore) throw new Error('Herstelvoorbeeld is niet ingeschakeld.');
+  invalidateRestorePreview();
+  const generation = previewGeneration;
+  const binding = previewBinding();
+  const current = checkedPayload(data);
+  const { key, plain } = await openEnvelope(structuredClone(env), password);
+  assertPreviewBinding(binding);
+  const sameKey = await c.sameKey(key, binding.key);
+  assertPreviewBinding(binding);
+  const incoming = checkedPayload(plain);
+  const candidate = reconcileReplacement(current, incoming, 'restore', incoming);
+  const summary = validatedSummary(current, incoming, candidate);
+  assertPreviewBinding(binding);
+  if (generation !== previewGeneration) throw new Error('Het herstelvoorbeeld is vervangen of geannuleerd.');
+  const preview = Object.freeze({ summary, sameKey, mode:'merge', activeKeyChanged:false });
+  restorePreview = { preview, binding, candidate, sameKey, expiresAt: Date.now()+300_000 };
+  return preview;
+}
+function cancelRestorePreview(preview) {
+  if (restorePreview?.preview !== preview) return false;
+  invalidateRestorePreview();
+  return true;
+}
+async function commitRestorePreview(preview) {
+  requireUnlocked();
+  const plan = restorePreview;
+  if (!plan || plan.preview !== preview) throw new Error('Ongeldig of verlopen herstelvoorbeeld.');
+  invalidateRestorePreview(); // consume even on failure; never replay a plan
+  if (Date.now() >= plan.expiresAt) throw new Error('Het herstelvoorbeeld is verlopen.');
+  assertPreviewBinding(plan.binding);
+  const candidate = checkedPayload(plan.candidate);
+  assertPreviewBinding(plan.binding);
+  updateSyncMeta({dirty:true,keyDirty:true,force:true});
+  data = candidate;
+  revision++;
+  restoreRevision = revision;
+  await persist({reencrypt:true});
+  return {sameKey:plan.sameKey,mode:'merge',activeKeyChanged:false};
+}
+
+/** Legacy/direct backup restore; preview-opt-in callers must confirm a plan. */
 async function restoreBackup(env, password) {
   requireUnlocked();
+  if (summarizeRestore) throw new Error('Gebruik eerst een herstelvoorbeeld en bevestig het herstel afzonderlijk.');
   const startRevision = revision, startKey = dataKey, startEpoch = sessionEpoch;
   // De check is ook voor bestaande apps relevant: een herstel mag geen
   // tussentijdse lokale wijziging of nieuwe sessie overschrijven.
@@ -499,6 +579,7 @@ async function reloadFromStorage() {
 }
 
 function lock() {
+  invalidateRestorePreview();
   sessionEpoch++;
   dataKey = null; data = null;
 }
@@ -516,6 +597,7 @@ async function reset() {
 
 async function setData(next) {
   requireUnlocked();
+  invalidateRestorePreview();
   const candidate = checkedPayload(next);
   // Mark dirty before changing memory; a failed metadata write must not
   // leave a new revision without a queued persistence operation.
@@ -527,6 +609,7 @@ async function setData(next) {
 
 async function changePassword(current, next) {
   requireUnlocked();
+  invalidateRestorePreview();
   await openEnvelope(envelope, current); // controleert huidig wachtwoord
   const kdf = newKdf();
   const kek = await c.passwordKey(next, c.b64ToBytes(kdf.salt), kdf.iterations);
@@ -773,5 +856,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
 }

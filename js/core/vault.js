@@ -2,7 +2,7 @@
 import { APP } from '../config.js';
 import { createVault } from './vault-factory.js';
 
-const defaultVault = createVault({ storagePrefix: APP.storagePrefix, kdfIterations: APP.kdfIterations, validatePayload: APP.validatePayload, reconcilePayload: APP.reconcilePayload, restoreMode: APP.restoreMode });
+const defaultVault = createVault({ storagePrefix: APP.storagePrefix, kdfIterations: APP.kdfIterations, validatePayload: APP.validatePayload, reconcilePayload: APP.reconcilePayload, restoreMode: APP.restoreMode, summarizeRestore: APP.summarizeRestore });
 
 export { createVault };
 export const KEYS = defaultVault.KEYS;
@@ -34,6 +34,9 @@ export const unlockWithKey = (...args) => defaultVault.unlockWithKey(...args);
 export const importEnvelope = (...args) => defaultVault.importEnvelope(...args);
 export const importEnvelopeWithKey = (...args) => defaultVault.importEnvelopeWithKey(...args);
 export const restoreBackup = (...args) => defaultVault.restoreBackup(...args);
+export const prepareRestorePreview = (...args) => defaultVault.prepareRestorePreview(...args);
+export const commitRestorePreview = (...args) => defaultVault.commitRestorePreview(...args);
+export const cancelRestorePreview = (...args) => defaultVault.cancelRestorePreview(...args);
 export const reloadFromStorage = (...args) => defaultVault.reloadFromStorage(...args);
 export const lock = (...args) => defaultVault.lock(...args);
 export const reset = (...args) => defaultVault.reset(...args);

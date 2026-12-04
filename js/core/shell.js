@@ -1426,12 +1426,25 @@ function wireSettings() {
     const confirmation = mergeRestore
       ? 'Back-up samenvoegen met je huidige gegevens? Je huidige wachtwoord en passkey blijven behouden. De gecombineerde gegevens worden bij de volgende synchronisatie verwerkt.'
       : 'Back-up terugzetten? Dit vervangt de gegevens op dit apparaat én op GitHub.';
-    if (!window.confirm(confirmation)) return;
+    const previewEnabled = typeof APP.summarizeRestore === 'function';
+    if (!previewEnabled && !window.confirm(confirmation)) return;
     showError('#restore-error', '');
     await withBusy(restoreForm.querySelector('[type=submit]'), async () => {
       let env;
       try { env = JSON.parse(await file.text()); } catch { throw new Error('Dit bestand is geen geldig JSON.'); }
-      const restored = await vault.restoreBackup(env, password);
+      let restored;
+      if (previewEnabled) {
+        const preview = await vault.prepareRestorePreview(env, password);
+        try {
+          if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
+          const summary = preview.summary.map(row => row.label + ': ' + row.value).join('\n');
+          if (!window.confirm(confirmation + '\n\n' + summary + '\n\nDit voorbeeld betreft de lokale kluis en back-up; een latere synchronisatie kan meer wijzigingen toevoegen.')) return;
+          if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
+          restored = await vault.commitRestorePreview(preview);
+        } finally { vault.cancelRestorePreview(preview); }
+      } else {
+        restored = await vault.restoreBackup(env, password);
+      }
       if (restored.mode !== 'merge') {
         if (!restored.sameKey) bio.disable(); // passkey hoort bij de oude sleutel
         await vault.setDeviceSettings(settings); // opnieuw versleutelen met (mogelijk) nieuwe sleutel
