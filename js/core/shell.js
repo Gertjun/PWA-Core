@@ -26,6 +26,11 @@ const SYNC_MESSAGES = {
 const BIO_OFFER_KEY = `${APP.storagePrefix}:bio-offer-dismissed`;
 const SCHEMA_VERSION = app.schemaVersion ?? Infinity;
 
+const APP_SETTINGS_KEY = '__pwaAppSettingsV1';
+let externalController = null;
+let pageSuspended = false;
+let settingsTransition = false;
+let settingsChain = Promise.resolve();
 let settings = null;     // apparaatinstellingen: { github, autoSync, autoLockMinutes }
 let blocked = false;     // gegevens zijn nieuwer dan deze app-versie
 let session = 0;         // telt ontgrendelingen (voor veilig vergrendelen)
@@ -77,8 +82,79 @@ function trackOperation(operation) {
   return task.finally(() => busyOperations.delete(task));
 }
 
+function abortExternalRequests() {
+  externalController?.abort();
+  externalController = null;
+}
+function externalAllowed() {
+  return vault.isUnlocked() && !locking && !blocked && !storageConflict && !settingsTransition &&
+    !pageSuspended && !document.hidden && !$('#screen-app').hidden && $('#privacy-cover').hidden;
+}
+function getExternalRequestSignal() {
+  if (!externalAllowed()) {
+    abortExternalRequests();
+    const denied = new AbortController(); denied.abort(); return denied.signal;
+  }
+  externalController ??= new AbortController();
+  return externalController.signal;
+}
+function queueSettingsOperation(operation) {
+  if (settingsTransition) return Promise.reject(new Error('Apparaatinstellingen worden bijgewerkt.'));
+  const ownerSession = session;
+  const current = () => ownerSession === session && !locking && !storageConflict && vault.isUnlocked();
+  return trackOperation(() => {
+    const run = settingsChain.catch(() => {}).then(async () => {
+      if (!current()) throw new Error('De apparaatinstellingensessie is gewijzigd.');
+      return operation(current);
+    });
+    settingsChain = run.catch(() => {});
+    return run;
+  });
+}
+function patchDeviceSettings(mutator) {
+  return queueSettingsOperation(async current => {
+    const next = await vault.updateDeviceSettings(mutator, { isCurrent: current });
+    settings = next;
+    return structuredClone(next);
+  });
+}
 function saveDeviceSettings(value) {
-  return trackOperation(() => vault.setDeviceSettings(value));
+  // Legacy full-replacement API outside the new reserved namespace. A caller
+  // holding an older snapshot cannot replace or remove the reserved value.
+  const snapshot = structuredClone(value);
+  return patchDeviceSettings(previous => {
+    if (previous && Object.hasOwn(previous, APP_SETTINGS_KEY)) {
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) throw new Error('Ongeldige apparaatinstellingen.');
+      return { ...snapshot, [APP_SETTINGS_KEY]: previous[APP_SETTINGS_KEY] };
+    }
+    if (snapshot && Object.hasOwn(snapshot, APP_SETTINGS_KEY)) throw new Error('Gebruik de app-instellingenmutator.');
+    return snapshot;
+  }).then(() => undefined);
+}
+async function getAppDeviceSettings() {
+  return queueSettingsOperation(async current => {
+    const value = await vault.getDeviceSettings({ strict: true });
+    if (!current()) throw new Error('De apparaatinstellingensessie is gewijzigd.');
+    const own = value?.[APP_SETTINGS_KEY] ?? {};
+    if (typeof own !== 'object' || Array.isArray(own)) throw new Error('Ongeldige app-instellingen.');
+    return structuredClone(own);
+  });
+}
+function updateAppDeviceSettings(mutator) {
+  if (typeof mutator !== 'function') return Promise.reject(new TypeError('App-instellingenmutator ontbreekt.'));
+  return patchDeviceSettings(previous => {
+    const current = previous ?? {};
+    if (typeof current !== 'object' || Array.isArray(current)) throw new Error('Ongeldige apparaatinstellingen.');
+    const own = current[APP_SETTINGS_KEY] ?? {};
+    if (typeof own !== 'object' || Array.isArray(own)) throw new Error('Ongeldige app-instellingen.');
+    const next = mutator(structuredClone(own));
+    if (next && typeof next.then === 'function') {
+      Promise.resolve(next).catch(() => {});
+      throw new Error('App-instellingenmutatie moet synchroon zijn.');
+    }
+    if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error('App-instellingen moeten een JSON-object zijn.');
+    return { ...current, [APP_SETTINGS_KEY]: next };
+  }).then(next => structuredClone(next[APP_SETTINGS_KEY]));
 }
 
 function showStorageNotice(error) {
@@ -111,6 +187,7 @@ async function handleExternalStorageChange(storageKey, externalValue) {
   storageConflict = true;
   storageConflictExternalValues = new Map([[storageKey, externalValue]]);
   locking = true;
+  abortExternalRequests();
   syncController?.abort();
   clearTimeout(idleTimer);
   clearTimeout(syncTimer);
@@ -265,6 +342,9 @@ const ctx = {
   /** Device-settings zijn versleuteld en worden niet gesynchroniseerd. */
   getDeviceSettings: () => vault.getDeviceSettings(),
   setDeviceSettings: saveDeviceSettings,
+  getAppDeviceSettings,
+  updateAppDeviceSettings,
+  getExternalRequestSignal,
   toast,
   confirm: (msg) => window.confirm(msg),
   /** Het scherm dat nu getoond wordt: een id uit app.screens. */
@@ -331,6 +411,7 @@ export async function start() {
 // ---------- Hulpjes ----------
 
 function showScreen(name) {
+  if (name !== 'app') abortExternalRequests();
   for (const s of SCREENS) $(`#screen-${s}`).hidden = s !== name;
 }
 
@@ -761,6 +842,7 @@ async function autoBiometricUnlock() {
 }
 
 async function afterUnlock({ skipSync = false, preferExistingPasskey = false } = {}) {
+  abortExternalRequests();
   locking = false;
   session++;
   const initial = vault.getData();
@@ -845,6 +927,7 @@ async function lockNow() {
   if (!vault.isUnlocked() || locking) return;
   const mySession = session;
   locking = true;
+  abortExternalRequests();
   syncController?.abort();
   clearTimeout(idleTimer);
   clearTimeout(syncTimer);
@@ -1311,9 +1394,7 @@ async function saveSyncConnection(github, autoSync) {
     const previous = settings.github;
     const moved = ['owner', 'repo', 'branch', 'path'].some((key) => previous?.[key] !== github?.[key]);
     if (moved) vault.updateSyncMeta({ sha: null, dirty: true, lastSyncAt: null });
-    const next = { ...settings, github, autoSync };
-    await vault.setDeviceSettings(next);
-    settings = next;
+    await patchDeviceSettings(previous => ({ ...previous, github, autoSync }));
     syncFailure = null;
     return true;
   } finally {
@@ -1371,10 +1452,11 @@ function wireSettings() {
   $('#auto-lock')?.addEventListener('change', async (e) => {
     const minutes = Number(e.target.value);
     if (!Number.isFinite(minutes) || minutes < 0) return;
-    settings = { ...settings, autoLockMinutes: minutes };
-    await vault.setDeviceSettings(settings);
-    resetIdle();
-    toast(minutes ? `Vergrendelt na ${minutes} ${minutes === 1 ? 'minuut' : 'minuten'} zonder gebruik.` : 'Automatisch vergrendelen staat uit.', 'ok');
+    try {
+      await patchDeviceSettings(previous => ({ ...previous, autoLockMinutes: minutes }));
+      resetIdle();
+      toast(minutes ? `Vergrendelt na ${minutes} ${minutes === 1 ? 'minuut' : 'minuten'} zonder gebruik.` : 'Automatisch vergrendelen staat uit.', 'ok');
+    } catch (error) { toast('Apparaatinstellingen niet opgeslagen.', 'error'); }
   });
 
   // Biometrie / passkey
@@ -1432,23 +1514,32 @@ function wireSettings() {
     await withBusy(restoreForm.querySelector('[type=submit]'), async () => {
       let env;
       try { env = JSON.parse(await file.text()); } catch { throw new Error('Dit bestand is geen geldig JSON.'); }
+      if (settingsTransition) throw new Error('Apparaatinstellingen worden bijgewerkt.');
+      settingsTransition = true;
+      abortExternalRequests();
       let restored;
-      if (previewEnabled) {
-        const preview = await vault.prepareRestorePreview(env, password);
-        try {
-          if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
-          const summary = preview.summary.map(row => row.label + ': ' + row.value).join('\n');
-          if (!window.confirm(confirmation + '\n\n' + summary + '\n\nDit voorbeeld betreft de lokale kluis en back-up; een latere synchronisatie kan meer wijzigingen toevoegen.')) return;
-          if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
-          restored = await vault.commitRestorePreview(preview);
-        } finally { vault.cancelRestorePreview(preview); }
-      } else {
-        restored = await vault.restoreBackup(env, password);
-      }
-      if (restored.mode !== 'merge') {
-        if (!restored.sameKey) bio.disable(); // passkey hoort bij de oude sleutel
-        await vault.setDeviceSettings(settings); // opnieuw versleutelen met (mogelijk) nieuwe sleutel
-      }
+      try {
+        await settingsChain;
+        if (locking || storageConflict) throw new Error('De app wordt vergrendeld.');
+        const currentSettings = await vault.getDeviceSettings({ strict: true }) ?? settings;
+        if (previewEnabled) {
+          const preview = await vault.prepareRestorePreview(env, password);
+          try {
+            if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
+            const summary = preview.summary.map(row => row.label + ': ' + row.value).join('\n');
+            if (!window.confirm(confirmation + '\n\n' + summary + '\n\nDit voorbeeld betreft de lokale kluis en back-up; een latere synchronisatie kan meer wijzigingen toevoegen.')) return;
+            if (locking || storageConflict || !vault.isUnlocked()) throw new Error('De kluissessie is gewijzigd.');
+            restored = await vault.commitRestorePreview(preview);
+          } finally { vault.cancelRestorePreview(preview); }
+        } else {
+          restored = await vault.restoreBackup(env, password);
+        }
+        if (restored.mode !== 'merge') {
+          if (!restored.sameKey) bio.disable();
+          await vault.setDeviceSettings(currentSettings); // opnieuw versleutelen met mogelijk nieuwe sleutel
+        }
+        settings = currentSettings;
+      } finally { settingsTransition = false; }
       blocked = (vault.getData()?.schema ?? 0) > SCHEMA_VERSION;
       if (blocked) {
         showUpdateRequired();
@@ -1474,7 +1565,11 @@ function wireSettings() {
   $('#btn-reset').addEventListener('click', async () => {
     if (!window.confirm('Alle gegevens van deze app op DIT apparaat wissen? Gegevens op GitHub blijven bewaard.')) return;
     try {
-      await trackOperation(() => vault.reset());
+      if (settingsTransition) throw new Error('Apparaatinstellingen worden bijgewerkt.');
+      settingsTransition = true;
+      abortExternalRequests();
+      try { await settingsChain; await trackOperation(() => vault.reset()); }
+      finally { settingsTransition = false; }
       location.reload();
     } catch (err) {
       toast(`Wissen mislukt: ${err.message}`, 'error');
@@ -1485,11 +1580,13 @@ function wireSettings() {
 // ---------- Levenscyclus & privacy ----------
 
 function cover(on) {
-  if (on) closeSyncDetails();
+  if (on) { abortExternalRequests(); closeSyncDetails(); }
   $('#privacy-cover').hidden = !on;
 }
 
 function wireLifecycle() {
+  window.addEventListener('pagehide', () => { pageSuspended = true; abortExternalRequests(); });
+  window.addEventListener('pageshow', () => { pageSuspended = false; });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hiddenAt = Date.now();

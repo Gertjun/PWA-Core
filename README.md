@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.8.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.8.0) is de laatst gepubliceerde immutable versie. v1.9.0 is een releasekandidaat voor optionele herstelpreview (niet gepubliceerd). De eerste stabiele basis was v1.0.0.
+**Status:** [v1.9.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0) is gepubliceerd en immutable; v1.10.0 is D31-ontwikkelkandidaat (niet gepubliceerd).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -21,6 +21,8 @@ Elk onderwerp staat op één plek (D21).
 Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
+
+- D31 (Films D17) hergebaseerde implementatiekandidaat 1.10.0 bovenop de officiële 1.9.0 (`88cb5dfe5d67844640a5ac64c32c0e3ef7768376`). App-specifieke device-settingsmutator en optionele externe request lifecycle; [contract](docs/APP-DEVICE-SETTINGS.md). Oorspronkelijke PR #80 blijft bewijs; nieuwe branch en PR, geen merge/release. Integrale D30+D31 CI vereist.
 
 - v1.8.0 gepubliceerd en immutable, tag 5feed396cb7c96a2afdd6268599d7e39b72c26d2. D30 (Project Tracker PT-D13) technisch geaccepteerd op 69ffc3b61eafaf1ea4973be6dcb084251ea4f398; 234/234 Node en Chromium groen. Definitieve releasekandidaat met TTL-test en manifestvrijgavestatus wacht op eind-CI; [contract](docs/RESTORE-PREVIEW.md).
 - v1.7.0 gepubliceerd en immutable; tag ae50b0827de2b474084a824dc7107e8eaf515b57, release-CI 47280027507.

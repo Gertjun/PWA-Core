@@ -1,5 +1,9 @@
 # Changelog – PWA-Core
 
+## 1.10.0 – D31 ontwikkelkandidaat (niet gepubliceerd)
+
+- Geserialiseerde, sessie- en opslagbewuste apparaatinstellingenmutaties en app-namespace, behoud Core-instellingen. Optionele externe request AbortSignal bij lock, privacy, pagehide, restore en reset. D30 herstelpreview uit de gepubliceerde 1.9.0 behouden; integrale regressie vereist. Geen provider, geen distributie.
+
 Wijzigingen aan de centrale kern en distributiecontracten.
 
 ## 1.9.0 – releasekandidaat (niet gepubliceerd)
