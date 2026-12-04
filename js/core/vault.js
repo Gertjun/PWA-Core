@@ -60,3 +60,8 @@ export const getDeviceSettings = (...args) => defaultVault.getDeviceSettings(...
 export const setDeviceSettings = (...args) => defaultVault.setDeviceSettings(...args);
 
 export const updateDeviceSettings = (...args) => defaultVault.updateDeviceSettings(...args);
+
+export const StaleDataUpdateError = defaultVault.StaleDataUpdateError;
+export const beginDataUpdate = (...args) => defaultVault.beginDataUpdate(...args);
+export const commitDataUpdate = (...args) => defaultVault.commitDataUpdate(...args);
+export const cancelDataUpdate = (...args) => defaultVault.cancelDataUpdate(...args);

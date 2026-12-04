@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.10.0",
-  "releaseStatus": "released",
+  "coreVersion": "1.11.0",
+  "releaseStatus": "unreleased",
   "source": {
     "repository": "Gertjun/PWA-Core",
-    "ref": "feature/app-device-settings-session-1-10",
-    "commit": "88cb5dfe5d67844640a5ac64c32c0e3ef7768376"
+    "ref": "feature/revision-bound-updates",
+    "commit": "2134cc632d3e8c7f7ada8794d785607040f49c05"
   },
   "allowlist": [
     "css/base.css",
@@ -46,11 +46,11 @@
     "js/core/records.js": "2ca462be79cb967dffffad39df80cfe79ec33133b9b14dd79a6d1c1ecfb6f1cf",
     "js/core/session-lock-factory.js": "991157d938a11860881426871d6e1e818e75fe870b27f2884cd080bc9e0f9398",
     "js/core/session-lock.js": "991a810532b1b9f8b73324d36818805a918b81e7ab552583970af15e6cb1f6d1",
-    "js/core/shell.js": "2de2d326e0108b930d55d19163c8877bfe8b50c76f94caabc574055f0621f04c",
+    "js/core/shell.js": "36d0407830a8da0001e18921da9a8240a8aca1fce3e4986b3bfd21f84feda461",
     "js/core/sync-factory.js": "22aa3919a80309bbe224771b9636cd6c09ebf1f279f125fadd768ad2f45a4765",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "38ffbb0296556854a7db32c4af4c27c53a8c39b6282593827572993889399662",
-    "js/core/vault.js": "d66b4eb0ac7afe4f00646895b27d4f8f45bb544c195bcb0b41f3ee547f8ba664"
+    "js/core/vault-factory.js": "b51d74deecc9e339bbb0483306cced82294c09e0a4bbf636f39d832971c516e2",
+    "js/core/vault.js": "84b1d0c3647e6dbfba0b6f7c22cf929f1114d653571583da08c2471436f0ddcd"
   }
 }

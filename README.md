@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.9.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0) is gepubliceerd en immutable; v1.10.0 is de definitieve D31-releasekandidaat (niet gepubliceerd).
+**Status:** [v1.10.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.10.0) is gepubliceerd en immutable; v1.11.0 is D32-ontwikkelkandidaat (niet gepubliceerd).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -21,6 +21,8 @@ Elk onderwerp staat op één plek (D21).
 Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
+
+- D32 / Project Tracker PT-D14 geaccepteerd als ontwikkelbesluit. Opt-in revisiegebonden appmutaties op officiële v1.10.0 (`2134cc632d3e8c7f7ada8794d785607040f49c05`), kandidaat v1.11.0. Onafhankelijke race- en regressievalidatie vereist; geen merge/publicatie. Zie [contract](docs/REVISION-BOUND-UPDATES.md).
 
 - 4 december 2026: v1.9.0 is gepubliceerd en immutable, commit `88cb5dfe5d67844640a5ac64c32c0e3ef7768376`; D30-herstelpreview inbegrepen. [Release](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0).
 - D31 (Films D17) technisch geaccepteerd door opdrachtgever op `9619f4a86699f3028d752c6cc18651550d6dbead`, [PR #81](https://github.com/Gertjun/PWA-Core/pull/81), [CI #475](https://github.com/Gertjun/PWA-Core/actions/runs/47327369747), 238/238 Node en Chromium groen. [Contract](docs/APP-DEVICE-SETTINGS.md).

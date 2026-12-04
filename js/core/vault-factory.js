@@ -28,6 +28,7 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
   }
   // Opt-in plans may only be committed once, with the originally checked snapshot.
   const issuedPlans = new WeakMap();
+  const dataUpdates = new WeakMap();
   // Opt-in: oude callers behouden hun bestaande gedrag. De validator krijgt nooit de werkelijke snapshot.
   function checkedPayload(value) {
     if (!validatePayload) return value;
@@ -600,10 +601,48 @@ async function reset() {
 
 // ---------- Wijzigen ----------
 
+class StaleDataUpdateError extends Error {
+  constructor() { super('De kluis is intussen gewijzigd. Bereid de wijziging opnieuw voor.'); this.name = 'StaleDataUpdateError'; }
+}
+function dataUpdateBinding() {
+  requireUnlocked();
+  const raw = storage.getItem(KEYS.vault);
+  if (persistedRevision !== revision || raw === null || raw !== JSON.stringify(envelope)) throw new StaleDataUpdateError();
+  return { epoch:sessionEpoch, revision, generation:deviceGeneration, key:dataKey, raw, sync:storage.getItem(KEYS.sync) };
+}
+function assertDataUpdateBinding(binding) {
+  const now = dataUpdateBinding();
+  if (Object.keys(binding).some(key => binding[key] !== now[key])) throw new StaleDataUpdateError();
+}
+// Explicit opt-in API for validated applications. No storage mutation at begin.
+function beginDataUpdate() {
+  if (!validatePayload) throw new Error('Revisiegebonden wijziging vereist validatePayload.');
+  const binding = dataUpdateBinding();
+  const handle = Object.freeze({ data: checkedPayload(data) });
+  dataUpdates.set(handle,binding);
+  return handle;
+}
+function cancelDataUpdate(handle) { return dataUpdates.delete(handle); }
+async function commitDataUpdate(handle,next) {
+  const binding = dataUpdates.get(handle);
+  if (!binding) throw new StaleDataUpdateError();
+  dataUpdates.delete(handle); // consume on success AND failure
+  assertDataUpdateBinding(binding);
+  assertJsonValue(next);
+  const candidate = checkedPayload(next);
+  assertDataUpdateBinding(binding);
+  // No await before dirty metadata and memory installation; normal persist
+  // queue and pending/retry semantics remain unchanged.
+  return installData(candidate);
+}
 async function setData(next) {
   requireUnlocked();
-  invalidateRestorePreview();
   const candidate = checkedPayload(next);
+  return installData(candidate);
+}
+async function installData(candidate) {
+  requireUnlocked();
+  invalidateRestorePreview();
   // Mark dirty before changing memory; a failed metadata write must not
   // leave a new revision without a queued persistence operation.
   updateSyncMeta({ dirty: true });
@@ -910,5 +949,5 @@ async function updateDeviceSettings(mutator, options) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, StaleDataUpdateError, beginDataUpdate, commitDataUpdate, cancelDataUpdate, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
 }
