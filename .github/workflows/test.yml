@@ -28,6 +28,15 @@ jobs:
           node --experimental-default-type=module --check tests/acceptance/js/config.js
       - name: Controleer manifest en allowlist
         run: node tools/manifest.mjs verify
+      - name: Valideer distributiegereed releasemanifest
+        run: |
+          STATUS=$(node -p "require('./core-manifest.json').releaseStatus")
+          if [ "$STATUS" = released ]; then
+            VERSION=$(node -p "require('./core-manifest.json').coreVersion")
+            node tools/release.mjs validate --version "$VERSION"
+          else
+            echo 'Unreleased manifest: publicatiepoort niet van toepassing.'
+          fi
       - name: Voer generieke tests uit
         run: node --experimental-default-type=module --test tests/*.test.js
       - name: Voer synthetische browsertest voor koppelen uit

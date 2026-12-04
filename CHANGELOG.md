@@ -2,7 +2,11 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.6.0 – ontwikkelkandidaat
+## 1.7.0 – releasekandidaat (niet gepubliceerd)
+
+- Optionele synchrone `reconcilePayload` met gevalideerde geïsoleerde inputs voor restore, download en force; Core-ledger en eindvalidatie behouden. Directe vervangende routes begrensd bij opt-in, legacy onveranderd.
+
+## 1.6.0 – gepubliceerd
 
 - Optionele synchronisatiedialoog met laatst bevestigde synchronisatie, app-specifieke mutatietijd, lokale status en een aparte handmatige actie.
 - Bevestig uitsluitend een upload van de gereconcilieerde, lokaal opgeslagen revisie. Een later herstel blijft bestemd voor de volgende sync, ook wanneer een eerdere upload bevestigt.

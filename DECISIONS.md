@@ -171,3 +171,10 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 - Apps kiezen de nieuwe knopbediening via `APP.syncDetails`. Eigen shells kunnen dezelfde statusafleiding per kluis gebruiken.
 - Bevestigingstijd, domeinmutatietijd en wachtende lokale writes krijgen een eigen betekenis. Alleen de app kent de domeingebeurtenissen. De resolver vult nooit ontbrekende geschiedenis aan.
 - Core houdt de bestaande payloadgrens en revisiecontrole. Een uploadbevestiging kan een later lokaal herstel niet afvinken. De 21 distributiepaden blijven gelijk.
+
+
+### D28 – Optionele app-reconciliatie bij vervangende kluisoperaties
+- **Besluit:** goedgekeurd vanuit Films & Series Backlog D11; opt-in `reconcilePayload` met bestaande validator voor restore, force en download. Dirty merge blijft app.merge. Core bewaakt ledger, validatie, revisie en persist; geen app-domeinlogica. Directe vervangingsroutes bij opt-in begrenzen. Zie [contract](docs/HISTORY-RECONCILIATION.md).
+- **Reden:** drie aangetoonde vervangingsroutes omzeilen app.merge in 1.6.0; immutable historie kan verdwijnen. Backwards compatibility zonder hook. Geen release/merge zonder afzonderlijke toestemming.
+
+- **Technische acceptatie:** opdrachtgever accepteert op 4 december 2026 exact `a7f36d56d1f18ad2f92bd0ec28d8a895973d421a`, PR #76, inclusief onafhankelijk bewijs en beperkingen. Toestemming uitsluitend voor releasevoorbereiding en eindvalidatie; geen merge, tag of publicatie.

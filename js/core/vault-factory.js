@@ -14,8 +14,13 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
-export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload } = {}) {
+export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload } = {}) {
   if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
+  if (reconcilePayload !== undefined && (typeof reconcilePayload !== 'function' || typeof validatePayload !== 'function')) {
+    throw new TypeError('reconcilePayload vereist een functie en validatePayload.');
+  }
+  // Opt-in plans may only be committed once, with the originally checked snapshot.
+  const issuedPlans = new WeakMap();
   // Opt-in: oude callers behouden hun bestaande gedrag. De validator krijgt nooit de werkelijke snapshot.
   function checkedPayload(value) {
     if (!validatePayload) return value;
@@ -27,6 +32,47 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
         throw new PayloadValidationError();
       }
       return snapshot;
+    } catch { throw new PayloadValidationError(); }
+  }
+  // JSON storage must not silently erase values or fail only after installation.
+  // Inspect the original result, before structuredClone can normalize it.
+  function assertJsonValue(value, ancestors = new Set()) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value))) return;
+    if (typeof value !== 'object' || ancestors.has(value)) throw new PayloadValidationError();
+    const array = Array.isArray(value);
+    const proto = Object.getPrototypeOf(value);
+    if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) throw new PayloadValidationError();
+    const keys = Reflect.ownKeys(value);
+    if (array && keys.length !== value.length + 1) throw new PayloadValidationError();
+    ancestors.add(value);
+    for (const key of keys) {
+      if (array && key === 'length') continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (typeof key !== 'string' || !desc.enumerable || !Object.hasOwn(desc, 'value') ||
+          (array && (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length))) throw new PayloadValidationError();
+      assertJsonValue(desc.value, ancestors);
+    }
+    ancestors.delete(value);
+  }
+  // Replacement policy: application receives isolated validated inputs, never the
+  // live vault or its cryptographic material. Core owns the deletion ledger.
+  function reconcileReplacement(current, incoming, operation, preferred) {
+    if (!reconcilePayload) return checkedPayload(reconcileBackup(preferred, preferred === current ? incoming : current));
+    const a = checkedPayload(current), b = checkedPayload(incoming);
+    try {
+      const result = reconcilePayload(structuredClone(a), structuredClone(b), Object.freeze({ operation }));
+      if (result && typeof result.then === 'function') {
+        Promise.resolve(result).catch(() => {});
+        throw new PayloadValidationError();
+      }
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw new PayloadValidationError();
+      assertJsonValue(result);
+      const candidate = structuredClone(result);
+      // Do not accept app-authored Core device or deletion metadata.
+      delete candidate[SYSTEM_KEY];
+      const next = reconcileData(a, b, () => candidate);
+      return checkedPayload(next);
     } catch { throw new PayloadValidationError(); }
   }
   if (typeof storagePrefix !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(storagePrefix)) throw new TypeError('storagePrefix moet één stabiel namespace-segment zijn (letters, cijfers, punt, underscore of koppelteken; geen dubbele punt).');
@@ -269,6 +315,7 @@ function installEnvelope(env, key, plain, { persisted = true } = {}) {
 // ---------- Aanmaken / openen / sluiten ----------
 
 async function create(password, initialData) {
+  if (reconcilePayload && (isUnlocked() || storage.getItem(KEYS.vault) !== null)) throw new Error('Gebruik herstel voor een bestaande kluis.');
   initialData = checkedPayload(initialData);
   const kdf = newKdf();
   const kek = await c.passwordKey(password, c.b64ToBytes(kdf.salt), kdf.iterations);
@@ -291,6 +338,7 @@ function assertSessionUnchanged(epoch, rev) {
 }
 
 async function unlockWithPassword(password) {
+  if (reconcilePayload && isUnlocked()) throw new Error('De kluis is al ontgrendeld.');
   const epoch = sessionEpoch, rev = revision;
   await flush();
   assertSessionUnchanged(epoch, rev);
@@ -302,6 +350,7 @@ async function unlockWithPassword(password) {
 }
 
 async function unlockWithKey(key) {
+  if (reconcilePayload && isUnlocked()) throw new Error('De kluis is al ontgrendeld.');
   const epoch = sessionEpoch, rev = revision;
   await flush();
   assertSessionUnchanged(epoch, rev);
@@ -316,6 +365,7 @@ async function unlockWithKey(key) {
 async function importEnvelope(env, password) {
   const epoch = sessionEpoch, rev = revision;
   const previous = storage.getItem(KEYS.vault);
+  if (reconcilePayload && (previous !== null || isUnlocked())) throw new Error('Gebruik herstel voor een bestaande kluis.');
   env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
   const next = checkedPayload(plain);
@@ -400,7 +450,8 @@ async function restoreBackup(env, password) {
   await flush();
   assertUnchanged();
   // Bewaar de verwijdergeschiedenis van de huidige kluis vóór de back-up wordt geïnstalleerd.
-  const safePlain = checkedPayload(reconcileBackup(checkedPayload(plain), data));
+  const incoming = checkedPayload(plain);
+  const safePlain = reconcileReplacement(data, incoming, 'restore', incoming);
   assertUnchanged();
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
   installEnvelope(env, key, safePlain, { persisted: false });
@@ -423,6 +474,9 @@ async function reloadFromStorage() {
     validateEnvelope(env);
     const next = checkedPayload(await c.decryptJSON(env.payload, key));
     assertSessionUnchanged(epoch, rev);
+    // External writes are outside the exclusive session contract. Never rewrite
+    // external storage from this route or install a lossy replacement in memory.
+    if (reconcilePayload && JSON.stringify(next) !== JSON.stringify(data)) throw new PayloadValidationError();
     installEnvelope(env, key, next);
     return true;
   } catch {
@@ -486,7 +540,11 @@ async function decryptRemote(env) {
 }
 
 /** Neemt de remote versie over (incl. wachtwoordwijziging van een ander apparaat). */
-async function adoptRemote(env, nextData, sha, { keepLocal }) {
+async function adoptRemote(env, nextData, sha, options) {
+  if (reconcilePayload) throw new Error('Gebruik een gevalideerd synchronisatieplan.');
+  return installRemote(env, nextData, sha, options);
+}
+async function installRemote(env, nextData, sha, { keepLocal }) {
   requireUnlocked();
   if (validatePayload) {
     nextData = checkedPayload(nextData);
@@ -574,7 +632,7 @@ function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevi
   if (remoteSha !== null) {
     const raw = checkedPayload(remoteData);
     if (meta.force) {
-      next = reconcileBackup(prepared, raw);
+      next = reconcileReplacement(prepared, raw, 'force', prepared);
       next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
       outcome = 'restored';
     } else if (remoteSha === meta.sha) {
@@ -585,15 +643,23 @@ function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevi
       raw[SYSTEM_KEY] = ledger;
       const migrated = checkedPayload(migrate(structuredClone(raw)));
       migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
-      next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(merge(x,y))) : reconcileBackup(migrated, prepared);
+      next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(merge(x,y))) : reconcileReplacement(prepared, migrated, 'download', migrated);
       next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
       outcome = dirty ? 'merged' : 'downloaded';
     }
   }
-  return { next: checkedPayload(next), outcome, id, existingId, expectedRevision };
+  const plan = { next: checkedPayload(next), outcome, id, existingId, expectedRevision };
+  if (reconcilePayload) issuedPlans.set(plan, structuredClone(plan));
+  return plan;
 }
 async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
   requireUnlocked();
+  if (reconcilePayload) {
+    const original = issuedPlans.get(plan);
+    if (!original) return false;
+    issuedPlans.delete(plan);
+    plan = original;
+  }
   const next = checkedPayload(plan.next);
   if (revision !== plan.expectedRevision || storage.getItem(DEVICE_ID_KEY) !== plan.existingId) return false;
   if (plan.outcome === 'up-to-date') {
@@ -604,7 +670,7 @@ async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
   // queue retains its retry/error semantics for actual storage failures.
   if (!plan.existingId) storage.setItem(DEVICE_ID_KEY, plan.id);
   if (remoteEnvelope && ['merged','downloaded'].includes(plan.outcome)) {
-    await adoptRemote(remoteEnvelope, next, remoteSha, { keepLocal: true });
+    await installRemote(remoteEnvelope, next, remoteSha, { keepLocal: true });
   } else {
     await setData(next);
   }
@@ -619,7 +685,7 @@ function reconcileRemoteData(remoteData, migrate) {
   raw[SYSTEM_KEY] = state;
   const migrated = checkedPayload(migrate(structuredClone(raw)) || {});
   migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
-  const next = reconcileBackup(migrated, data);
+  const next = reconcileReplacement(data, migrated, 'download', migrated);
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
   return checkedPayload(next);
 }
@@ -637,7 +703,7 @@ function mergeRemoteData(remoteData, migrate, appMerge) {
 }
 function reconcileRestoredBackup(remoteData) {
   assertValidPayload();
-  const next = reconcileBackup(data, checkedPayload(remoteData));
+  const next = reconcileReplacement(data, checkedPayload(remoteData), 'force', data);
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
   return checkedPayload(next);
 }
