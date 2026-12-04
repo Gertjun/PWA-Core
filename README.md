@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - 4 december 2026: officiële immutable v1.11.0, D32. D33 transactionele IndexedDB-opslag afzonderlijke concept-PR #83, nog niet officieel gepubliceerd.
-- Opdrachtgever autoriseert uitsluitend centraal multipart-ontwerp vanuit Films WP8.3; [ontwerpdossier](docs/MULTIPART-VAULT-TRANSPORT.md), [reviewmatrix](docs/MULTIPART-TRANSPORT-REVIEW.md). T0 ter beoordeling; implementatie, CI en release niet geclaimd. Geen andere apps of SyncData gewijzigd.
+- Opdrachtgever autoriseert uitsluitend centraal multipart-ontwerp vanuit Films WP8.3; [ontwerpdossier](docs/MULTIPART-VAULT-TRANSPORT.md), [reviewmatrix](docs/MULTIPART-TRANSPORT-REVIEW.md). T0 bronreview: CI 47414423643 groen op oorspronkelijke docs-only kandidaat (245/245 Node, Chromium); F01 oudere clients blokkeert acceptatie, F02–F04 ontwerp aangescherpt; onafhankelijke review open, geen implementatie of release. Geen andere apps of SyncData gewijzigd.
 
 ## Principes
 

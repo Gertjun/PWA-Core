@@ -202,3 +202,5 @@ Opdrachtgever accepteert PT-D14 op 4 december 2026. Project Tracker karakteriser
 
 ### Multipart-transport – ontwerpautorisatie (4 december 2026; nummer nog afstemmen)
 Opdrachtgever geeft toestemming voor afzonderlijk centraal ontwerptraject vanaf officiële v1.11.0, afgestemd op D33, geen implementatie vóór ontwerpacceptatie. Voorkeur B: exact bestaande versleutelde envelope opdelen, authenticated manifest, atomaire niet-geforceerde Git-ref publicatie; legacy default. [Ontwerp](docs/MULTIPART-VAULT-TRANSPORT.md) en [reviewmatrix](docs/MULTIPART-TRANSPORT-REVIEW.md). Geen wijziging criteria, SyncData, andere apps, merge, release of publicatie. Voorstel geen geaccepteerd technisch besluit; T0 review open.
+
+**T0 bronreview:** legacy zonder validator kan prepareSyncData/flush vóór GET uitvoeren; gelijke remote SHA kan legacy uploadtak nemen zonder decryptRemote. F01 open, geen versoepeling van oude-clientpoort. Voorstellen F02 strict manifest/target/HMAC/bootstrap, F03 duurzame intent/ack recovery en F04 resource/retentie toegevoegd. Geen onafhankelijke review geclaimd; nog geen ontwerpacceptatie of implementatie.

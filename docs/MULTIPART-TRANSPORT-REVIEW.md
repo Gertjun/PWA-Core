@@ -1,2 +1,15 @@
 # Multipart transport – onafhankelijke ontwerp-reviewmatrix
 Lees MULTIPART-VAULT-TRANSPORT.md, D28–D32 en D33 contract op PR #83. Controleer op exacte T0 commit: (1) immutable release base en uitsluitend Markdown-diff; (2) volledigheid alle transport entrypoints inclusief legacy apps zonder validator, geen write bij unknown marker; (3) bounded bootstrap, HKDF/HMAC domain separation, key lifecycle en AEAD, geen auth-claim vóór key; (4) fixed snapshot read, single-parent non-force ref update, CAS-beperking bij rewrite, lost-response readback; (5) durable-before-publish en revision-specific ack met abort en pending; (6) migratie/crash/rollback/replay en D28–D33; (7) synthetische fixtures, exact 45s/3 samples en geen versoepeling, afzonderlijke echte sandbox/native poorten; (8) privacy, groei, orphan/retentie en geen SyncData. Review moet per AC1–AC7 PASS/OPEN/FAIL + exacte bron en restbeperking leveren. Geen runtime-testresultaat op ontwerp. Open review en expliciete opdrachtgeveracceptatie vormen T0 gate. Geen merge/publicatie.
+
+## Bronreview en correcties (uitgevoerd door dezelfde ontwikkelassistent; geen onafhankelijke reviewer)
+Reviewbasis: T0 1edc314d9f942009c71f973d3dbae3673e6720d5 / tree 1f3d4214ba670be484687ca7476e7c79e693e53f, base official immutable 1.11.0 373d9587cb36ff03c7bde0dd0182d989de860904. Compare: 5 Markdown files, 1 ahead/0 behind; actual [CI](https://github.com/Gertjun/PWA-Core/actions/runs/47414423643) testjob 145326228861 success, 245/245 Node, syntax/manifest/releasevalidator/Chromium; this is regression of unchanged base, NOT multipart evidence. D33 PR #83 still draft on 568e6e3; CI 47394058334 success per workflow list, detailed M3d evidence not reviewed here.
+| AC | Ontwerpbeoordeling | Bevinding / bewijs nog vereist |
+|---|---|---|
+| AC1 | OPEN | F02 exact target/codec/HMAC and bounded bootstrap proposed; independent crypto review/vectors/adversarial tests |
+| AC2 | OPEN | fixed-tree and nonforce refs fit GitHub docs; F03 durable intent and successor/no-ack rules; no universal CAS; mock graph |
+| AC3 | OPEN | D33 dependency, journal/revision ack and epoch binding; no D33 released, actual fault/race proof |
+| AC4 | FAIL op oorspronkelijke universele claim | F01 legacy prepareSyncData before GET and same-SHA upload branch (sync-factory.js); do not weaken no-local-mutation/old-writer gate; actual pinned legacy tests, decision if exclusion needed; no activation |
+| AC5 | OPEN | 150 MB transport problem measured, memory and 3 timeouts remain; no threshold changed |
+| AC6 | OPEN | F04 resource/retention, no cleanup authorized; lifecycle and secret leak tests |
+| AC7 | OPEN | doc sources checked, no sandbox/native/external test; independent reviewer still required |
+Review conclusion: original T0 not ready for formal acceptance as if complete. Section 7 records corrective design proposals. Source review is self-review, not independent review. Exact new docs-only candidate needs separate independent read/security review and explicit resolution of F01 before implementation permission; no new runtime tests in Core. No merge, release or SyncData.
