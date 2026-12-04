@@ -3,9 +3,9 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 4 december 2026 · v1.8.0 gepubliceerd; v1.9.0 releasekandidaat
+Bijgewerkt op 4 december 2026 · v1.9.0 gepubliceerd, v1.10.0 definitieve releasekandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #18. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #19. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
@@ -34,4 +34,4 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #5 **Platformgegevens vastleggen** — Bij platformtests de exacte OS- en browserversies, apparaatmodellen en Windows-authenticatorbuild registreren (zie `docs/PLATFORM-ACCEPTANCE.md`).
 
 ## App-specifieke apparaatinstellingen en sessie-lifecycle
-- D31 / Films D17: [contract](docs/APP-DEVICE-SETTINGS.md), afzonderlijke 1.10.0-kandidaat op immutable 1.9.0 (D30 reeds gepubliceerd tijdens parallelle uitvoering). Onafhankelijke integrale CI en review, daarna afzonderlijke merge/release-toestemming. PR #80 bewaart oorspronkelijke 1.9.0-kandidaat en bewijs. Geen ontvangende apps gewijzigd.
+- #18 **D31 / Films D17** — [contract](docs/APP-DEVICE-SETTINGS.md); technische kandidaat 9619f4a86699f3028d752c6cc18651550d6dbead geaccepteerd. Definitieve releasekandidaat in PR #81, manifestvrijgavestatus en documentatie; eind-CI vereist. Merge, tag/publicatie en app-integratie uitsluitend na afzonderlijke autorisatie. PR #80 alleen bewijs, niet mergen. Fysieke platformacceptatie en app-integratie open.
