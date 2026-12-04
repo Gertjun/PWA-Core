@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.7.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.7.0) is de laatst gepubliceerde immutable versie; v1.8.0 is een ontwikkelkandidaat. De eerste stabiele basis was v1.0.0.
+**Status:** [v1.7.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.7.0) is de laatst gepubliceerde immutable versie; v1.8.0 is een releasekandidaat (nog niet gepubliceerd). De eerste stabiele basis was v1.0.0.
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - v1.7.0 gepubliceerd en immutable; tag ae50b0827de2b474084a824dc7107e8eaf515b57, release-CI 47280027507.
-- D29 (Films D13): optionele merge-herstelmodus, behoud actieve credentials en correcte shelltekst. Ontwikkelkandidaat v1.8.0; onafhankelijke CI en acceptatie vereist. [Contract](docs/MERGE-RESTORE.md). Geen ontvangende apps gewijzigd.
+- D29 (Films D13): optionele merge-herstelmodus, behoud actieve credentials en correcte shelltekst. Technische kandidaat `f74e42715d427130e6f9c208b437ec35c3ee3fea` door opdrachtgever geaccepteerd op 4 december 2026; [CI 47292623353](https://github.com/Gertjun/PWA-Core/actions/runs/47292623353) 228/228 Node en Chromium groen. Releasekandidaat met vrijgegeven manifeststatus; onafhankelijke eind-CI op nieuwe head vereist. Afzonderlijke toestemming voor merge en publicatie blijft vereist. [Contract](docs/MERGE-RESTORE.md). Geen ontvangende apps gewijzigd.
 
 ## Principes
 

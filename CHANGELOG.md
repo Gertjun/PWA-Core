@@ -2,7 +2,7 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.8.0 – ontwikkelkandidaat (niet gepubliceerd)
+## 1.8.0 – releasekandidaat (niet gepubliceerd)
 
 - Optionele merge-herstelmodus met behoud actuele sleutel, wachtwoord en device settings; correcte shellbevestiging. Vereist bestaande validatie/reconciliatie. Default restore blijft behouden.
 
