@@ -73,10 +73,60 @@ try{
   const upgrade=await new Promise((resolve,reject)=>{const r=indexedDB.open('pwa-core-vault:d33-active',2);r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);});
   await rejects(reopened.read(),'IndexedVaultStorageError','CLOSED');upgrade.close();
   await v.dispose();
-  return {plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  const cut='d33-cutover',old=createVault({storagePrefix:cut,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+  const cutData={schema:1,text:'Synthetic migration record'};
+  await old.create(pw,cutData);old.getDeviceId();await old.setDeviceSettings({synthetic:'migration setting'});
+  const sourceRaw=localStorage.getItem(cut+':vault'),sourceDevice=localStorage.getItem(cut+':device'),sourceId=old.getDeviceId();
+  const cutBackend=await openIndexedVaultStorage({storagePrefix:cut});
+  const verifyCut=async s=>{
+    const temp=createVault({storagePrefix:'d33-cutover-verify',storage:memory(),kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+    try{
+      await temp.importEnvelope(JSON.parse(s.envelope),pw);
+      return JSON.stringify(temp.getData())===JSON.stringify(cutData)&&
+        (await decryptJSON(JSON.parse(s.device),temp.getDataKey())).synthetic==='migration setting';
+    }finally{await temp.dispose();}
+  };
+  await navigator.locks.request('d33-test-cutover',async lock=>{
+    let held=!!lock;const hasSession=()=>held;
+    const staged=await cutBackend.stageLegacy({storage:localStorage,verify:verifyCut});
+    await rejects(cutBackend.activateLegacy({storage:localStorage,verify:verifyCut,hasSession:()=>false}),'IndexedVaultStorageError','SESSION_REQUIRED');
+    check(localStorage.getItem(cut+':vault')===sourceRaw,'no-session touched source');
+    const failing={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
+    await rejects(cutBackend.activateLegacy({storage:failing,verify:verifyCut,hasSession}),'IndexedVaultStorageError','QUOTA');
+    check(localStorage.getItem(cut+':vault')===sourceRaw&&(await cutBackend.read()).revision===staged.revision,'marker failure lost source');
+    // Simulate interruption just after localStorage marker, before IDB promotion.
+    const cancel=new AbortController();
+    const interruptedStorage={getItem:k=>localStorage.getItem(k),setItem:(k,value)=>{localStorage.setItem(k,value);cancel.abort();}};
+    await rejects(cutBackend.activateLegacy({storage:interruptedStorage,verify:verifyCut,hasSession,signal:cancel.signal}),'IndexedVaultStorageError','ABORTED');
+    const markerRaw=localStorage.getItem(cut+':vault');
+    check(JSON.parse(markerRaw).version===2&&(await cutBackend.read()).state==='staged','interruption not recoverable');
+    await rejects(cutBackend.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    old.lock();await old.unlockWithPassword(pw).then(()=>{throw Error('Legacy unlocked marker');},e=>check(/nieuwere versie/.test(e.message),'Legacy marker diagnostic'));
+    check(!old.isUnlocked()&&localStorage.getItem(cut+':vault')===markerRaw,'legacy read changed marker');
+    await old.dispose();cutBackend.close();
+    const resumed=await openIndexedVaultStorage({storagePrefix:cut});
+    const active=await resumed.activateLegacy({storage:localStorage,verify:verifyCut,hasSession});
+    check(active.state==='active'&&active.migrationId===staged.revision&&active.revision!==staged.revision,'promotion failed');
+    check(active.snapshot.envelope===sourceRaw&&active.snapshot.device===sourceDevice&&active.snapshot.deviceId===sourceId,'source bytes not preserved');
+    check((await resumed.activateLegacy({storage:localStorage,verify:verifyCut,hasSession})).revision===active.revision,'retry changed record');
+    const updated=await resumed.commit(active.revision,{...active.snapshot,sync:'{"dirty":false}'},{storage:localStorage,hasSession});
+    check(updated.migrationId===active.migrationId,'marker identity changed');
+    check((await resumed.readMigrated({storage:localStorage,hasSession})).revision===updated.revision,'authoritative read failed');
+    // A missing marker (e.g. explicit old-client reset) is not an empty
+    // vault or permission to write; no fallback to previous legacy bytes.
+    localStorage.removeItem(cut+':vault');
+    await rejects(resumed.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_MARKER');
+    await rejects(resumed.commit(updated.revision,updated.snapshot,{storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_MARKER');
+    check((await resumed.read()).revision===updated.revision,'missing marker changed record');
+    localStorage.setItem(cut+':vault',markerRaw);
+    held=false;
+    await rejects(resumed.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','SESSION_REQUIRED');
+    resumed.close();
+  });
+  return {migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M1 '+JSON.stringify(result));
- console.log('PASS: isolated IndexedDB encrypted record, migration staging, stale CAS, abort, namespace and large reopen; not active vault integration');
+ console.log('PASS: isolated IndexedDB encrypted record, staged migration cutover/recovery, legacy refusal, stale CAS, abort, namespace and large reopen; not active vault integration');
  await context.close();
 }finally{await browser.close();}

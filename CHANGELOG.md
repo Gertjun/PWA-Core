@@ -2,7 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
-- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; nog geen actieve vault-adapter of omschakeling.
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Nog geen actieve vault-adapter.
 - Correcte quotadiagnose in bestaande vault storage-status.
 
 ## 1.11.0 – gepubliceerd op 4 december 2026

@@ -35,8 +35,10 @@ function checkedSnapshot(value){
 }
 function checkedRecord(value){
   if(value===undefined)return null;
-  requireValue(exact(value,['version','revision','state','snapshot'])&&value.version===1&&
-    typeof value.revision==='string'&&uuid.test(value.revision)&&['active','staged'].includes(value.state));
+  requireValue(exact(value,['version','revision','state','snapshot','migrationId'])&&value.version===1&&
+    typeof value.revision==='string'&&uuid.test(value.revision)&&['active','staged'].includes(value.state)&&
+    (value.migrationId===null||typeof value.migrationId==='string'&&uuid.test(value.migrationId))&&
+    (value.state!=='staged'||value.migrationId===value.revision));
   checkedSnapshot(value.snapshot);
   return value;
 }
@@ -89,19 +91,33 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     });
   }
   const read=()=>transaction('readonly',current=>current);
-  async function write(expectedRevision,snapshot,state,signal){
+  const legacyKey=storagePrefix+':vault';
+  // A v1 reader rejects version 2 before trying to unwrap a key. This
+  // marker is NOT a valid encrypted envelope and contains no payload.
+  const marker=id=>JSON.stringify({format:'pwa-vault',version:2,kdf:{},wrappedKey:{},payload:{},backend:'indexeddb',migrationId:id});
+  function assertSession(hasSession,signal){
+    if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+    if(typeof hasSession!=='function'||hasSession()!==true)throw new IndexedVaultStorageError('SESSION_REQUIRED');
+  }
+  function assertMarker(storage,id,hasSession,signal){
+    assertSession(hasSession,signal);
+    if(!storage||storage.getItem(legacyKey)!==marker(id))throw new IndexedVaultStorageError('MIGRATION_MARKER');
+  }
+  async function write(expectedRevision,snapshot,state,{signal,storage,hasSession}={}){
     requireValue(expectedRevision===null||typeof expectedRevision==='string'&&uuid.test(expectedRevision));
     const s=checkedSnapshot(snapshot);
-    const record={version:1,revision:crypto.randomUUID(),state,snapshot:s};
+    const revision=crypto.randomUUID();
     return transaction('readwrite',(current,store)=>{
       if((current?.revision??null)!==expectedRevision)throw new StorageRevisionConflictError();
       // Staged legacy copies are intentionally NOT usable as active storage.
       if(current?.state==='staged'||state==='staged'&&current)throw new StorageRevisionConflictError();
+      if(current?.migrationId)assertMarker(storage,current.migrationId,hasSession,signal);
+      const record={version:1,revision,state,snapshot:s,migrationId:state==='staged'?revision:current?.migrationId??null};
       store.put(record,KEY);
       return record;
     },signal);
   }
-  const commit=(expectedRevision,snapshot,{signal}={})=>write(expectedRevision,snapshot,'active',signal);
+  const commit=(expectedRevision,snapshot,options)=>write(expectedRevision,snapshot,'active',options);
   // Preparation only. No localStorage write/removal and no automatic promotion.
   // Caller must hold the exclusive app session and cryptographically validate
   // the source (including app payload contract) in verify().
@@ -118,11 +134,64 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     if(previous){
       if(previous.state!=='staged'||!sameSnapshot(previous.snapshot,source))throw new StorageRevisionConflictError();
       staged=previous; // exact interrupted preparation is safe to resume
-    }else staged=await write(null,source,'staged',signal);
+    }else staged=await write(null,source,'staged',{signal});
     const confirmed=await read();
+    if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
     if(!confirmed||confirmed.revision!==staged.revision||confirmed.state!=='staged'||
       !sameSnapshot(confirmed.snapshot,source)||!sameSnapshot(source,capture()))throw new StorageRevisionConflictError();
     return confirmed;
   }
-  return Object.freeze({read,commit,stageLegacy,close});
+  // Explicit cutover of an already staged, verified legacy source. The
+  // two stores do not share a transaction: the marker is the fail-closed
+  // barrier, and an interrupted promotion can only resume the exact stage.
+  // Caller must hold the actual Core exclusive Web Lock throughout.
+  async function activateLegacy({storage,verify,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    if(!storage||typeof storage.getItem!=='function'||typeof storage.setItem!=='function'||typeof verify!=='function')throw new TypeError('Migratie vereist bron en verificatie.');
+    const current=await read();
+    if(!current?.migrationId)throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    if(await verify(structuredClone(current.snapshot))!==true)throw new IndexedVaultStorageError('INVALID_SOURCE');
+    assertSession(hasSession,signal);
+    if(current.state==='active'){
+      assertMarker(storage,current.migrationId,hasSession,signal);
+      return current; // explicit retry, never a new write
+    }
+    const source=current.snapshot,m=marker(current.migrationId);
+    const assertSource=()=>{
+      assertSession(hasSession,signal);
+      const raw=storage.getItem(legacyKey);
+      if((raw!==source.envelope&&raw!==m)||
+        storage.getItem(storagePrefix+':sync')!==source.sync||
+        storage.getItem(storagePrefix+':device')!==source.device||
+        storage.getItem(storagePrefix+':device-id')!==source.deviceId)throw new StorageRevisionConflictError();
+    };
+    // Verify the exact staged record still exists, then block legacy reads
+    // using one synchronous storage write. No deletion of other keys.
+    const rechecked=await read();
+    if(rechecked?.revision!==current.revision||rechecked.state!=='staged'||!sameSnapshot(rechecked.snapshot,source))throw new StorageRevisionConflictError();
+    assertSource();
+    if(storage.getItem(legacyKey)!==m){
+      try{storage.setItem(legacyKey,m);}catch(e){throw storageError(e,'MIGRATION_MARKER');}
+    }
+    assertMarker(storage,current.migrationId,hasSession,signal);
+    const next=await transaction('readwrite',(observed,store)=>{
+      assertMarker(storage,current.migrationId,hasSession,signal);
+      assertSource();
+      if(observed?.revision!==current.revision||observed.state!=='staged'||!sameSnapshot(observed.snapshot,source))throw new StorageRevisionConflictError();
+      const active={...observed,state:'active',revision:crypto.randomUUID()};
+      store.put(active,KEY);return active;
+    },signal);
+    // If the marker is lost/tampered with after commit, report a barrier,
+    // never fall back to legacy or pretend the record is absent.
+    assertMarker(storage,next.migrationId,hasSession);
+    return next;
+  }
+  async function readMigrated({storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    const record=await read();
+    if(!record?.migrationId||record.state!=='active')throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    assertMarker(storage,record.migrationId,hasSession,signal);
+    return record;
+  }
+  return Object.freeze({read,commit,stageLegacy,activateLegacy,readMigrated,close});
 }
