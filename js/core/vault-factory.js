@@ -116,6 +116,8 @@ let revision = 0;          // telt lokale wijzigingen
 let restoreRevision = 0;   // koppelt een herstel aan de upload die het mag bevestigen
 let persistedRevision = 0; // welke wijziging nu in `envelope` staat
 let queue = Promise.resolve();
+let deviceWriteChain = Promise.resolve();
+let deviceGeneration = 0;
 const writeErrors = new Map();
 let lastWriteError = null;
 
@@ -505,6 +507,7 @@ function lock() {
 
 /** Wist alles van deze app op dit apparaat (niet op GitHub). */
 async function reset() {
+  deviceGeneration++;
   await flush();
   const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((key) => key?.startsWith(`${P}:`));
   for (const key of keys) storage.removeItem(key);
@@ -753,16 +756,61 @@ async function deactivateSyncDevice(deviceId) {
 
 async function getDeviceSettings() {
   requireUnlocked();
+  const key = dataKey, epoch = sessionEpoch, generation = deviceGeneration;
   const box = load(KEYS.device);
   if (!box) return null;
-  try { return await c.decryptJSON(box, dataKey); } catch { return null; }
+  let result;
+  try { result = await c.decryptJSON(box, key); } catch { result = null; }
+  requireUnlocked();
+  if (dataKey !== key || sessionEpoch !== epoch || deviceGeneration !== generation) throw new Error('De apparaatinstellingensessie is gewijzigd.');
+  return result;
+}
+
+// Both replacement and read/modify/write use one local queue. A stale
+// operation may never write after a lock, reset, key change or external write.
+function queueDeviceWrite(mutator, { isCurrent = () => true, replace = false } = {}) {
+  requireUnlocked();
+  const key = dataKey, epoch = sessionEpoch, generation = deviceGeneration;
+  const check = () => {
+    requireUnlocked();
+    if (dataKey !== key || sessionEpoch !== epoch || deviceGeneration !== generation || !isCurrent()) throw new Error('De apparaatinstellingensessie is gewijzigd.');
+  };
+  const run = deviceWriteChain.catch(() => {}).then(async () => {
+    check();
+    const raw = storage.getItem(KEYS.device);
+    let current = null;
+    if (!replace && raw !== null) {
+      // Unlike the legacy getter, a patch must not overwrite unreadable data.
+      try { current = await c.decryptJSON(JSON.parse(raw), key); }
+      catch { throw new Error('Apparaatinstellingen zijn niet leesbaar.'); }
+      check();
+    }
+    const next = mutator(structuredClone(current));
+    if (next && typeof next.then === 'function') {
+      Promise.resolve(next).catch(() => {});
+      throw new Error('Apparaatinstellingenmutatie moet synchroon zijn.');
+    }
+    assertJsonValue(next);
+    const snapshot = structuredClone(next);
+    const box = await c.encryptJSON(snapshot, key);
+    check();
+    if (storage.getItem(KEYS.device) !== raw) throw new Error('Apparaatinstellingen zijn intussen extern gewijzigd.');
+    save(KEYS.device, box);
+    return snapshot;
+  });
+  deviceWriteChain = run.catch(() => {});
+  return run;
 }
 
 async function setDeviceSettings(settings) {
-  requireUnlocked();
-  save(KEYS.device, await c.encryptJSON(settings, dataKey));
+  // Legacy full replacement; still accepts the same JSON values.
+  const snapshot = structuredClone(settings);
+  await queueDeviceWrite(() => snapshot, { replace: true });
 }
-
+async function updateDeviceSettings(mutator, options) {
+  if (typeof mutator !== 'function') throw new TypeError('Apparaatinstellingenmutator ontbreekt.');
+  return queueDeviceWrite(mutator, options);
+}
 
   async function dispose() {
     if (disposed) return;
@@ -773,5 +821,5 @@ async function setDeviceSettings(settings) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings , dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
 }

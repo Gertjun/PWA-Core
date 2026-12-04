@@ -1,5 +1,9 @@
 # Changelog – PWA-Core
 
+## 1.9.0 – D31 ontwikkelkandidaat (niet gepubliceerd)
+
+- Geserialiseerde, sessie- en opslagbewuste apparaatinstellingenmutaties en app-namespace, behoud Core-instellingen. Optionele externe request AbortSignal bij lock, privacy, pagehide, restore en reset. Geen provider, geen distributie. D30 PR #79 afzonderlijk; gezamenlijke eindkandidaat nog niet geïntegreerd.
+
 Wijzigingen aan de centrale kern en distributiecontracten.
 
 ## 1.8.0 – releasekandidaat (niet gepubliceerd)

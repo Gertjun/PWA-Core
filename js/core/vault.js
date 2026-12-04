@@ -55,3 +55,5 @@ export const getSyncDevices = (...args) => defaultVault.getSyncDevices(...args);
 export const deactivateSyncDevice = (...args) => defaultVault.deactivateSyncDevice(...args);
 export const getDeviceSettings = (...args) => defaultVault.getDeviceSettings(...args);
 export const setDeviceSettings = (...args) => defaultVault.setDeviceSettings(...args);
+
+export const updateDeviceSettings = (...args) => defaultVault.updateDeviceSettings(...args);
