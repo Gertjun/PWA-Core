@@ -18,6 +18,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
+  const {openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -47,7 +48,7 @@ try{
   const raceLock=createSessionLock({storagePrefix:racePrefix}),raceHandle=await raceLock.acquireSessionLock();
   await rejects(migration.stageLegacy({storage:source,hasSession:raceLock.hasSessionLock,verify:async()=>{source.setItem(racePrefix+':sync','{"dirty":false}');return true;}}),'StorageRevisionConflictError');
   check(await migration.read()===null,'stale source installed');migration.close();await raceHandle.release();
-  const a=await openIndexedVaultStorage({storagePrefix:'d33-active'}),b=await openIndexedVaultStorage({storagePrefix:'d33-active'});
+  const a=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true}),b=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true});
   const other=await openIndexedVaultStorage({storagePrefix:'d33-other'});
   check(await a.read()===null&&await other.read()===null,'unexpected record');
   await rejects(a.commit(null,{...small,envelope:JSON.stringify({...JSON.parse(small.envelope),plaintext:'forbidden'})}),'IndexedVaultStorageError','INVALID_RECORD');
@@ -68,7 +69,7 @@ try{
   const largeSnapshot=snapshot(),big=await a.commit(current.revision,largeSnapshot);
   check(await other.read()===null,'namespace crossed');
   a.close();b.close();other.close();
-  const reopened=await openIndexedVaultStorage({storagePrefix:'d33-active'}),record=await reopened.read();
+  const reopened=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true}),record=await reopened.read();
   check(record.revision===big.revision&&JSON.stringify(record.snapshot)===JSON.stringify(largeSnapshot),'large record not durable');
   const plain=await decryptJSON(JSON.parse(record.snapshot.envelope).payload,v.getDataKey());
   check(plain.text===large.text,'decryption mismatch');
@@ -144,7 +145,14 @@ try{
   const competing=createSessionLock({storagePrefix:fresh});
   check(await competing.acquireSessionLock()===null,'exclusive lock bypassed');
   const prepared={...largeSnapshot,deviceId:crypto.randomUUID()};
-  const verifyFresh=async s=>JSON.stringify(s)===JSON.stringify(prepared);
+  const verifyFresh=async s=>{
+    const temp=createVault({storagePrefix:'d33-fresh-verify',storage:memory(),kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+    try{
+      await temp.importEnvelope(JSON.parse(s.envelope),pw);
+      return temp.getData().text===large.text&&JSON.stringify(s)===JSON.stringify(prepared)&&
+        (await decryptJSON(JSON.parse(s.device),temp.getDataKey())).synthetic==='private setting';
+    }finally{await temp.dispose();}
+  };
   check((await freshBackend.inspect(options)).state==='empty','fresh not empty');
   await rejects(freshBackend.stageFresh({...options,hasSession:()=>false,snapshot:prepared,verify:verifyFresh}),'IndexedVaultStorageError','SESSION_REQUIRED');
   localStorage.setItem(fresh+':device-id',crypto.randomUUID());
@@ -171,18 +179,73 @@ try{
   check(JSON.stringify(freshActive.snapshot)===JSON.stringify(prepared),'fresh bytes lost');
   await rejects(freshAgain.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
   await rejects(freshAgain.commit(null,prepared,options),'StorageRevisionConflictError');
-  freshAgain.close();
+  freshAgain.close();await resumedHandle.release();
+  // First authenticated Core session using the active IDB record, not
+  // a raw backend-only test. Legacy localStorage contains only the marker.
+  const appOptions={storagePrefix:fresh,kdfIterations:100000,password:pw,
+    validatePayload:d=>d?.schema===1&&typeof d.text==='string',
+    reconcilePayload:(a,b)=>({...a,text:b.text}),restoreMode:'merge',
+    summarizeRestore:(a,b,c)=>[{label:'Aantal tekens',value:c.text.length}]};
+  await rejects(openIndexedVaultSession({...appOptions,password:'wrong'}),'WrongPasswordError');
+  const app=await openIndexedVaultSession(appOptions);
+  check(app.getData().text===large.text,'authenticated large open failed');
+  await rejects(openIndexedVaultSession(appOptions),'SessionLockBusyError');
+  const stale=app.beginDataUpdate(),first=app.beginDataUpdate();
+  await app.commitDataUpdate(first,{schema:1,text:'Updated durable data'});
+  await rejects(app.commitDataUpdate(stale,{schema:1,text:'Stale overwrite'}),'StaleDataUpdateError');
+  check(app.getData().text==='Updated durable data','stale update changed data');
+  const changed=await app.updateDeviceSettings(d=>({...d,app:{test:'Synthetic setting'}}));
+  check(changed.synthetic==='private setting'&&changed.app.test==='Synthetic setting','D31 merge lost settings');
+  const backup=createVault({storagePrefix:'d33-session-backup',storage:memory(),kdfIterations:100000,validatePayload:appOptions.validatePayload});
+  await backup.create('Synthetic backup password',{schema:1,text:'Restored synthetic data'});
+  const preview=await app.prepareRestorePreview(backup.getEnvelope(),'Synthetic backup password');
+  const beforePreview=app.getStorageStatus().durableRevision;
+  check(!preview.sameKey&&app.cancelRestorePreview(preview),'preview cancel failed');
+  check(app.getStorageStatus().durableRevision===beforePreview,'cancel changed durable revision');
+  await rejects(app.commitRestorePreview(preview),'Error');
+  const accepted=await app.prepareRestorePreview(backup.getEnvelope(),'Synthetic backup password');
+  await app.commitRestorePreview(accepted);
+  check(app.getData().text==='Restored synthetic data','D30 restore mismatch');
+  check((await app.getDeviceSettings()).app.test==='Synthetic setting','restore lost settings');
+  await backup.dispose();
+  await app.flush();await app.close();
+  const afterRestore=await openIndexedVaultSession(appOptions);
+  check(afterRestore.getData().text==='Restored synthetic data'&&(await afterRestore.getDeviceSettings()).app.test==='Synthetic setting','reopen lost data/settings');
+  await afterRestore.close();
+  // Deterministic abort at the validation/encryption-to-durability boundary.
+  let trigger=false;const abortWrite=new AbortController();
+  const pendingApp=await openIndexedVaultSession({...appOptions,validatePayload:d=>{
+    if(trigger&&d?.text==='Pending synthetic data')abortWrite.abort();
+    return appOptions.validatePayload(d);
+  }});
+  const beforeWrite=pendingApp.getStorageStatus().durableRevision,handle=pendingApp.beginDataUpdate();
+  trigger=true;
+  await rejects(pendingApp.commitDataUpdate(handle,{schema:1,text:'Pending synthetic data'},{signal:abortWrite.signal}),'IndexedVaultStorageError','ABORTED');
+  trigger=false;
+  check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'failed write acknowledged');
+  await rejects(pendingApp.close(),'IndexedVaultStorageError','PENDING');
+  await rejects(pendingApp.flush(),'IndexedVaultStorageError','PENDING');
+  const recovery=await pendingApp.createRecoveryEnvelope();
+  check(!JSON.stringify(recovery).includes('Pending synthetic data'),'recovery plaintext leaked');
+  await pendingApp.retryFlush();
+  check(!pendingApp.getStorageStatus().pending&&pendingApp.getData().text==='Pending synthetic data','retry failed');
+  await pendingApp.close();
+  const finalApp=await openIndexedVaultSession(appOptions);
+  check(finalApp.getData().text==='Pending synthetic data','retry not durable');
+  await finalApp.close();
+  const deletionHandle=await freshLock.acquireSessionLock();
   // Simulate isolated test-origin database loss after a confirmed create.
   await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('pwa-core-vault:'+fresh);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('test database deletion blocked'));});
   const missing=await openIndexedVaultStorage({storagePrefix:fresh});
   await rejects(missing.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
   await rejects(missing.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
+  await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
   check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
-  missing.close();await resumedHandle.release();
-  return {freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  missing.close();await deletionHandle.release();
+  return {authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
- console.log('D33_STORAGE_M2B '+JSON.stringify(result));
- console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; not active vault integration');
+ console.log('D33_STORAGE_M3A '+JSON.stringify(result));
+ console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session; no shell/sync integration');
  await context.close();
 }finally{await browser.close();}

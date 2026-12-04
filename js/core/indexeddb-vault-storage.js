@@ -45,7 +45,7 @@ function checkedRecord(value){
   return value;
 }
 const sameSnapshot=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
-export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThis.indexedDB}={}){
+export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThis.indexedDB,allowIsolated=false}={}){
   if(typeof storagePrefix!=='string'||!prefixPattern.test(storagePrefix))throw new TypeError('Ongeldige opslagprefix.');
   if(!indexedDB||typeof indexedDB.open!=='function')throw new IndexedVaultStorageError('UNAVAILABLE');
   const db=await new Promise((resolve,reject)=>{
@@ -113,6 +113,7 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
       if((current?.revision??null)!==expectedRevision)throw new StorageRevisionConflictError();
       // Staged legacy copies are intentionally NOT usable as active storage.
       if(current?.state==='staged'||state==='staged'&&current)throw new StorageRevisionConflictError();
+      if(state==='active'&&!current?.migrationId&&!allowIsolated)throw new IndexedVaultStorageError('MIGRATION_STAGE');
       if(current?.migrationId)assertMarker(storage,current.migrationId,hasSession,signal);
       if(state==='staged')assertSession(hasSession,signal);
       const record={version:1,revision,state,snapshot:s,migrationId:state==='staged'?revision:current?.migrationId??null,sourceKind:current?.sourceKind??sourceKind};
@@ -122,7 +123,7 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     if(saved.state==='active'&&saved.migrationId)assertMarker(storage,saved.migrationId,hasSession);
     return saved;
   }
-  const commit=(expectedRevision,snapshot,options)=>write(expectedRevision,snapshot,'active',options);
+  const commit=(expectedRevision,snapshot,{signal,storage,hasSession}={})=>write(expectedRevision,snapshot,'active',{signal,storage,hasSession});
   // Preparation only. No localStorage write/removal and no automatic promotion.
   // Caller must hold the exclusive app session and cryptographically validate
   // the source (including app payload contract) in verify().

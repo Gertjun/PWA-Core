@@ -1,0 +1,136 @@
+// D33 M3a: explicit opt-in authenticated session over an already active
+// marked record. Not wired to the shell, pairing, sync or passkey APIs yet.
+// The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
+// in-memory Storage. Only this boundary acknowledges durable writes.
+import {createVault,assertJsonValue} from './vault-factory.js';
+import {createSessionLock} from './session-lock-factory.js';
+import {openIndexedVaultStorage,IndexedVaultStorageError,StorageRevisionConflictError} from './indexeddb-vault-storage.js';
+const same=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
+const cloneJson=value=>{assertJsonValue(value);return structuredClone(value);};
+function memoryStorage(){
+  const m=new Map();
+  return {get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,
+    setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+}
+export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
+  storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
+  if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock};
+  let backend,core,durable;
+  const memory=memoryStorage();
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  const snapshot=()=>Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    durable=await backend.readMigrated(options);
+    for(const [field,suffix] of Object.entries(fields))if(durable.snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,durable.snapshot[field]);
+    core=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload,reconcilePayload,restoreMode,summarizeRestore});
+    await core.unlockWithPassword(password);
+    if(durable.snapshot.device!==null)await core.getDeviceSettings({strict:true});
+    const confirmed=await backend.readMigrated(options);
+    if(confirmed.revision!==durable.revision||!same(confirmed.snapshot,durable.snapshot))throw new StorageRevisionConflictError();
+  }catch(error){
+    try{if(core)await core.dispose();}finally{backend?.close();await lock.release();}
+    throw error;
+  }
+  let busy=false,closed=false,pending=false,blocked=false,lastError=null;
+  const requireOpen=()=>{if(closed||!session.hasSessionLock())throw new IndexedVaultStorageError('SESSION_REQUIRED');};
+  const requireReady=()=>{
+    requireOpen();
+    if(busy)throw new IndexedVaultStorageError('BUSY');
+    if(blocked)throw new StorageRevisionConflictError();
+    if(pending)throw new IndexedVaultStorageError('PENDING');
+  };
+  const errorStatus=error=>({name:error.name,message:error.code==='QUOTA'||/opslag.*vol/i.test(error.message??'')?'De opslag op dit apparaat is vol.':'Opslag of sessie is niet bevestigd.'});
+  function recordError(error){
+    lastError=errorStatus(error);
+    if(error instanceof StorageRevisionConflictError||['MIGRATION_MARKER','MIGRATION_STAGE','CLOSED','SESSION_REQUIRED','INVALID_RECORD'].includes(error.code))blocked=true;
+  }
+  async function checkCurrent(signal){
+    const current=await backend.readMigrated({...options,signal});
+    if(current.revision!==durable.revision||!same(current.snapshot,durable.snapshot))throw new StorageRevisionConflictError();
+  }
+  async function exclusive(action,{allowPending=false,allowBlocked=false}={}){
+    requireOpen();
+    if(busy)throw new IndexedVaultStorageError('BUSY');
+    if(blocked&&!allowBlocked)throw new StorageRevisionConflictError();
+    if(pending&&!allowPending)throw new IndexedVaultStorageError('PENDING');
+    busy=true;
+    try{return await action();}finally{busy=false;}
+  }
+  async function persistCandidate(signal){
+    await core.flush();requireOpen();
+    const next=snapshot();
+    if(!same(next,durable.snapshot)){
+      pending=true;
+      // A failure here never becomes a durable acknowledgement.
+      durable=await backend.commit(durable.revision,next,{...options,signal});
+    }
+    pending=false;lastError=null;
+  }
+  async function mutate(operation,signal){
+    return exclusive(async()=>{
+      try{
+        await checkCurrent(signal);
+        const result=await operation();
+        await persistCandidate(signal);
+        return result;
+      }catch(error){
+        pending=core.getStorageStatus().pending||!same(snapshot(),durable.snapshot);
+        if(pending||error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  async function readOperation(operation,signal){
+    return exclusive(async()=>{
+      try{await checkCurrent(signal);const result=await operation();await checkCurrent(signal);return result;}
+      catch(error){if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);throw error;}
+    });
+  }
+  function beginDataUpdate(){requireReady();return core.beginDataUpdate();}
+  async function commitDataUpdate(handle,next,{signal}={}){
+    try{
+      requireReady();
+      const candidate=cloneJson(next);
+      return await mutate(()=>core.commitDataUpdate(handle,candidate),signal);
+    }finally{core.cancelDataUpdate(handle);}
+  }
+  async function prepareRestorePreview(envelope,password,{signal}={}){
+    const candidate=cloneJson(envelope);
+    let preview;
+    try{return await readOperation(async()=>{preview=await core.prepareRestorePreview(candidate,password);return preview;},signal);}
+    catch(error){if(preview)core.cancelRestorePreview(preview);throw error;}
+  }
+  async function commitRestorePreview(preview,{signal}={}){
+    try{return await mutate(()=>core.commitRestorePreview(preview),signal);}
+    finally{core.cancelRestorePreview(preview);}
+  }
+  function updateDeviceSettings(mutator,{signal}={}){
+    return mutate(()=>core.updateDeviceSettings(mutator),signal);
+  }
+  function retryFlush({signal}={}){
+    return exclusive(async()=>{
+      try{await checkCurrent(signal);if(core.getStorageStatus().pending)await core.retryFlush();await persistCandidate(signal);return {durableRevision:durable.revision};}
+      catch(error){recordError(error);throw error;}
+    },{allowPending:true});
+  }
+  function flush({signal}={}){
+    return readOperation(()=>({durableRevision:durable.revision}),signal);
+  }
+  async function close(){
+    // An unconfirmed revision must not silently disappear on normal close.
+    return exclusive(async()=>{await core.dispose();closed=true;backend.close();await lock.release();},{allowBlocked:true});
+  }
+  const getData=()=>{requireReady();return core.getData();};
+  const getEnvelope=()=>{requireReady();return core.getEnvelope();};
+  const getStorageStatus=()=>({durableRevision:durable.revision,pending:pending||core.getStorageStatus().pending,busy,blocked,lastError:lastError&&{...lastError}});
+  const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
+  const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
+  return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
+    prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
+    getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
+    retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
+}
