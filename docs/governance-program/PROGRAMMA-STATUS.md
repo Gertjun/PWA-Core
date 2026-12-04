@@ -16,7 +16,7 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP3 | 20% | 100% | 100% | formeel geaccepteerd |
 | WP4 | 10% | 100% | 100% | formeel geaccepteerd |
-| WP5 | 20% | in uitvoering (5 kandidaten + 3 voorstellen) | 0% | WP5a eerste kandidaten; onafhankelijke review en WP5b afstemming open |
+| WP5 | 20% | in uitvoering (8/8 documentatiekandidaten technisch geaccepteerd; WP5b 0/3 overgenomen) | 0% | WP5a/WP5b snapshots geaccepteerd; actieve integratie en onafhankelijke eindbeoordeling open |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
@@ -97,3 +97,26 @@ Opdrachtgever accepteert technisch de vijf exacte WP5a-kandidaten: Cryptotracker
 ### WP5b — afzonderlijke documentatiekandidaten en afstemming
 
 [WP5B-UITVOERING.md](WP5B-UITVOERING.md) bevat vooraf geregistreerde trace (commit 5793987fc11385916dc9a83f952aa7b3fafef513) en drie concrete doc-only kandidaten op governance/wp5b-apps-docs. Films/PT vanaf gelezen actieve ontwikkelheads, Toolbox vanaf gepubliceerde v0.8.2-main; nieuwe Toolbox-UX-PR #2/ET-D14 ongemoeid. 303/303 niet-Markdown en 66/66 officiële Core-distributiebestanden identiek; 29/29 criteria behouden; 14/14 geërfde bodies historisch herkenbaar behouden. 0 nieuwe CI. Drie concrete overdrachtcommentaren teruggelezen, reactie en overname door actieve eigenaar open. Geen actieve branch of main gewijzigd, geen merge/release/publicatie/settings. Onafhankelijke doc-kandidaatreview mogelijk op exacte refs, geen technische WP5b-acceptatie of claim volledige actieve integratie. WP5a technisch geaccepteerd op bevroren ref; WP5 formeel open, 60% programma, WP6 niet gestart.
+
+
+## Technische acceptatie WP5b — 4 december 2026
+
+Bron: expliciete opdrachtgeversverklaring in Governance-chat. De positieve onafhankelijke leesreview en bewijsbeperkingen zijn door opdrachtgever bevestigd; geen eigen onafhankelijke review geclaimd. Exacte kandidaatrefs op governance/wp5b-apps-docs opnieuw gelezen en gelijk; trees hieronder uit geaccepteerd dossier en verklaring, niet opnieuw rechtstreeks uit Git-tree API verkregen.
+
+| Repo | Geaccepteerde commit | Tree |
+|---|---|---|
+| Films-Series-Backlog | 9883e6f59b8b3dd444b580900291802007cd2882 | e76d28edcc8534b6ff68e09755663a4d4a8d8a5f |
+| Project-Tracker | 4558ce1869caea5980c51630bae10f76f70d3ff4 | e45780bb0c1d960f94e43817f5798b8cf6c5b615 |
+| Chemical-Engineering-Toolbox | d8c38da3241d85bf0f769d48b15dc14d1d6d5944 | 0d8d05f1c4779e1e1a7f67dd6c850047ca2fa73b |
+
+Centraal geaccepteerd dossier d6041b4ecf64731e6a1912876f17f12e73b4c8f5, tree 6d485937b89e7573388e52d2df389f0931600f0e. [Bevroren uitvoering](https://github.com/Gertjun/PWA-Core/blob/d6041b4ecf64731e6a1912876f17f12e73b4c8f5/docs/governance-program/WP5B-UITVOERING.md). Bevestigd: 3/3 documentatiekandidaten PASS; 303/303 niet-Markdown en 66/66 officiële Core-distributiebestanden identiek; 29/29 compatibiliteitscriteria en 14/14 historische Template-documenten behouden; D23–D25, WP5A-R01–R06 en alle lokale domein-, veiligheids-, wetenschappelijke en acceptatiecriteria behouden; historische CI-registratie positief; vijf WP5a-kandidaten behouden; veilige overdrachtsprocedure PASS; actuele integratiegereedheid FAIL. Alleen exacte historische snapshots technisch geaccepteerd, geen toepassing op actieve branches of formele WP5-acceptatie.
+
+| ID | Ernst | Bevinding en vervolg |
+|---|---|---|
+| WP5B-R01 | Hoog | Toolbox README/DECISIONS/NOTES overlappen fase 8.5; blokkeert integratie tot inhoudelijke harmonisatie door actieve eigenaar. |
+| WP5B-R02 | Middel | Alle drie heads doorgeschoven; bevestigde overname door actieve schrijfeigenaren ontbreekt; blokkeert integratie. |
+| WP5B-R03 | Laag | 14 historische Template-documenten blijven fysiek gedupliceerd; geen verwijdering zonder aparte trace en behoudbewijs. |
+| WP5B-R04 | Laag | Bij overname PT/Toolbox oorspronkelijke schemaVersion-verhogingsregel en volledige releasepinvelden expliciteren. |
+| WP5B-R05 | Laag | Samenvattende voortgangstabel actualiseren; historische registraties bewaren. Tabel bijgewerkt, onafhankelijke controle nog open. |
+
+R03–R05 blokkeren snapshotacceptatie niet. WP5a 5/5 en WP5b 3/3 technisch geaccepteerd; 0/3 actieve WP5b-overnames bewezen; formeel programma 60%, gewichten 15/15/20/10/20/15/5 onveranderd, geen interne weging. WP5-AF01/AF02, VL-REL-01, IR01–IR08, T-W02 en overige restrisico's blijven open. WP6 niet gestart. Vervolg uitsluitend via actieve schrijfeigenaren en exacte nieuwe basis, zonder concurrerende writes, runtimewijziging, merge, release, tag, publicatie, settings, branchverwijdering of toegang productiegegevens/SyncData. Nieuwe integratiekandidaten afzonderlijk beoordelen. Zie [WP5B-INTEGRATIE.md](WP5B-INTEGRATIE.md) voor actuele afstemming.
