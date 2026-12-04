@@ -36,3 +36,38 @@ Open, geen nieuwe vrijstelling. [Lokale eigen tweecode-dialog/camera r2015–205
 ## Actuele preflight
 
 Core main 373d9587cb36ff03c7bde0dd0182d989de860904, officiële immutable v1.11.0, concept-PR's #78/#80 ongewijzigd. WP3/WP4-refs en Template-main ongewijzigd. Alle vijf WP5a-heads en bases exact als review, geen open app-PR. Films #1 actief, PT #1 actief en gewijzigd tijdens review; Chemical #1 inmiddels gesloten/gemerged, main 9688264ba21b0af82a8d0689fb88a1050bbd0c79. WP5b-handoff niet blind toepassen; herpeil en afstemmen vóór uitvoering, Toolbox opnieuw baseren op actuele main en lokale acceptatiebesluiten, PT eigen traject. Geen wijziging in die drie repos vanuit deze correctie. Geen formele WP5-deelacceptatie.
+
+## Oplevering correctieronde — exacte kandidaten en auteurscontrole
+
+Correcties op de bestaande branches; geen PR geopend. Crypto bleef byte-identiek op de positief beoordeelde kandidaat. Alle vier andere kandidaten zijn precies één commit verder op hun eerder beoordeelde head. De officiële Core v1.6.0-pins van deze vijf apps, lokale DECISIONS, historische acceptaties, tests, workflows, runtime, schemas, identiteit en versies ongewijzigd.
+
+| Repo | Eerder beoordeelde head | Nieuwe head | Tree |
+|---|---|---|---|
+| Cryptotracker | 8e6af85ec8fa908da995db91d7dcf6e991732873 | 8e6af85ec8fa908da995db91d7dcf6e991732873 | 193740442d7703c9b416274f462fb42938aae76b |
+| Energieverbruik | f47654c0db69f53f3ecfed9c69524429fb6451af | 9f9a21418c6220f7aafa63247fadac2546fbaec3 | 91f7e445c6166516def8dfc9516bc62ad2751cf9 |
+| Vaste-Lasten | ca0ae3703a0366e1a4a295e111355d830a51789a | 11f12d59a27e8df48dabc5cc0a0c0ae232705412 | e16d954ce257ed740307ef7533883a14f54a8c3c |
+| Games-Backlog | ca49a69434e4c44f1a4f00e1693bce07e830c328 | 230130541b365db556ab09436116da31989dfc6e | 3567f160ed381a48c6701ec6d60d3f4c19fcf819 |
+| MW4-CAMO | 438828c6546d9c999ed71b717df2adfefc454a33 | 115f6057aba917cc28f7f6fb04acf0aa006149b6 | 3699a121f57c127925fa84387e88cb6b454b9168 |
+
+[Correctiediff Energie](https://github.com/Gertjun/Energieverbruik/compare/f47654c0db69f53f3ecfed9c69524429fb6451af...9f9a21418c6220f7aafa63247fadac2546fbaec3), [VL](https://github.com/Gertjun/Vaste-Lasten/compare/ca0ae3703a0366e1a4a295e111355d830a51789a...11f12d59a27e8df48dabc5cc0a0c0ae232705412), [Games](https://github.com/Gertjun/Games-Backlog/compare/ca49a69434e4c44f1a4f00e1693bce07e830c328...230130541b365db556ab09436116da31989dfc6e), [MW4](https://github.com/Gertjun/MW4-CAMO/compare/438828c6546d9c999ed71b717df2adfefc454a33...115f6057aba917cc28f7f6fb04acf0aa006149b6).
+
+Correctiediff uitsluitend AGENTS.md in vier repos (respectievelijk +6/-2, +11/-3, +4/-1, +4/-1; totaal +25/-7), geen toevoeging/verwijdering van bestanden, geen wijziging CLAUDE-alias. Complete recursieve bomen voor main, oude kandidaat en nieuwe kandidaat per app (truncated=false), path/type/mode/blob vergeleken: vanaf oorspronkelijke main nog steeds alleen nieuw AGENTS en gewijzigd CLAUDE; 558+111+112+85+226=1092/1092 niet-Markdown identiek. Main-bases en alle vijf governance-heads opnieuw bevestigd, 0 Actions-runs per exacte kandidaat. De eerdere 22/22 per app Core-distributie, 29/29 contractcriteria en historische CI-/skip-/boomrelaties blijven van toepassing als historisch scopebewijs; geen nieuwe runtime-, fysiek-, CI- of onafhankelijke PASS. Geen nieuwe CI, merge, release, tag, publicatie of settings. 
+
+Oorspronkelijke CLAUDE-regeltrace hercontrole: voor alle vier gewijzigde AGENTS alle verdwenen oorspronkelijke niet-lege regels gemarkeerd; Crypto ongewijzigd. De nieuwe passages verwijzen per regel naar correctie-ID. VL vijf nieuwe vaste bronlinkvoorkomens met regelfragment rechtstreeks gecontroleerd op exacte oude base: js/app.js 2015–2055 en 113–116, js/device-pairing.js 18–28, tools/release.py 81–88, index.html 247. Geen nieuwe linkfout aangetroffen in deze vijf. De 46 lokale en 50 oorspronkelijke vastgepinde linkvoorkomens blijven behouden. Auteurscontrole, geen onafhankelijke herbeoordeling.
+
+| Reviewpunt | Verwerking | Status |
+|---|---|---|
+| R01 | Vier AGENTS: versievoorbereiding los van definitieve headvalidatie, formele acceptatie en afzonderlijke merge-/publicatieautorisatie. Lokale releasevolgorde blijft, geen D85-uniformering. | gecorrigeerd, herreview open |
+| R02 | VL AGENTS: historische toolroute expliciet geblokkeerd inclusief alleen-wishlist; separate opdracht VL-REL-01 hierboven, niet uitgevoerd. | documentatie gecorrigeerd, operationele blokkade open |
+| R03 | VL AGENTS: test-only geen doc-only vrijstelling; impact, verplichte tests, onafhankelijk bewijs; geen automatische appversiebump of verlies Node/Python/BEKEND/vaste-klok/regressiepoorten. | gecorrigeerd, herreview open |
+| R04 | VL AGENTS en centraal WP5-AF02 met bronlinks, gedeeltelijke gedeelde koppelflow, #11/#12 open naast #7/WP5-AF01. | registratie geleverd, runtimeafwijking open |
+| R05 | Vier gewijzigde AGENTS: historisch Claude-bronkader en expliciet Core-allowlistverbod; VL inline/PAIR-2 passages historische context. Crypto op positieve kandidaat behouden: ARCHITECTUUR r42 op base 1850281b1072d0a03e99284b5a5a847d2e58207b verbiedt wijziging manifestbestanden expliciet, AGENTS leest ARCHITECTUUR en verbiedt lokale fork, conflictstop bij oude HTML-richtlijn/Claude-kopie. Alle externe kopieën in Crypto AGENTS r19/22 zijn historische verwijzingen, geen actuele toegang of extra norm; geen wijziging nodig aan deze kandidaat, IR08 en ontbrekende-bron-stop blijven. | explicitering centraal + vier apps, herreview open |
+| R06 | Dit voor/na-register vóór de appcorrecties vastgelegd op 9ddae6e018b047d09177f03f6b0b66568af4fb0e, tree ab9be81428c59a05e8acdf89bd036eb681f0bfaa. Eerdere §2/6 blijven historische snapshots: eerste AGENTS bevatte trace vóór CLAUDE-vervanging, centraal dossier pas later; geen bewezen volledig vooraf opgeslagen oorspronkelijke trace. Historische PR-head volgens Actions API head_sha, daadwerkelijke checkout-mergerefs niet uit logs gereconstrueerd. | bewijsbeperking expliciet behouden, herreview open |
+
+### WP5b herpeiling (geen uitvoering)
+
+Films PR #1 concept, head 68fb2d9e5a5a83b1d5f4ab8625cd129caf0ab429, run 47350504810 success. PT PR #1 concept, head 5dd15f8dc0ac3cdb25045a80c83ded301793b057, run 47349135747 success (eerdere failure blijft historisch). Chemical PR #1 inmiddels gemerged, main 9688264ba21b0af82a8d0689fb88a1050bbd0c79, Tests 47348641305 success, Publish Toolbox (manual) 47349554018 success volgens runmetadata. Geen nieuwe uitspraak over app-acceptatie of live bytes. Oude overdracht blijft historisch, vóór uitvoering nieuwe actuele basis/acceptatie/afstemming controleren; geen wijziging of concurrente write in deze drie repos. Geen nieuwe WP5b-acceptatie of autorisatie.
+
+### Gerichte onafhankelijke herbeoordeling
+
+Gebruik de exacte nieuwe vijf appkandidaten hierboven en dit centrale correctiedossier op de uiteindelijke kandidaatref. Controleer uitsluitend correctiediffs R01–R06 en behoud positieve WP5a-resultaten, bestaande normen, risico's, gewichten, acceptatiecriteria en eerdere correcties. Controleer expliciet VL-REL-01 als afzonderlijke nog niet uitgevoerde opdracht; WP5-AF01/AF02 geen vrijstelling, geen nieuwe runtimeconformiteit. R05 Crypto op bestaande positieve head; beoordeel centrale historische duiding en bestaand ARCHITECTUUR-verbod. Geef per correctie PASS/FAIL en advies technische acceptatie WP5a en centraal dossier. WP5b uitsluitend veilige overdracht, niet als uitgevoerd. Geen herhaling volledige nulmeting/shadowproef/historische CI, geen nieuwe runtime-CI of wijzigingen. WP5 blijft formeel open, 60% programma, geen WP6-start. 
