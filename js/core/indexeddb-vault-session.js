@@ -1,9 +1,10 @@
-// D33 M3b: explicit opt-in authenticated session over an already active
-// marked record. Not wired to the shell, pairing or passkey APIs yet.
+// D33 M3d: explicit opt-in authenticated session over an already active
+// marked record. Not wired to the shell or pairing APIs yet.
 // The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
 // in-memory Storage. Only this boundary acknowledges durable writes.
 import {createVault,assertJsonValue} from './vault-factory.js';
 import {createSync} from './sync-factory.js';
+import {createBiometric} from './biometric-factory.js';
 import {createSessionLock} from './session-lock-factory.js';
 import {openIndexedVaultStorage,IndexedVaultStorageError,StorageRevisionConflictError} from './indexeddb-vault-storage.js';
 const same=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
@@ -60,24 +61,42 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
     return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
   }finally{backend?.close();await lock.release();}
 }
-export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
+export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,authentication='password',appName,signal:openSignal,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
   storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
   if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');
+  if(!['password','passkey'].includes(authentication)||(authentication==='password'?typeof password!=='string':password!==undefined))
+    throw new TypeError('Kies precies één ontgrendelmethode.');
+  if(authentication==='passkey'&&(typeof appName!=='string'||!appName.trim()))throw new TypeError('Appnaam vereist voor passkey.');
   const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
   if(!lock)throw new session.SessionLockBusyError();
   const options={storage,hasSession:session.hasSessionLock};
   let backend,core,durable;
   const memory=memoryStorage();
   const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  const biometricKey=storagePrefix+':biometric';
+  const readBiometric=()=>storage.getItem(biometricKey);
+  function privateBiometric(raw){
+    const temporary=memoryStorage();
+    if(raw!==null)temporary.setItem(biometricKey,raw);
+    return {biometric:createBiometric({storagePrefix,appName,storage:temporary}),temporary};
+  }
+  const assertBiometricUnchanged=raw=>{if(readBiometric()!==raw)throw new StorageRevisionConflictError();};
   const snapshot=()=>Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
-    durable=await backend.readMigrated(options);
+    durable=await backend.readMigrated({...options,signal:openSignal});
     for(const [field,suffix] of Object.entries(fields))if(durable.snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,durable.snapshot[field]);
     core=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload,reconcilePayload,restoreMode,summarizeRestore});
-    await core.unlockWithPassword(password);
+    const biometricRaw=authentication==='passkey'?readBiometric():null;
+    if(authentication==='passkey'){
+      const {biometric}=privateBiometric(biometricRaw);
+      await core.unlockWithKey(await biometric.unlock());
+      assertBiometricUnchanged(biometricRaw);
+    }else await core.unlockWithPassword(password);
     if(durable.snapshot.device!==null)await core.getDeviceSettings({strict:true});
-    const confirmed=await backend.readMigrated(options);
+    const confirmed=await backend.readMigrated({...options,signal:openSignal});
+    if(authentication==='passkey')assertBiometricUnchanged(biometricRaw);
+    if(openSignal?.aborted)throw new IndexedVaultStorageError('ABORTED');
     if(confirmed.revision!==durable.revision||!same(confirmed.snapshot,durable.snapshot))throw new StorageRevisionConflictError();
   }catch(error){
     try{if(core)await core.dispose();}finally{backend?.close();await lock.release();}
@@ -164,6 +183,34 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   function changePassword(current,next,{signal}={}){
     return mutate(()=>core.changePassword(current,next),signal);
   }
+  // Biometric registration is a separate legacy local device credential.
+  // Never expose the DEK; stage enrollment privately and only publish after
+  // rechecking the durable record and the exact prior registration.
+  function changePasskey(mode,{signal}={}){
+    if(!['new','existing','disable'].includes(mode))throw new TypeError('Ongeldige passkey-actie.');
+    return exclusive(async()=>{
+      try{
+        await checkCurrent(signal);
+        const previous=readBiometric(),{biometric,temporary}=privateBiometric(previous);
+        if(mode==='new')await biometric.enroll(core.getDataKey());
+        else if(mode==='existing')await biometric.enrollExisting(core.getDataKey());
+        else biometric.disable();
+        await checkCurrent(signal);
+        assertBiometricUnchanged(previous);
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const next=temporary.getItem(biometricKey);
+        // No vault mutation and no claim of cross-store atomicity.
+        if(next===null)storage.removeItem(biometricKey);
+        else storage.setItem(biometricKey,next);
+        if(readBiometric()!==next)throw new StorageRevisionConflictError();
+        return {enrolled:next!==null};
+      }catch(error){
+        if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  const isPasskeyEnrolled=()=>{requireReady();return readBiometric()!==null;};
   function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
     const config=cloneJson(settings);
     return mutate(async()=>{
@@ -212,5 +259,5 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    changePassword,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
+    changePassword,changePasskey,isPasskeyEnrolled,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
 }

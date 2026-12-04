@@ -236,7 +236,7 @@ try{
   // Actual guarded writes through the authenticated session, not only
   // raw-record staging. Byte-equivalent synthetic payloads, not app data.
   const capacityWrites=[];
-  for(const size of [4197132,38370369]){
+  for(const size of [4197132,44365729]){
     const candidate={schema:1,text:'D33 capacity '+size+' '+ 'x'.repeat(size-JSON.stringify({schema:1,text:'D33 capacity '+size+' '}).length)};
     check(new TextEncoder().encode(JSON.stringify(candidate)).length===size,'capacity fixture bytes');
     const activeApp=await openIndexedVaultSession(appOptions);
@@ -298,6 +298,72 @@ try{
   const migratedBackend=await openIndexedVaultStorage({storagePrefix:initLegacy.storagePrefix});
   try{const saved=await migratedBackend.read();check(saved.snapshot.envelope===legacyRaw&&saved.snapshot.deviceId===deviceId,'migration changed original envelope or actor');}finally{migratedBackend.close();}
   await migrated.close();
+  }
+  {
+    // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
+    const {createBiometric,createUserHandle}=await import('/js/core/biometric-factory.js');
+    const storagePrefix='d33-passkey',appName='Synthetic D33 passkey';
+    const opts={storagePrefix,appName,kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const keyName=storagePrefix+':biometric',credentialId=new Uint8Array([19,20,21,22]);
+    const secret=crypto.getRandomValues(new Uint8Array(32));
+    let currentSecret=secret,hook=null,foreign=false;
+    const ownHandle=await createUserHandle({storagePrefix});
+    const foreignHandle=await createUserHandle({storagePrefix:'d33-other-passkey'});
+    const credential=()=>({rawId:credentialId,response:{userHandle:foreign?foreignHandle:ownHandle},
+      getClientExtensionResults:()=>({prf:{enabled:true,results:{first:currentSecret}}})});
+    const descriptor=Object.getOwnPropertyDescriptor(navigator,'credentials');
+    Object.defineProperty(navigator,'credentials',{configurable:true,value:{
+      create:async options=>{check(options.publicKey.authenticatorSelection.userVerification==='required','UV not required');hook?.();return credential();},
+      get:async options=>{check(options.publicKey.userVerification==='required','UV not required');hook?.();return credential();}
+    }});
+    try{
+      const legacy=createVault(opts);
+      await legacy.create(pw,{schema:1,text:'Passkey migration'});
+      await legacy.setDeviceSettings({keep:'synthetic passkey setting'});
+      const bio=createBiometric({storagePrefix,appName});
+      await bio.enroll(legacy.getDataKey());
+      const legacyBio=localStorage.getItem(keyName);
+      await legacy.dispose();
+      await initializeIndexedVault({...opts,password:pw,mode:'migrate'});
+      check(localStorage.getItem(keyName)===legacyBio,'migration changed legacy passkey');
+      const openWithPasskey=extra=>openIndexedVaultSession({...opts,authentication:'passkey',...extra});
+      currentSecret=crypto.getRandomValues(new Uint8Array(32));
+      await rejects(openWithPasskey({}),'Error');
+      currentSecret=secret;
+      const unlocked=await openWithPasskey({});
+      check(unlocked.getData().text==='Passkey migration'&&unlocked.isPasskeyEnrolled(),'legacy passkey unlock failed');
+      check((await unlocked.getDeviceSettings()).keep==='synthetic passkey setting','passkey lost settings');
+      const originalRevision=unlocked.getStorageStatus().durableRevision;
+      foreign=true;
+      await rejects(unlocked.changePasskey('existing'),'Error');
+      foreign=false;
+      check(localStorage.getItem(keyName)===legacyBio,'foreign credential replaced registration');
+      const cancelled=new AbortController();hook=()=>cancelled.abort();
+      await rejects(unlocked.changePasskey('new',{signal:cancelled.signal}),'IndexedVaultStorageError','ABORTED');
+      hook=null;
+      check(localStorage.getItem(keyName)===legacyBio,'cancelled enrollment changed registration');
+      check((await unlocked.changePasskey('existing')).enrolled,'existing credential enrollment failed');
+      check(unlocked.getStorageStatus().durableRevision===originalRevision,'credential changed vault revision');
+      await unlocked.changePassword(pw,'Synthetic changed passkey password');
+      await unlocked.close();
+      const reopened=await openWithPasskey({});
+      check(reopened.getData().text==='Passkey migration','password change broke passkey');
+      check((await reopened.changePasskey('disable')).enrolled===false,'disable failed');
+      await reopened.close();
+      await rejects(openWithPasskey({}),'Error');
+      const fallback=await openIndexedVaultSession({...opts,password:'Synthetic changed passkey password'});
+      check(!fallback.isPasskeyEnrolled()&&fallback.getData().text==='Passkey migration','password fallback failed');
+      check((await fallback.changePasskey('new')).enrolled,'new enrollment failed');
+      await fallback.close();
+      const abortOpen=new AbortController();hook=()=>abortOpen.abort();
+      await rejects(openWithPasskey({signal:abortOpen.signal}),'IndexedVaultStorageError','ABORTED');
+      hook=null;
+      const finalPasskey=await openWithPasskey({});
+      check(finalPasskey.getData().text==='Passkey migration','cancelled open lost access');
+      await finalPasskey.close();
+    }finally{
+      if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
+    }
   }
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
@@ -379,7 +445,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));

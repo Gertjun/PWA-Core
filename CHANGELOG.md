@@ -2,7 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
-- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Nog geen actieve shell-adapter.
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Expliciete passkey-ontgrendeling en guarded lokale enrollment/disable. Nog geen actieve shell-adapter.
 - Correcte quotadiagnose in bestaande vault storage-status.
 
 ## 1.11.0 – gepubliceerd op 4 december 2026
