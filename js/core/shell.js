@@ -133,9 +133,11 @@ function saveDeviceSettings(value) {
 }
 async function getAppDeviceSettings() {
   return queueSettingsOperation(async current => {
-    const value = await vault.getDeviceSettings();
+    const value = await vault.getDeviceSettings({ strict: true });
     if (!current()) throw new Error('De apparaatinstellingensessie is gewijzigd.');
-    return structuredClone(value?.[APP_SETTINGS_KEY] ?? {});
+    const own = value?.[APP_SETTINGS_KEY] ?? {};
+    if (typeof own !== 'object' || Array.isArray(own)) throw new Error('Ongeldige app-instellingen.');
+    return structuredClone(own);
   });
 }
 function updateAppDeviceSettings(mutator) {
@@ -143,7 +145,9 @@ function updateAppDeviceSettings(mutator) {
   return patchDeviceSettings(previous => {
     const current = previous ?? {};
     if (typeof current !== 'object' || Array.isArray(current)) throw new Error('Ongeldige apparaatinstellingen.');
-    const next = mutator(structuredClone(current[APP_SETTINGS_KEY] ?? {}));
+    const own = current[APP_SETTINGS_KEY] ?? {};
+    if (typeof own !== 'object' || Array.isArray(own)) throw new Error('Ongeldige app-instellingen.');
+    const next = mutator(structuredClone(own));
     if (next && typeof next.then === 'function') {
       Promise.resolve(next).catch(() => {});
       throw new Error('App-instellingenmutatie moet synchroon zijn.');
@@ -1516,7 +1520,7 @@ function wireSettings() {
       try {
         await settingsChain;
         if (locking || storageConflict) throw new Error('De app wordt vergrendeld.');
-        const currentSettings = await vault.getDeviceSettings() ?? settings;
+        const currentSettings = await vault.getDeviceSettings({ strict: true }) ?? settings;
         restored = await vault.restoreBackup(env, password);
         if (restored.mode !== 'merge') {
           if (!restored.sameKey) bio.disable();

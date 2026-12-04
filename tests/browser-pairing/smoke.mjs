@@ -192,6 +192,7 @@ try {
   await source.locator('#form-github button[type=submit]').click();
   await source.waitForFunction(()=>!document.querySelector('#form-github button[type=submit]').disabled);
   assert.ok(remote,'mock upload expected');
+  await source.evaluate(async()=>{await globalThis.fixtureContext.updateAppDeviceSettings(()=>({token:'synthetic-provider-only'}));});
   stage='source QR';
   await source.locator('#btn-pair-out').click();
   await visible(source,'#dlg-pair .pair-qr');
@@ -259,6 +260,8 @@ try {
   assert.equal(await target.locator('#app-root').textContent(),marker);
   assert.equal(await target.evaluate(p=>!!localStorage.getItem(p+':pairing:used'),prefix),true);
   assert.equal(await target.evaluate(p=>!localStorage.getItem(p+':device').includes('synthetic-token'),prefix),true);
+  assert.deepEqual(await target.evaluate(async()=>globalThis.fixtureContext.getAppDeviceSettings()),{});
+  assert.equal(JSON.stringify(remote).includes('synthetic-provider-only'),false);
   stage='legacy cloud button still syncs';
   await target.waitForFunction(() => document.querySelector('#btn-sync').dataset.state === 'ok');
   const legacySyncRequest = target.waitForRequest(request =>
@@ -354,6 +357,7 @@ try {
   await restorePage.locator('#form-setup-new [name=confirm]').fill(password);
   await restorePage.locator('#form-setup-new button[type=submit]').click();
   await visible(restorePage,'#screen-app');
+  await restorePage.evaluate(async()=>{await globalThis.fixtureContext.updateAppDeviceSettings(()=>({token:'synthetic-restore-token'}));globalThis.preRestoreSignal=globalThis.fixtureContext.getExternalRequestSignal();if(preRestoreSignal.aborted)throw Error('Signal unavailable');});
   const backupPassword='Synthetic-backup-password-42!';
   const fixture=await restorePage.evaluate(async ({prefix,backupPassword})=>{
     const v=await import('/js/core/vault.js');
@@ -371,6 +375,8 @@ try {
   assert.match(restorePage.lastConfirmation,/samenvoegen.*wachtwoord.*passkey/i);
   assert.equal(await restorePage.evaluate(async()=>JSON.stringify((await import('/js/core/vault.js')).getEnvelope().wrappedKey)),fixture.wrapped);
   assert.equal(await restorePage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),'Backup fixture + '+marker);
+  assert.equal(await restorePage.evaluate(()=>globalThis.preRestoreSignal.aborted),true);
+  assert.equal(await restorePage.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-restore-token');
   await restorePage.locator('#btn-lock').click();
   await visible(restorePage,'#form-unlock');
   await restorePage.locator('#form-unlock [name=password]').fill(password);
@@ -411,8 +417,27 @@ try {
   await secured.locator('#form-unlock button[type=submit]').click();await visible(secured,'#screen-app');
   assert.equal(await secured.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).region),'BE');
   assert.equal(await secured.evaluate(()=>globalThis.fixtureContext.getExternalRequestSignal().aborted),false);
+  await secured.evaluate(()=>{
+    const ctx=globalThis.fixtureContext,signal=ctx.getExternalRequestSignal();
+    if(signal.aborted)throw Error('Expected available signal');
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    if(!signal.aborted||!ctx.getExternalRequestSignal().aborted||document.querySelector('#privacy-cover').hidden)throw Error('Privacy not aborted');
+    Object.defineProperty(document,'hidden',{value:false,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    globalThis.conflictSignal=ctx.getExternalRequestSignal();
+    if(conflictSignal.aborted||conflictSignal===signal)throw Error('Expected new signal after privacy');
+    delete document.hidden;
+  });
+  const externalTab=await secured.context().newPage();
+  await externalTab.goto(origin);await visible(externalTab,'#form-unlock');
+  await externalTab.evaluate(p=>localStorage.setItem(p+':device','{"fixture":"external encrypted record"}'),prefix);
+  await secured.waitForFunction(()=>globalThis.conflictSignal.aborted);
+  await visible(secured,'#btn-storage-conflict-export');
+  assert.equal(await secured.evaluate(()=>globalThis.fixtureContext.getExternalRequestSignal().aborted),true);
+  assert.equal(await secured.evaluate(async()=>{try{await globalThis.fixtureContext.getAppDeviceSettings();return false;}catch{return true;}}),true);
   await secured.context().close();
-  console.log('PASS: app device namespace survives legacy and Core writes, external signals abort on pagehide and lock');
+  console.log('PASS: app namespace survives Core writes and merge restore, absent from pairing, external signals abort on pagehide, lock, privacy and storage conflict');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');

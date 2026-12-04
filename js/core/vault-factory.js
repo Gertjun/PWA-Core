@@ -754,13 +754,17 @@ async function deactivateSyncDevice(deviceId) {
 
 // ---------- Apparaatinstellingen (versleuteld, worden NIET gesynchroniseerd) ----------
 
-async function getDeviceSettings() {
+async function getDeviceSettings({ strict = false } = {}) {
   requireUnlocked();
   const key = dataKey, epoch = sessionEpoch, generation = deviceGeneration;
-  const box = load(KEYS.device);
-  if (!box) return null;
+  const raw = storage.getItem(KEYS.device);
+  if (raw === null) return null;
   let result;
-  try { result = await c.decryptJSON(box, key); } catch { result = null; }
+  try { result = await c.decryptJSON(JSON.parse(raw), key); }
+  catch {
+    if (strict) throw new Error('Apparaatinstellingen zijn niet leesbaar.');
+    result = null;
+  }
   requireUnlocked();
   if (dataKey !== key || sessionEpoch !== epoch || deviceGeneration !== generation) throw new Error('De apparaatinstellingensessie is gewijzigd.');
   return result;

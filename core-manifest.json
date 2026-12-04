@@ -46,11 +46,11 @@
     "js/core/records.js": "2ca462be79cb967dffffad39df80cfe79ec33133b9b14dd79a6d1c1ecfb6f1cf",
     "js/core/session-lock-factory.js": "991157d938a11860881426871d6e1e818e75fe870b27f2884cd080bc9e0f9398",
     "js/core/session-lock.js": "991a810532b1b9f8b73324d36818805a918b81e7ab552583970af15e6cb1f6d1",
-    "js/core/shell.js": "5bf10fadd9bac58a10ab4becfba2ba101eed01f666ce7710cd41dfbb8feac102",
+    "js/core/shell.js": "1c6df5c341c536bd0e1e4d9ee7601ef61022185d9bc9694d7f83c1f7eb11f07c",
     "js/core/sync-factory.js": "22aa3919a80309bbe224771b9636cd6c09ebf1f279f125fadd768ad2f45a4765",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "0a884fe0b7c4507847e17df97ebdc1eedca5bd81f5602ec063600c757a866d31",
+    "js/core/vault-factory.js": "f74db409edcace85a1c2fb0e973c08cdee30a4650612a69860ade16f73d2eea2",
     "js/core/vault.js": "ae51440d2eb4e1bc575be65253a90ebffcd225fec8670dc371287bc986fcec5c"
   }
 }
