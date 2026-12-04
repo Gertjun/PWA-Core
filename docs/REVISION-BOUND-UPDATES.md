@@ -5,3 +5,5 @@ Opt-in APP.revisionBoundUpdates === true; vereist validatePayload. Shell ctx.upd
 
 ## Acceptatie
 AC1: geïsoleerde read-only snapshot, one-shot en cancel. AC2: sync/update/password/lock/reopen/reset/externe raw wijziging maakt token stale zonder dirty/opslag/revisiemutatie. AC3: metadatafout behoud toestand, vaultfout pending/retry zonder dubbele mutator. AC4: JSON/payloadvalidatie en legacy regressies. AC5: echte shell async-mutator tegen geïnstalleerde sync-revisie; geen retry, remote wijziging behouden. Exacte onafhankelijke CI en 21 checksums; fysieke platforms apart. Basis officiële v1.10.0 2134cc632d3e8c7f7ada8794d785607040f49c05. Project Tracker blijft op officiële 1.9.0 totdat afzonderlijk nieuwe Core-release is geaccepteerd en gepubliceerd.
+
+Eerste CI 47339593681: 242/244, zes nieuwe Node-proeven groen; twee bestaande structurele asserties verwachtten oude applyUpdate-signatuur, Chromium niet uitgevoerd. Bijgewerkt op sessieparameter zonder oorspronkelijke lock/fout/ketenasserties te verwijderen; extra structurele guard-assertie. Nieuwe exacte CI vereist.
