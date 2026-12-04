@@ -267,6 +267,7 @@ try{
   await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
   check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
   missing.close();await deletionHandle.release();
+  {
   // Explicit authenticated startup, without trusted verification callbacks
   // supplied by the caller. A wrong password must never promote a stage.
   const initOptions={kdfIterations:100000,password:pw,validatePayload:appOptions.validatePayload};
@@ -297,6 +298,7 @@ try{
   const migratedBackend=await openIndexedVaultStorage({storagePrefix:initLegacy.storagePrefix});
   try{const saved=await migratedBackend.read();check(saved.snapshot.envelope===legacyRaw&&saved.snapshot.deviceId===deviceId,'migration changed original envelope or actor');}finally{migratedBackend.close();}
   await migrated.close();
+  }
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
