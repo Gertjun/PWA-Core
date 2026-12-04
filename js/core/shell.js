@@ -1417,16 +1417,52 @@ function wireSettings() {
   });
 
   const restoreForm = $('#form-restore');
+  const mergeRestore = APP.restoreMode === 'merge';
+  if (mergeRestore) {
+    const summary = restoreForm.closest('details')?.querySelector('summary');
+    if (summary) summary.textContent = 'Back-up samenvoegen';
+    const submit = restoreForm.querySelector('[type=submit]');
+    if (submit) submit.textContent = 'Samenvoegen';
+    restoreForm.prepend(h('p', { class: 'hint' }, 'Voegt de back-up samen met je huidige gegevens. Je huidige wachtwoord, datasleutel en passkey blijven behouden. Onverenigbare gegevens worden geweigerd.'));
+  }
   restoreForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const file = restoreForm.elements.file.files[0];
     const { password } = formValues(restoreForm);
     if (!file) return showError('#restore-error', 'Kies eerst een back-upbestand.');
-    if (!window.confirm('Back-up terugzetten? Dit vervangt de gegevens op dit apparaat én op GitHub.')) return;
+    if (!window.confirm(mergeRestore
+      ? 'Back-up samenvoegen met je huidige gegevens? Je huidige wachtwoord en passkey blijven behouden. Bij synchronisatie worden de samengevoegde gegevens verwerkt op GitHub.'
+      : 'Back-up terugzetten? Dit vervangt de gegevens op dit apparaat én op GitHub.')) return;
     showError('#restore-error', '');
     await withBusy(restoreForm.querySelector('[type=submit]'), async () => {
       let env;
       try { env = JSON.parse(await file.text()); } catch { throw new Error('Dit bestand is geen geldig JSON.'); }
+      if (mergeRestore) {
+        // Queue with app mutations so an async mutator cannot overwrite a
+        // newly merged snapshot. Core separately fences concurrent sync/lock.
+        const task = updateChain.catch(() => {}).then(async () => {
+          if (locking || storageConflict || blocked || !vault.isUnlocked()) throw new Error('De kluis is niet beschikbaar voor herstel.');
+          await vault.restoreBackup(env, password);
+        });
+        updateChain = task;
+        try { await task; }
+        catch (err) {
+          if (!locking && !storageConflict && vault.getStorageStatus().pending) showStorageNotice(err);
+          throw err;
+        }
+        // The opt-in hook returns a complete validated payload; no second
+        // migration/write or credential changes after the committed merge.
+        restoreForm.reset();
+        if (locking || storageConflict || !vault.isUnlocked()) return;
+        blocked = (vault.getData()?.schema ?? 0) > SCHEMA_VERSION;
+        if (blocked) showUpdateRequired();
+        else render();
+        updateSyncIndicator();
+        updateBioUI();
+        toast('Back-up samengevoegd. Je huidige wachtwoord en passkey blijven behouden.', 'ok');
+        runSync({ quiet: true });
+        return;
+      }
       const { sameKey } = await vault.restoreBackup(env, password);
       if (!sameKey) bio.disable(); // passkey hoort bij de oude sleutel
       await vault.setDeviceSettings(settings); // opnieuw versleutelen met (mogelijk) nieuwe sleutel

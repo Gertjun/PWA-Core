@@ -383,3 +383,6 @@ Een app is pas gemigreerd als tests aantonen dat alleen de noodzakelijke GitHub 
 
 ## Optionele reconciliatie bij vervangende operaties (v1.7.0-kandidaat)
 `APP.reconcilePayload` / `createVault({reconcilePayload, validatePayload})`: zie [D28 contract en routes](HISTORY-RECONCILIATION.md). Geen wijziging voor bestaande callers zonder hook.
+
+## Optionele herstelmodus (D29, v1.8.0-kandidaat)
+`APP.restoreMode` / `createVault({restoreMode})` accepteert `replace` (default) of `merge` (vereist validator + reconcilePayload). Zie [HISTORY-MERGE-RESTORE.md](HISTORY-MERGE-RESTORE.md). Geen wijziging aan envelopeformaat, app-schema of D28-hookcontext.

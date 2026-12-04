@@ -2,7 +2,7 @@
 import { APP } from '../config.js';
 import { createVault } from './vault-factory.js';
 
-const defaultVault = createVault({ storagePrefix: APP.storagePrefix, kdfIterations: APP.kdfIterations, validatePayload: APP.validatePayload, reconcilePayload: APP.reconcilePayload });
+const defaultVault = createVault({ storagePrefix: APP.storagePrefix, kdfIterations: APP.kdfIterations, validatePayload: APP.validatePayload, reconcilePayload: APP.reconcilePayload, restoreMode: APP.restoreMode });
 
 export { createVault };
 export const KEYS = defaultVault.KEYS;
