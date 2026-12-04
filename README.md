@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.8.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.8.0) is de laatst gepubliceerde immutable versie. v1.9.0 is een releasekandidaat voor optionele herstelpreview (niet gepubliceerd). De eerste stabiele basis was v1.0.0.
+**Status:** [v1.9.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0) is gepubliceerd en immutable; v1.10.0 is de definitieve D31-releasekandidaat (niet gepubliceerd).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,9 +22,10 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- v1.8.0 gepubliceerd en immutable, tag 5feed396cb7c96a2afdd6268599d7e39b72c26d2. D30 (Project Tracker PT-D13) technisch geaccepteerd op 69ffc3b61eafaf1ea4973be6dcb084251ea4f398; 234/234 Node en Chromium groen. Definitieve releasekandidaat met TTL-test en manifestvrijgavestatus wacht op eind-CI; [contract](docs/RESTORE-PREVIEW.md).
-- v1.7.0 gepubliceerd en immutable; tag ae50b0827de2b474084a824dc7107e8eaf515b57, release-CI 47280027507.
-- D29 (Films D13): optionele merge-herstelmodus, behoud actieve credentials en correcte shelltekst. Technische kandidaat `f74e42715d427130e6f9c208b437ec35c3ee3fea` door opdrachtgever geaccepteerd op 4 december 2026; [CI 47292623353](https://github.com/Gertjun/PWA-Core/actions/runs/47292623353) 228/228 Node en Chromium groen. Releasekandidaat met vrijgegeven manifeststatus; onafhankelijke eind-CI op nieuwe head vereist. Afzonderlijke toestemming voor merge en publicatie blijft vereist. [Contract](docs/MERGE-RESTORE.md). Geen ontvangende apps gewijzigd.
+- 4 december 2026: v1.9.0 is gepubliceerd en immutable, commit `88cb5dfe5d67844640a5ac64c32c0e3ef7768376`; D30-herstelpreview inbegrepen. [Release](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0).
+- D31 (Films D17) technisch geaccepteerd door opdrachtgever op `9619f4a86699f3028d752c6cc18651550d6dbead`, [PR #81](https://github.com/Gertjun/PWA-Core/pull/81), [CI #475](https://github.com/Gertjun/PWA-Core/actions/runs/47327369747), 238/238 Node en Chromium groen. [Contract](docs/APP-DEVICE-SETTINGS.md).
+- Definitieve releasekandidaat 1.10.0: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums ongewijzigd ten opzichte van de geaccepteerde kandidaat. Onafhankelijke eind-CI op nieuwe head, inclusief releasevalidator, vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming. PR #80 blijft alleen bewijs.
+- Geen ontvangende apps gewijzigd. Films Backlog 0.20.0 synthetische adapter geaccepteerd, officiële pin 1.8.0 blijft; live TMDB-licentiepoort gesloten. Fysieke platform- en app-integratieproeven D31 nog niet uitgevoerd.
 
 ## Principes
 

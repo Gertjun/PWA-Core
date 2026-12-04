@@ -15,7 +15,7 @@ const app = `export const app = {
   initialData:()=>({schema:1,marker:${JSON.stringify(marker)},modifiedAt:1712345678000}),
   getMutationTimestamp:data=>data.modifiedAt,
   migrate:d=>d, merge:(a,b)=>({...b,...a}),
-  render(root,ctx){root.textContent=ctx.data.marker;}
+  render(root,ctx){globalThis.fixtureContext=ctx;root.textContent=ctx.data.marker;}
 };`;
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) });
@@ -192,6 +192,7 @@ try {
   await source.locator('#form-github button[type=submit]').click();
   await source.waitForFunction(()=>!document.querySelector('#form-github button[type=submit]').disabled);
   assert.ok(remote,'mock upload expected');
+  await source.evaluate(async()=>{await globalThis.fixtureContext.updateAppDeviceSettings(()=>({token:'synthetic-provider-only'}));});
   stage='source QR';
   await source.locator('#btn-pair-out').click();
   await visible(source,'#dlg-pair .pair-qr');
@@ -259,6 +260,8 @@ try {
   assert.equal(await target.locator('#app-root').textContent(),marker);
   assert.equal(await target.evaluate(p=>!!localStorage.getItem(p+':pairing:used'),prefix),true);
   assert.equal(await target.evaluate(p=>!localStorage.getItem(p+':device').includes('synthetic-token'),prefix),true);
+  assert.deepEqual(await target.evaluate(async()=>globalThis.fixtureContext.getAppDeviceSettings()),{});
+  assert.equal(JSON.stringify(remote).includes('synthetic-provider-only'),false);
   stage='legacy cloud button still syncs';
   await target.waitForFunction(() => document.querySelector('#btn-sync').dataset.state === 'ok');
   const legacySyncRequest = target.waitForRequest(request =>
@@ -354,6 +357,7 @@ try {
   await restorePage.locator('#form-setup-new [name=confirm]').fill(password);
   await restorePage.locator('#form-setup-new button[type=submit]').click();
   await visible(restorePage,'#screen-app');
+  await restorePage.evaluate(async()=>{await globalThis.fixtureContext.updateAppDeviceSettings(()=>({token:'synthetic-restore-token'}));globalThis.preRestoreSignal=globalThis.fixtureContext.getExternalRequestSignal();if(preRestoreSignal.aborted)throw Error('Signal unavailable');});
   const backupPassword='Synthetic-backup-password-42!';
   const fixture=await restorePage.evaluate(async ({prefix,backupPassword})=>{
     const v=await import('/js/core/vault.js');
@@ -371,6 +375,8 @@ try {
   assert.match(restorePage.lastConfirmation,/samenvoegen.*wachtwoord.*passkey/i);
   assert.equal(await restorePage.evaluate(async()=>JSON.stringify((await import('/js/core/vault.js')).getEnvelope().wrappedKey)),fixture.wrapped);
   assert.equal(await restorePage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),'Backup fixture + '+marker);
+  assert.equal(await restorePage.evaluate(()=>globalThis.preRestoreSignal.aborted),true);
+  assert.equal(await restorePage.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-restore-token');
   await restorePage.locator('#btn-lock').click();
   await visible(restorePage,'#form-unlock');
   await restorePage.locator('#form-unlock [name=password]').fill(password);
@@ -386,6 +392,7 @@ try {
   await previewPage.locator('#form-setup-new [name=confirm]').fill(password);
   await previewPage.locator('#form-setup-new button[type=submit]').click();
   await visible(previewPage,'#screen-app');
+  await previewPage.evaluate(async()=>{await globalThis.fixtureContext.updateAppDeviceSettings(()=>({token:'synthetic-preview-token'}));globalThis.previewSignal=globalThis.fixtureContext.getExternalRequestSignal();if(previewSignal.aborted)throw Error('Signal unavailable');});
   const previewFixture=await previewPage.evaluate(async ({prefix,backupPassword})=>{
     const v=await import('/js/core/vault.js');
     const {createVault}=await import('/js/core/vault-factory.js');
@@ -406,6 +413,8 @@ try {
   assert.match(previewPage.lastConfirmation,/Toegevoegde registraties: 1/);
   assert.match(previewPage.lastConfirmation,/lokale kluis en back-up/);
   assert.equal(await previewPage.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort())),bytesBefore);
+  assert.equal(await previewPage.evaluate(()=>globalThis.previewSignal.aborted),true);
+  assert.equal(await previewPage.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-preview-token');
   assert.equal(syncReads,readsBefore);assert.equal(revision,remoteRevisionBefore);
   assert.equal(await previewPage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),marker);
   previewPage.cancelConfirmation=false;
@@ -414,6 +423,7 @@ try {
   assert.match(previewPage.lastConfirmation,/Toegevoegde registraties: 1/);
   assert.equal(await previewPage.evaluate(async()=>JSON.stringify((await import('/js/core/vault.js')).getEnvelope().wrappedKey)),previewFixture.wrapped);
   assert.equal(await previewPage.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),'Backup fixture + '+marker);
+  assert.equal(await previewPage.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-preview-token');
   await previewPage.locator('#btn-lock').click();
   await visible(previewPage,'#form-unlock');
   await previewPage.locator('#form-unlock [name=password]').fill(password);
@@ -421,6 +431,63 @@ try {
   await visible(previewPage,'#screen-app');
   await previewPage.context().close();
   console.log('PASS: opt-in restore preview cancel without writes, confirm exact union, password retained');
+  stage='app-specific settings and external session';
+  const secured=await makePage({mergeRestore:true});
+  await secured.goto(origin);await visible(secured,'#form-setup-new');
+  await secured.locator('#form-setup-new [name=password]').fill(password);
+  await secured.locator('#form-setup-new [name=confirm]').fill(password);
+  await secured.locator('#form-setup-new button[type=submit]').click();await visible(secured,'#screen-app');
+  await secured.evaluate(async()=>{
+    const ctx=globalThis.fixtureContext;
+    await ctx.updateAppDeviceSettings(()=>({token:'synthetic-provider-only'}));
+    await Promise.all([ctx.updateAppDeviceSettings(s=>({...s,region:'NL'})),ctx.updateAppDeviceSettings(s=>({...s,enabled:true}))]);
+    const old=await ctx.getDeviceSettings();
+    await ctx.updateAppDeviceSettings(s=>({...s,region:'BE'}));
+    await ctx.setDeviceSettings({...old,autoLockMinutes:10});
+    const result=await ctx.getAppDeviceSettings();
+    if(result.region!=='BE'||!result.enabled||result.token!=='synthetic-provider-only')throw Error('Namespace lost');
+    globalThis.oldSignal=ctx.getExternalRequestSignal();
+    if(oldSignal.aborted)throw Error('Expected active signal');
+    window.dispatchEvent(new Event('pagehide'));
+    if(!oldSignal.aborted||!ctx.getExternalRequestSignal().aborted)throw Error('Pagehide not aborted');
+    window.dispatchEvent(new Event('pageshow'));
+    globalThis.nextSignal=ctx.getExternalRequestSignal();
+    if(nextSignal.aborted||nextSignal===oldSignal)throw Error('Expected new signal');
+  });
+  await secured.locator('#auto-lock').evaluate(el=>{el.value='5';el.dispatchEvent(new Event('change'));});
+  await secured.waitForFunction(async()=> (await (await import('/js/core/vault.js')).getDeviceSettings()).autoLockMinutes===5);
+  assert.equal(await secured.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-provider-only');
+  await secured.locator('#btn-lock').click();await visible(secured,'#form-unlock');
+  assert.equal(await secured.evaluate(()=>globalThis.nextSignal.aborted),true);
+  await secured.waitForFunction(async()=> !(await import('/js/core/vault.js')).isUnlocked());
+  await secured.locator('#form-unlock [name=password]').fill(password);
+  await secured.locator('#form-unlock button[type=submit]').click();await visible(secured,'#screen-app');
+  assert.equal(await secured.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).region),'BE');
+  assert.equal(await secured.evaluate(()=>globalThis.fixtureContext.getExternalRequestSignal().aborted),false);
+  await secured.evaluate(()=>{
+    const ctx=globalThis.fixtureContext,signal=ctx.getExternalRequestSignal();
+    if(signal.aborted)throw Error('Expected available signal');
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    if(!signal.aborted||!ctx.getExternalRequestSignal().aborted||document.querySelector('#privacy-cover').hidden)throw Error('Privacy not aborted');
+    Object.defineProperty(document,'hidden',{value:false,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    globalThis.conflictSignal=ctx.getExternalRequestSignal();
+    if(conflictSignal.aborted||conflictSignal===signal)throw Error('Expected new signal after privacy');
+    delete document.hidden;
+  });
+  const externalTab=await secured.context().newPage();
+  await externalTab.goto(origin);await visible(externalTab,'#form-unlock');
+  await secured.bringToFront();
+  await secured.waitForFunction(()=>!document.hidden&&document.querySelector('#privacy-cover').hidden);
+  await secured.evaluate(()=>{globalThis.conflictSignal=globalThis.fixtureContext.getExternalRequestSignal();if(conflictSignal.aborted)throw Error('Signal unavailable');});
+  await externalTab.evaluate(p=>localStorage.setItem(p+':device','{"fixture":"external encrypted record"}'),prefix);
+  await secured.waitForFunction(()=>globalThis.conflictSignal.aborted);
+  await visible(secured,'#btn-storage-conflict-export');
+  assert.equal(await secured.evaluate(()=>globalThis.fixtureContext.getExternalRequestSignal().aborted),true);
+  assert.equal(await secured.evaluate(async()=>{try{await globalThis.fixtureContext.getAppDeviceSettings();return false;}catch{return true;}}),true);
+  await secured.context().close();
+  console.log('PASS: app namespace survives Core writes and merge restore, absent from pairing, external signals abort on pagehide, lock, privacy and storage conflict');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');

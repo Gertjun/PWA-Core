@@ -276,3 +276,51 @@ test('apparaatinstellingen blijven versleuteld en reset wist alleen de app-names
 test.after(async () => {
   await rm(root, { recursive: true, force: true });
 });
+
+test('device settings patches serialize, preserve unrelated keys and are not part of vault payload', async () => {
+  await clean(); await vault.create(PASSWORD, sample());
+  await vault.setDeviceSettings({github:{token:'fixture-github'},autoLockMinutes:5});
+  const before=localStorage.getItem(vault.KEYS.vault);
+  await Promise.all([
+    vault.updateDeviceSettings(s=>({...s,app:{token:'fixture-app'}})),
+    vault.updateDeviceSettings(s=>({...s,autoLockMinutes:10})),
+    vault.updateDeviceSettings(s=>({...s,app:{...s.app,region:'NL'}})),
+  ]);
+  assert.deepEqual(await vault.getDeviceSettings(),{github:{token:'fixture-github'},autoLockMinutes:10,app:{token:'fixture-app',region:'NL'}});
+  assert.equal(localStorage.getItem(vault.KEYS.vault),before);
+  assert.equal(localStorage.getItem(vault.KEYS.device).includes('fixture-app'),false);
+  assert.equal(JSON.stringify(await vault.createRecoveryEnvelope()).includes('fixture-app'),false);
+  assert.deepEqual(vault.getData(),sample());
+});
+test('settings patch fails closed on failure, async mutator, cancellation and unreadable record', async () => {
+  await clean(); await vault.create(PASSWORD,sample()); await vault.setDeviceSettings({a:1});
+  const before=localStorage.getItem(vault.KEYS.device);
+  localStorage.failKey=vault.KEYS.device;
+  await assert.rejects(vault.updateDeviceSettings(s=>({...s,a:2})));
+  localStorage.failKey=null;
+  await assert.rejects(vault.updateDeviceSettings(async s=>({...s,a:2})),/synchroon/);
+  let current=true;
+  const pending=vault.updateDeviceSettings(s=>{current=false;return {...s,a:3};},{isCurrent:()=>current});
+  await assert.rejects(pending,/sessie/);assert.equal(localStorage.getItem(vault.KEYS.device),before);
+  const old=vault.updateDeviceSettings(s=>({...s,a:4}));vault.lock();
+  await assert.rejects(old);await vault.unlockWithPassword(PASSWORD);
+  assert.deepEqual(await vault.getDeviceSettings(),{a:1});
+  localStorage.setItem(vault.KEYS.device,'{"invalid":true}');
+  await assert.rejects(vault.updateDeviceSettings(s=>({...s,a:5})),/leesbaar/);
+  await assert.rejects(vault.getDeviceSettings({strict:true}),/leesbaar/);
+  assert.equal(await vault.getDeviceSettings(),null);
+  assert.equal(localStorage.getItem(vault.KEYS.device),'{"invalid":true}');
+  await vault.setDeviceSettings({a:6});assert.deepEqual(await vault.getDeviceSettings(),{a:6});
+});
+
+test('pending device settings writes cannot resurrect reset data or overwrite externally changed ciphertext', async () => {
+  await clean();await vault.create(PASSWORD,sample());await vault.setDeviceSettings({a:1});
+  const external='{"fixture":"external encrypted record"}';
+  const p=vault.updateDeviceSettings(s=>{localStorage.setItem(vault.KEYS.device,external);return {...s,a:2};});
+  await assert.rejects(p,/extern gewijzigd/);assert.equal(localStorage.getItem(vault.KEYS.device),external);
+  await vault.setDeviceSettings({a:3});
+  const pending=vault.updateDeviceSettings(s=>({...s,a:4}));
+  const settled=assert.rejects(pending);
+  await vault.reset();await settled;
+  assert.equal(localStorage.getItem(vault.KEYS.device),null);assert.equal(vault.hasVault(),false);
+});
