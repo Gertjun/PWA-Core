@@ -13,14 +13,14 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 | WP | Gewicht | Werkoplevering | Formeel | Status |
 |---|---:|---:|---:|---|
 | WP1 | 15% | 100% | 100% | formeel geaccepteerd |
-| WP2 | 15% | 0% | 0% | start geautoriseerd; GOV-P01–P06 ontwerpvoorstellen |
+| WP2 | 15% | 80% | 0% | GOV-P01–P06 ontwerpstukken gereed voor onafhankelijke review (A–D); E open |
 | WP3 | 20% | 0% | 0% | niet gestart |
 | WP4 | 10% | 0% | 0% | niet gestart |
 | WP5 | 20% | 0% | 0% | niet gestart |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
-Totaal bij WP2-start: 15% werkoplevering, 15% formeel. WP2 wordt gemeten tegen vijf gelijke ontwerpdeelcriteria (voorstel): A hiërarchie/eigenaarschap; B norm-/afwijkingenregister en wijzigingsprocedure; C AI/CI/acceptatiebeleid; D migratie en traceerbaarheid; E onafhankelijke review en formeel voorstel. Werkoplevering is geen runtimevalidatie. WP2-acceptatie vereist expliciet akkoord op exacte kandidaat; geen merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming. Generieke runtimewijzigingen vereisen afzonderlijke beoordeling/autorisatie.
+Totaal bij WP2-start: 15% werkoplevering, 15% formeel. Actuele stand: 27% voorlopige werkoplevering (WP1 15 + WP2 12), 15% formeel. [WP2-ontwerpdossier](WP2-GOVERNANCEONTWERP.md) gereed voor onafhankelijke review; geen WP2-acceptatie of WP3-start. WP2 wordt gemeten tegen vijf gelijke ontwerpdeelcriteria (voorstel): A hiërarchie/eigenaarschap; B norm-/afwijkingenregister en wijzigingsprocedure; C AI/CI/acceptatiebeleid; D migratie en traceerbaarheid; E onafhankelijke review en formeel voorstel. Werkoplevering is geen runtimevalidatie. WP2-acceptatie vereist expliciet akkoord op exacte kandidaat; geen merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming. Generieke runtimewijzigingen vereisen afzonderlijke beoordeling/autorisatie.
 
 ## Behoud van open punten
 
