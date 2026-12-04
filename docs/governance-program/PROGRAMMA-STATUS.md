@@ -15,12 +15,12 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 | WP1 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP3 | 20% | 100% | 100% | formeel geaccepteerd |
-| WP4 | 10% | 0% | 0% | gestart; Template documentatiemigratie |
+| WP4 | 10% | 80% | 0% | Template documentatiekandidaat gereed; onafhankelijke beoordeling open |
 | WP5 | 20% | 0% | 0% | niet gestart |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
-Totaal bij WP4-start: 50% werkoplevering, 50% formeel. WP4: Template AGENTS, standaarddocumentatie en gecontroleerde links; startbaarheid en bestaande architectuur behouden; geen runtimeverschil tenzij apart geautoriseerd (niet in deze opdracht). Geen runtime-/workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
+Totaal bij WP4-start: 50% werkoplevering, 50% formeel. Actuele stand: 58% voorlopige werkoplevering (WP1–WP3 50 + WP4 8), 50% formeel. [WP4-VALIDATIE.md](WP4-VALIDATIE.md) bevat exacte Template-kandidaat, migratietrace, statische scopecontrole, setupbeperking en open reviewpoort. De vijf interne WP4-deelcriteria zijn een voorlopige werkopleveringsmaatstaf, geen formele deelweging of deelacceptatie. WP5 niet gestart. WP4: Template AGENTS, standaarddocumentatie en gecontroleerde links; startbaarheid en bestaande architectuur behouden; geen runtimeverschil tenzij apart geautoriseerd (niet in deze opdracht). Geen runtime-/workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
 
 ## Behoud van open punten
 
@@ -52,7 +52,7 @@ Bron: teruggevonden oorspronkelijke onafhankelijke WP2-eindbeoordeling van 4 dec
 | WP2-R03 | Actuele Core-main en actieve PR's opnieuw controleren bij WP3-start (verplichte preflight) | WP3-VALIDATIE.md §1 en vervolgcontrole: Core-main/release, actieve PR's en exacte bronrefs gecontroleerd. |
 | R04.1 | Administratief telverschil Chemical Engineering Toolbox | Oorspronkelijke passage plus reproduceerbaar erratum hierboven. |
 
-Gewichtsduiding (WP2-R02): de opdrachtgever heeft de zeven programmagewichten 15/15/20/10/20/15/5% (totaal 100%) en WP-acceptatiecriteria formeel geaccepteerd. De vijf gelijke interne WP2-deelgewichten (20% van WP2 per deelcriterium A–E) waren een voorgestelde interne werkopleveringsmaatstaf, geen afzonderlijk formeel vastgestelde herweging. De WP3-deelweging is eveneens uitsluitend een voorlopige werkopleveringsmaatstaf. Geen deelscore of intern percentage vormt formele deelacceptatie; formele programmavoortgang volgt uitsluitend uit expliciete opdrachtgeveracceptatie van volledige werkpakketten. WP1+WP2 30% formeel; WP3 nog 0% formeel.
+Gewichtsduiding (WP2-R02): de opdrachtgever heeft de zeven programmagewichten 15/15/20/10/20/15/5% (totaal 100%) en WP-acceptatiecriteria formeel geaccepteerd. De vijf gelijke interne WP2-deelgewichten (20% van WP2 per deelcriterium A–E) waren een voorgestelde interne werkopleveringsmaatstaf, geen afzonderlijk formeel vastgestelde herweging. De WP3-deelweging is eveneens uitsluitend een voorlopige werkopleveringsmaatstaf. Geen deelscore of intern percentage vormt formele deelacceptatie; formele programmavoortgang volgt uitsluitend uit expliciete opdrachtgeveracceptatie van volledige werkpakketten. Historische stand bij WP2-review: WP1+WP2 30% formeel; WP3 toen nog 0% formeel. Actuele formele stand staat in de tabel en het opvolgende acceptatieregister.
 
 CI-impactselectie uitsluitend aanvullend/shadow; onbekend → volledige toepasselijke controles; verplichte suites, main-vangnetten, deployment en releasepoorten behouden; gelijkwaardigheid onafhankelijk bewijzen en formeel accepteren vóór enige toekomstige vervanging. WP3-reviewer beoordeelt de verwerking van R04.1 en WP2-R01–R03 op de nieuwe exacte kandidaat; geen zelfverklaarde onafhankelijke PASS.
 
