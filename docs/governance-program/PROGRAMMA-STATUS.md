@@ -14,13 +14,13 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 |---|---:|---:|---:|---|
 | WP1 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
-| WP3 | 20% | 0% | 0% | gestart; centrale standaarden kandidaat |
+| WP3 | 20% | 80% | 0% | centrale standaarden en beperkte shadowproef opgeleverd; onafhankelijke review open |
 | WP4 | 10% | 0% | 0% | niet gestart |
 | WP5 | 20% | 0% | 0% | niet gestart |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
-Totaal bij WP3-start: 30% werkoplevering, 30% formeel. WP3 wordt voorlopig geteld in vijf gelijke deelcriteria: A normenindex en bronclassificatie; B gedeelde werk-/kwaliteitsafspraken; C afwijkingen en restregister; D CI-shadowonderzoek, trace en scopecontrole; E onafhankelijke beoordeling en formeel akkoord. Geen runtime- of workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
+Totaal bij WP3-start: 30% werkoplevering, 30% formeel. Actuele stand: 46% voorlopige werkoplevering (WP1+WP2 30 + WP3 16), 30% formeel. [WP3-VALIDATIE.md](WP3-VALIDATIE.md) bevat kandidaatbewijs en reviewpoort. Geen WP4-start. WP3 wordt voorlopig geteld in vijf gelijke deelcriteria: A normenindex en bronclassificatie; B gedeelde werk-/kwaliteitsafspraken; C afwijkingen en restregister; D CI-shadowonderzoek, trace en scopecontrole; E onafhankelijke beoordeling en formeel akkoord. Geen runtime- of workflowwijzigingen, merges, releases, publicaties of instellingenwijzigingen zonder expliciete toestemming.
 
 ## Behoud van open punten
 
