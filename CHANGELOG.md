@@ -1,6 +1,11 @@
 # Changelog – PWA-Core
 
-## 1.11.0 – D32 definitieve releasekandidaat (niet gepubliceerd)
+## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; nog geen actieve vault-adapter of omschakeling.
+- Correcte quotadiagnose in bestaande vault storage-status.
+
+## 1.11.0 – gepubliceerd op 4 december 2026
 
 - Optionele revisie- en sessiegebonden appmutatie via `APP.revisionBoundUpdates`, eenmalige `beginDataUpdate`, `commitDataUpdate`, `cancelDataUpdate`. Verouderde snapshot vóór dirty metadata/geheugen/opslag geweigerd; bestaande persist/retry en legacy API behouden.
 

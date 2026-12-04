@@ -50,3 +50,6 @@ jobs:
           cp tests/browser-deps/package*.json "$RUNNER_TEMP/pwa-browser/"
           npm ci --prefix "$RUNNER_TEMP/pwa-browser" --ignore-scripts --no-audit --no-fund
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-pairing/smoke.mjs
+
+      - name: D33 transactionele IndexedDB-opslagproeven
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/smoke.mjs

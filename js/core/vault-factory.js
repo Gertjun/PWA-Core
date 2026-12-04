@@ -203,7 +203,7 @@ function getStorageStatus() {
     pending: persistedRevision < revision,
     lastError: lastWriteError ? {
       name: lastWriteError.name || 'Error',
-      message: /quota|opslag.*vol/i.test(lastWriteError.name || lastWriteError.message || '')
+      message: /quota|opslag.*vol/i.test((lastWriteError.name || '') + ' ' + (lastWriteError.message || ''))
         ? 'De opslag op dit apparaat is vol.'
         : 'Opslaan is mislukt.',
     } : null,
