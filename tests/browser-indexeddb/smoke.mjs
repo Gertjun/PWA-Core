@@ -18,7 +18,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
-  const {openIndexedVaultSession,initializeIndexedVault}=await import('/js/core/indexeddb-vault-session.js');
+  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -365,6 +365,65 @@ try{
       if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
     }
   }
+  {
+    const {createFullPairingCode,createPairingCode,newPin}=await import('/js/core/pair.js');
+    const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+    const prefix='d33-pair-new',opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const github={owner:'fixture-only',repo:'never-real',branch:'main',path:'pair.json',token:'synthetic-only'};
+    const sourceMemory=memory(),sourceVault=createVault({...opts,storagePrefix:'d33-pair-source',storage:sourceMemory});
+    await sourceVault.create(pw,{schema:1,text:'Paired historical content'});
+    const remote=sourceVault.getEnvelope(),sourceId=sourceVault.getDeviceId();
+    const make=()=>createFullPairingCode({syncConfig:github,dataKey:sourceVault.getDataKey(),context:prefix});
+    const code=await make(),expired=await createFullPairingCode({syncConfig:github,dataKey:sourceVault.getDataKey(),context:prefix,now:Date.now()-200000});
+    const nativeFetch=globalThis.fetch;
+    let gets=0,wrong=false,missing=false;
+    const remoteSha='synthetic-pair-sha';
+    globalThis.fetch=async(url,opt)=>{
+      check(url==='https://api.github.com/repos/fixture-only/never-real/contents/pair.json?ref=main'&&opt.method==='GET','unexpected pair request');
+      check(opt.headers.Authorization==='Bearer synthetic-only','wrong synthetic token');gets++;
+      if(missing)return new Response('',{status:404});
+      const body=wrong?{...remote,payload:{...remote.payload,iv:'bad'}}:remote;
+      const bytes=new TextEncoder().encode(JSON.stringify(body));
+      return new Response(JSON.stringify({sha:remoteSha,encoding:'base64',content:btoa(String.fromCharCode(...bytes))}),{status:200});
+    };
+    try{
+      await rejects(pairIndexedVault({...opts,input:expired.payload}),'Error');
+      check(gets===0,'expired code fetched');
+      missing=true;await rejects(pairIndexedVault({...opts,input:code.payload}),'Error');missing=false;
+      check(localStorage.getItem(prefix+':vault')===null&&localStorage.getItem(pairingUsedKey(prefix))===null,'missing remote changed storage');
+      wrong=true;
+      let refused=false;try{await pairIndexedVault({...opts,input:code.payload});}catch{refused=true;}
+      wrong=false;check(refused&&localStorage.getItem(prefix+':vault')===null,'invalid remote installed');
+      const controller=new AbortController();
+      const cutoverStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);if(k===prefix+':vault')controller.abort();}};
+      await rejects(pairIndexedVault({...opts,input:code.payload,storage:cutoverStorage,signal:controller.signal}),'IndexedVaultStorageError','ABORTED');
+      const count=gets;
+      await rejects(pairIndexedVault({...opts,input:code.payload,mode:'resume'}),'Error');
+      const newCode=await make(),done=await pairIndexedVault({...opts,input:newCode.payload,mode:'resume'});
+      check(gets===count&&done.state==='active','resume refetched or failed');
+      const paired=await openIndexedVaultSession({...opts,password:pw});
+      check(paired.getData().text==='Paired historical content','pair lost payload');
+      check((await paired.getDeviceSettings()).github.token==='synthetic-only','pair settings lost');
+      const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+      try{
+        const saved=await backend.read();
+        check(saved.revision===done.revision&&JSON.stringify(JSON.parse(saved.snapshot.envelope))===JSON.stringify(remote),'pair envelope changed');
+        check(saved.snapshot.deviceId!==sourceId&&JSON.parse(saved.snapshot.sync).sha===remoteSha,'pair metadata mismatch');
+        check(!saved.snapshot.device.includes('synthetic-only'),'token plaintext');
+      }finally{backend.close();}
+      const outgoing=await paired.createPairingCode({appUrl:location.href});
+      check(outgoing.code.startsWith('PWA-CORE-PAIR-3:')&&outgoing.link.includes('#pair='),'outgoing code not fragment-bound');
+      await paired.close();
+      await rejects(pairIndexedVault({...opts,input:(await make()).payload}),'IndexedVaultStorageError','MIGRATION_STAGE');
+      const v2Prefix='d33-pair-v2',pin=newPin();
+      const v2=await createPairingCode({syncConfig:github,pin,context:v2Prefix});
+      await rejects(pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:'wrong'}),'WrongPasswordError');
+      check(localStorage.getItem(v2Prefix+':vault')===null,'v2 wrong password installed');
+      await pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:pw});
+      const legacyPair=await openIndexedVaultSession({...opts,storagePrefix:v2Prefix,password:pw});
+      check(legacyPair.getData().text==='Paired historical content','v2 import lost payload');await legacyPair.close();
+    }finally{globalThis.fetch=nativeFetch;await sourceVault.dispose();}
+  }
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
@@ -445,7 +504,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));

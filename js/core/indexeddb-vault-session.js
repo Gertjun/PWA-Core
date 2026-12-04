@@ -1,10 +1,13 @@
-// D33 M3d: explicit opt-in authenticated session over an already active
-// marked record. Not wired to the shell or pairing APIs yet.
+// D33 M3e: explicit opt-in authenticated session over an already active
+// marked record. Not wired to the shell yet.
 // The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
 // in-memory Storage. Only this boundary acknowledges durable writes.
 import {createVault,assertJsonValue} from './vault-factory.js';
 import {createSync} from './sync-factory.js';
 import {createBiometric} from './biometric-factory.js';
+import {createClient} from './github.js';
+import {extractPairCode,isFullPairCode,pairingUsedKey,createPairing} from './pairing-ui.js';
+import {openFullPairingCode,openPairingCode,assertPairingNotUsed,markPairingUsed} from './pair.js';
 import {createSessionLock} from './session-lock-factory.js';
 import {openIndexedVaultStorage,IndexedVaultStorageError,StorageRevisionConflictError} from './indexeddb-vault-storage.js';
 const same=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
@@ -58,6 +61,78 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
     }else throw new IndexedVaultStorageError('MIGRATION_STAGE');
     const kind=mode==='resume'?status.sourceKind:mode==='create'?'fresh':'legacy';
     const active=await (kind==='fresh'?backend.activateFresh:backend.activateLegacy)({...options,verify});
+    return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
+  }finally{backend?.close();await lock.release();}
+}
+// Explicit new-device import. The existing protocol owns context/TTL/PRF
+// rules. The incoming envelope and all settings enter one durable snapshot.
+// A local replay reservation is separate, never a global revocation claim.
+export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayload,input,pin,password,
+  mode='import',storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  if(typeof validatePayload!=='function'||!['import','resume'].includes(mode))throw new TypeError('Ongeldige koppeloperatie.');
+  const code=extractPairCode(input),full=isFullPairCode(code);
+  if(!code||(!full&&typeof password!=='string')||(full&&password!==undefined))throw new TypeError('Ongeldige koppelcode of ontgrendelmethode.');
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock,signal};
+  let backend;
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  async function privateVault(snapshot,action){
+    const memory=memoryStorage();
+    if(snapshot)for(const [field,suffix] of Object.entries(fields))if(snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,snapshot[field]);
+    const vault=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload});
+    try{return await action(vault,memory);}finally{await vault.dispose();}
+  }
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    const status=await backend.inspect(options);
+    if(mode==='import'?status.state!=='empty':!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
+      throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    if(storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    const opened=full?await openFullPairingCode({payload:code,context:storagePrefix}):await openPairingCode({payload:code,pin,context:storagePrefix});
+    const github=opened.syncConfig,storageKey=pairingUsedKey(storagePrefix);
+    const assertLive=()=>{
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      if(!session.hasSessionLock())throw new IndexedVaultStorageError('SESSION_REQUIRED');
+      if(Date.now()>=opened.expiresAt)throw new Error('Deze koppelcode is verlopen. Maak op het andere apparaat een nieuwe code.');
+    };
+    assertLive();
+    assertPairingNotUsed(storage,opened.pairingId,{storageKey});
+    const verify=snapshot=>privateVault(snapshot,async vault=>{
+      assertLive();
+      if(full)await vault.unlockWithKey(opened.dataKey);else await vault.unlockWithPassword(password);
+      const settings=await vault.getDeviceSettings({strict:true});
+      // Resume must authenticate the exact staged candidate and its target.
+      // No new download/overwrite on this route, even with a valid code.
+      const meta=vault.getSyncMeta();
+      if(settings?.autoSync!==true||!settings.github||Object.keys(settings.github).length!==5||
+        !Object.keys(github).every(k=>settings.github[k]===github[k])||typeof meta.sha!=='string'||!meta.sha||
+        meta.dirty!==false||!snapshot.deviceId)throw new IndexedVaultStorageError('INVALID_SOURCE');
+      assertLive();return true;
+    });
+    if(mode==='import'){
+      const remote=await createClient({...github,signal}).getFile();
+      assertLive();
+      if(!remote||typeof remote.sha!=='string'||!remote.sha)throw new Error('Geen kluisbestand gevonden.');
+      const snapshot=await privateVault(null,async(vault,memory)=>{
+        const syncMeta={sha:remote.sha,dirty:false,lastSyncAt:Date.now()},deviceSettings={github,autoSync:true};
+        if(full)await vault.importEnvelopeWithKey(remote.envelope,opened.dataKey,{syncMeta,deviceSettings});
+        else{await vault.importEnvelope(remote.envelope,password);vault.setSyncMeta(syncMeta);await vault.setDeviceSettings(deviceSettings);}
+        vault.getDeviceId();await vault.flush();assertLive();
+        return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+      });
+      await backend.stageFresh({...options,snapshot,verify});
+    }else{
+      const staged=await backend.read();
+      if(staged?.revision!==status.revision||staged.state!=='staged')throw new StorageRevisionConflictError();
+      await verify(staged.snapshot);
+    }
+    assertLive();
+    // Reserve only after full validation and staging, before the marker.
+    // If promotion is interrupted, the same code is intentionally consumed;
+    // a new authorized code (or password resume) may recover the exact stage.
+    markPairingUsed(storage,opened.pairingId,{storageKey});
+    const active=await backend.activateFresh({...options,verify});
     return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
   }finally{backend?.close();await lock.release();}
 }
@@ -211,6 +286,17 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     });
   }
   const isPasskeyEnrolled=()=>{requireReady();return readBiometric()!==null;};
+  // Explicit bearer-code creation, after durable confirmation, using only
+  // the current encrypted device settings. Never return the raw DEK.
+  function createPairingCode({appUrl,signal}={}){
+    return readOperation(async()=>{
+      const settings=await core.getDeviceSettings({strict:true});
+      const github=settings?.github;
+      if(!github)throw new Error('Configureer eerst GitHub-synchronisatie.');
+      const syncConfig=Object.fromEntries(['owner','repo','branch','path','token'].map(k=>[k,github[k]]));
+      return createPairing({syncConfig,dataKey:core.getDataKey(),context:storagePrefix,appUrl});
+    },signal);
+  }
   function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
     const config=cloneJson(settings);
     return mutate(async()=>{
@@ -259,5 +345,5 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
 }
