@@ -1,0 +1,37 @@
+# Afwijkingen- en restrisicoregister — centrale verwijzingen
+
+Status: WP3-kandidaat. Dit is een index naar geaccepteerde besluiten, bestaande risico's en lokale ROADMAP-items, geen duplicerende takenlijst, geen nieuwe risicoacceptatie. De [geaccepteerde WP1-nulmeting](https://github.com/Gertjun/PWA-Core/blob/05e3f6d03662ed407e9b42a4ddc22eeb19b311cb/docs/governance-program/PROGRAMMA-EN-NULMETING.md) is bron voor G01–G23 en IR01–IR08; [WP2](../governance-program/WP2-GOVERNANCEONTWERP.md) bepaalt het recordmodel. [PROGRAMMA-STATUS](../governance-program/PROGRAMMA-STATUS.md) bevat R04.1-erratum en acceptaties. Bronref I = Gertjun/PWA-Core 5feed396cb7c96a2afdd6268599d7e39b72c26d2; IMP = docs/improvement-program/ op I. Acceptant van onderstaande D-besluiten: opdrachtgever, 3 december 2026, [definitief akkoord #74](https://github.com/Gertjun/PWA-Core/pull/74#issuecomment-7393900730) en geaccepteerde WP1. Exacte historische kandidaatrefs/evidence in IMP/DEFINITIEF-ACCEPTATIEVOORSTEL.md en IMP/ACTUELE-VRIJGAVEMATRIX.md. Geen nieuwe datum of geldigheidsduur verzinnen.
+
+## Geaccepteerde afwijkingen en scopebesluiten (niet generaliseren)
+
+| ID / norm | Scope en status | Reden, effect, compensatie en bewijs | Eigenaar / herbeoordeling |
+|---|---|---|---|
+| IMP-D1 / N16 | geaccepteerd uitsluitend beschreven prestatieafwijkingen | IMP/BESLUITEN-D1-D2.md, per-WP head en meetbewijs; referentie f28989743dd17cd4e4a265dd0bda9aae9845461a. Absolute verschillen, behoud functionele resultaten, synthetische runnergebonden meting; native/heap niet overal gemeten. 10%-reviewgrens blijft, geen generieke prestatiegarantie | betrokken apps/G; bij materiële runtimewijziging of nieuw signaal opnieuw beoordelen |
+| IMP-D2 / N08/N20 | geaccepteerd uitstel WP6.10 Games, geen implementatie | IMP/BESLUITEN-D1-D2.md D2, Games docs/WP6.10-HISTORIE-ONTWERP.md; schema 9 behouden, geen gefabriceerde historie, lokale W6 blijft open. Uitstel is niet voltooid/PASS, geen herweging | Games; apart ontwerp, schema/migratiebesluit en acceptatie vóór implementatie |
+| IMP-D3 / N16 | geaccepteerde extra beperking Energie #109 | IMP/TECHNISCHE-EINDVALIDATIE.md regel 105: desktop lege-kluissetup 180,54→417,28 ms (365) / 178,92→411,40 (1826); overlappende bereiken, oorzaak niet bewezen, incidentele setup. Latere #112 geen nieuw D3-signaal; geen intrekking. Geen generieke grenswijziging | Energie; volgende relevante setup-/runtimewijziging of nieuw signaal |
+| IMP-D4 / N11/N08 | geaccepteerd specifiek VL 3.10.1→3.10.2 | IMP/TECHNISCHE-EINDVALIDATIE.md regels 94/105, definitief voorstel regel 32, #916 op bed18ac191ba4c1850e666695863b2413273031a: bij blijvende Update beschikbaar eerst normaal ontgrendelen, gegevens controleren, tweede normale klik; geen cache/opslag wissen. Beide apparaten bijwerken vóór schema 3/4-functie; oude client veilig stoppen. Twee kluizen/offline XLSX en echte update technisch bewezen; fysieke controle niet bewezen | VL; volgende updater/schemawijziging apart beoordelen, T5 open |
+| IMP-D5 / N16 | geaccepteerde finale review-signalen exacte zes kandidaten | IMP/WP9-PRESTATIES-DOCUMENTATIE.md finale sectie en definitief voorstel: Crypto legacy laptop 600 startup 334,93→419,12 ms, VL ~952 kB extra precache zonder installatietijdmeting, overige beperkte vertragingen en niet bewezen oorzaken. Vier encrypted unlockmedianen verbeteren; scopebeperking native/heap/batterij. Geen vrijstelling 10%-reviewgrens | betrokken apps/G; bij nieuwe afwijking/versie herbeoordelen |
+| IMP-T5 / N15/N21 | expliciete specifieke praktijkuitstelafspraak voor finale Improvement-kandidaten, niet PASS | IMP/VRIJGAVE-ZONDER-VOORAFGAANDE-PRAKTIJKTEST.md en #74 akkoord: T0–T4 behouden, T5 na publicatie door opdrachtgever. Geen algemene vrijstelling voor toekomstige releases/nieuwe Core-platformpoorten. T6 historische vijf apps 404/404 publieke bytes, 5/5 Chromium boot, run 47217726115/job 144651546996; geen fysieke/sync/nieuwe deploymentclaim; Template Pages NVT. | opdrachtgever/app-eigenaren; echte praktijkresultaten per scope, WP9.6/WP9.10 blijven open |
+
+Bron voor D1–D5 en T5 is het expliciete akkoord, niet alleen het eerder als voorstel gemarkeerde document. Geaccepteerde uitzonderingen gelden exact voor afgesproken scope; nieuwe release, gewijzigde situatie of nieuw risico → beoordeling. Geen automatisch verval-/verlengingsmoment afleiden. Geen andere afwijking door WP3 aanvaard. Gedeelde-origin D18, opt-in Core-capabilities en strengere lokale normen zijn contractgrenzen, geen afwijkingstoestemming.
+
+## Overgenomen restrisico's (niet als geaccepteerde uitzondering boeken)
+
+Bron en actuele verificatiestatus uit WP1 R02 per IR-ID; onderstaande verwijzingen laten lokale bron leidend. Status bij WP3: geen nieuw sluitingsbewijs verkregen, geen automatische sluiting. Voor actuele status vóór concrete wijziging herpeilen.
+
+| IR | Norm / lokale bron | Eigenaar en bestemming | Open bewijs / sluitingsvoorwaarde |
+|---|---|---|---|
+| IR01 | N03/N08, Core ROADMAP #2 F08 | Core + opdrachtgever, WP7 | apparaatbevestiging legacy-opruiming na geverifieerde migratie; geen automatische wisactie |
+| IR02 | N03/N13, Core ROADMAP #6/Crypto | Core/Crypto/opdrachtgever, WP5/7 | read-only audit, gebruikershandeling na migratie; geen echte gegevens in governance |
+| IR03 | N03/N08, Crypto ROADMAP W52 | Crypto/Core, WP5 | wachtwoordwijzigingsontwerp en apart akkoord, geen eigen crypto |
+| IR04 | N07/N17, VL ROADMAP W47 | VL, WP5 | script/CSS/SheetJS deels opgelost; stijlen/Google Fonts/fysieke verificatie, geen generieke CSP-vrijclaim |
+| IR05 | N13/N14, VL workflow/IMP/WP9-AUDIT-INTEGRITEIT.md | VL/G, WP3/5 | Playwright 1.63.0 pin geen volledige transitive wheel-hashlock; alleen aantoonbare lock/hashes en geaccepteerd bewijs |
+| IR06 | N13/N14, IMP/WP9-AUDIT-INTEGRITEIT.md | G + repo-eigenaren, WP3/7 | historische beperkte npm/OSV/manifestdigest; runner-OS, binaries, wheel/CVE-scope niet universeel bewezen; actuele audit/scope indien apart toegestaan |
+| IR07 | N19/N14, Template main | Template/opdrachtgever, WP4/7 | WP1 live metadata onbeschermd, geen rulesets; opnieuw verifiëren vóór voorstel, instelling alleen met expliciete toestemming |
+| IR08 | N18/N22, externe Claude-kopieën | G/opdrachtgever, WP6/7 | toegang en actualiteit niet vastgesteld; verifiëren of expliciet buiten gebruik verklaren, geen ongevraagde sync |
+
+G01–G23: status, prioriteit en maatregelen blijven in WP1 en WP2-trace; WP3 maakt index/werkafspraken, maar sluit deze bevindingen niet automatisch. R01–R04 geaccepteerd; R04.1 geregistreerd met reproduceerbaar erratum, gerichte review open. Core #68, #78 en D31-kandidaten blijven buiten governance-runtimebevoegdheid; geen issue-/PR-sluiting. Verwijzing naar actuele repo en eigenaar bij WP4/5, geen kopie van alle lokale open wensen.
+
+## Recordmodel voor volgende afwijkingen
+
+ID, norm/besluit, bronrepo/pad/sectie + exacte ref, scope (app/versie/platform/fase/periode), reden, effect/risico, compensatie/beperking, bewijsrefs, acceptant + acceptatiebron/datum/commit, ingangs-/herbeoordelingstrigger, status (voorgesteld/geaccepteerd/verlopen/ingetrokken/opgevolgd), sluitingsbewijs/opvolger. Bij ontbrekende acceptatiebron: voorstel/open, niet geaccepteerd. Bij onbekende bronstatus of verlopen/gewijzigde scope stop geraakt werk; expliciet nieuw besluit. Oncontroleerbare of niet-uitgevoerde test is geen PASS; restrisico, uitstel en afwijking zijn afzonderlijk. Veiligheids-, wetenschappelijke, domein- en acceptatiecriteria niet versoepelen zonder expliciete toestemming.
