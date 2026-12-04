@@ -178,3 +178,6 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 - **Reden:** drie aangetoonde vervangingsroutes omzeilen app.merge in 1.6.0; immutable historie kan verdwijnen. Backwards compatibility zonder hook. Geen release/merge zonder afzonderlijke toestemming.
 
 - **Technische acceptatie:** opdrachtgever accepteert op 4 december 2026 exact `a7f36d56d1f18ad2f92bd0ec28d8a895973d421a`, PR #76, inclusief onafhankelijk bewijs en beperkingen. Toestemming uitsluitend voor releasevoorbereiding en eindvalidatie; geen merge, tag of publicatie.
+
+### D29 – Opt-in historiebehoudend back-upherstel (Films D13)
+- Opdrachtgever accepteert centrale uitbreiding v1.8.0. `restoreMode: 'merge'` vereist validator en reconcilePayload; default `replace` behoudt legacy. Backup ontcijferen en reconciliëren, actuele envelope/datasleutel/wachtwoord/device-instellingen/passkey behouden; gewone dirty sync via app.merge. Geen nieuwe force/keyDirty door herstel. Shell benoemt samenvoeging, geen tweede migratie. Geen merge of publicatie zonder akkoord. Zie [contract](docs/HISTORY-MERGE-RESTORE.md).

@@ -29,3 +29,6 @@ CI 47225783027 op 18d4536: 211/218 geslaagd; 7 geldige reconciliaties afgewezen 
 
 ## Technische acceptatie en releasevoorbereiding
 Technische kandidaat `a7f36d56d1f18ad2f92bd0ec28d8a895973d421a`, tree `285b0009e97bb141edd376c7d10a4c0af0c97327`, base `1a0d7a17545c956645488300593cf38fe5221047`: [CI 47225926027](https://github.com/Gertjun/PWA-Core/actions/runs/47225926027) 219/219 Node (25 nieuwe D28-contractproeven), manifest 21/21, synthetische Chromium groen. Opdrachtgever accepteert op 4 december 2026 inclusief beperkingen. Releasevoorbereiding verandert geen runtimebestanden of tests van het contract. Manifeststatus `released` is de vooraf vereiste distributiestatus, geen publicatiebewijs. De reguliere read-only CI controleert aanvullend de releasevalidator voor een released manifest. Exacte nieuwe head moet zelfstandig groen zijn. Werkelijke releaseworkflow pas na afzonderlijke toestemming en merge; fysieke platformacceptatie, echte SyncData, niet-ontsleutelbare remote en app-specifieke historie blijven de vastgelegde beperkingen.
+
+## Vervolg D29
+D28 v1.7.0 is gepubliceerd. Voor expliciet historiebehoudend herstel met behoud van actuele credentials is de afzonderlijke opt-in D29 ontwikkeld; zie [HISTORY-MERGE-RESTORE.md](HISTORY-MERGE-RESTORE.md). Zonder die opt-in blijft het hierboven beschreven sleutelgedrag gelden.

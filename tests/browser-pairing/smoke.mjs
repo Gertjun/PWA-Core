@@ -24,14 +24,14 @@ let stage = 'startup';
 let syncFailure = false;
 let syncReads = 0;
 const errors = [];
-async function makePage({ validator = false, details = false } = {}) {
+async function makePage({ validator = false, details = false, mergeRestore = false } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) {
       const path = url.pathname;
       if (path === '/' || path === '/index.html') return route.fulfill({ contentType:'text/html', body:await readFile('tests/browser-pairing/index.html','utf8') });
-      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}) })+(validator ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '') });
+      if (path === '/js/config.js') return route.fulfill({ contentType:'text/javascript', body:'export const APP = '+JSON.stringify({ ...config, ...(details ? { syncDetails: true } : {}) })+((validator || mergeRestore) ? '; APP.validatePayload = d => typeof d?.marker === "string" && d.marker.length > 0;' : '')+(mergeRestore ? '; APP.restoreMode="merge"; APP.reconcilePayload=(a,b)=>({...a,marker:[...new Set([...a.marker.split(" | "),...b.marker.split(" | ")])].sort().join(" | ")});' : '') });
       if (path === '/js/main.js') return route.fulfill({ contentType:'text/javascript', body:"import { start } from './core/shell.js'; start().catch(e=>{document.body.textContent='Fixture start failed'; throw e;});" });
       if (path === '/js/app.js') return route.fulfill({ contentType:'text/javascript', body:app });
       if (/^\/js\/core\/[a-z0-9-]+\.js$/.test(path) || path === '/css/base.css') {
@@ -64,7 +64,7 @@ async function makePage({ validator = false, details = false } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', () => errors.push('page error'));
-  page.on('dialog', dialog => dialog.accept());
+  page.on('dialog', dialog => { if (mergeRestore) page.restoreConfirm = dialog.message(); return dialog.accept(); });
   return page;
 }
 const visible = (page, selector) => page.locator(selector).waitFor({state:'visible',timeout:15000});
@@ -346,6 +346,41 @@ try {
   assert.equal(await recovery.locator('#screen-app').isVisible(),false);
   assert.equal(await recovery.evaluate(async()=> (await import('/js/core/vault.js')).isUnlocked()),false);
   await recovery.context().close();
+  stage='merge restore shell';
+  const restore = await makePage({mergeRestore:true});
+  await restore.goto(origin);
+  await visible(restore,'#form-setup-new');
+  await restore.locator('#form-setup-new [name=password]').fill(password);
+  await restore.locator('#form-setup-new [name=confirm]').fill(password);
+  await restore.locator('#form-setup-new button[type=submit]').click();
+  await visible(restore,'#screen-app');
+  const backupPassword='Synthetic-backup-password';
+  const backup=await restore.evaluate(async ({prefix,backupPassword})=>{
+    const {createVault}=await import('/js/core/vault-factory.js');
+    const v=createVault({storagePrefix:prefix+'-restore-source',kdfIterations:100000});
+    try{await v.create(backupPassword,{schema:1,marker:'Additional fixture'});return JSON.stringify(v.getEnvelope());}
+    finally{await v.reset();await v.dispose();}
+  },{prefix,backupPassword});
+  await restore.locator('[data-screen=settings]').click();
+  await restore.locator('[data-page=backup]').click();
+  await restore.getByText('Back-up samenvoegen',{exact:true}).click();
+  await restore.locator('#form-restore [name=file]').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+  await restore.locator('#form-restore [name=password]').fill(backupPassword);
+  await restore.locator('#form-restore button[type=submit]').click();
+  await restore.locator('#toast').filter({hasText:'Back-up samengevoegd'}).waitFor();
+  assert.match(restore.restoreConfirm,/samenvoegen.*huidige wachtwoord/);
+  assert.doesNotMatch(restore.restoreConfirm,/vervangt/);
+  assert.match(await restore.locator('#toast').textContent(),/huidige wachtwoord en passkey/);
+  assert.match(await restore.evaluate(async()=> (await import('/js/core/vault.js')).getData().marker),/Additional fixture/);
+  await restore.locator('[data-screen=items]').click();
+  await restore.locator('#btn-lock').click();
+  await visible(restore,'#form-unlock');
+  await restore.locator('#form-unlock [name=password]').fill(password);
+  await restore.locator('#form-unlock button[type=submit]').click();
+  await visible(restore,'#screen-app');
+  assert.match(await restore.locator('#app-root').textContent(),/Additional fixture/);
+  await restore.context().close();
+  console.log('PASS: opt-in merge restore shell, accurate confirmation and current password reopen');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');

@@ -1,4 +1,8 @@
-# Changelog – PWA-Core
+# Changelog
+
+## 1.8.0 – ontwikkelkandidaat (niet gepubliceerd)
+- D29: optionele historiebehoudende herstelmodus, behoud van actuele credentials en correcte shell-meldingen, met legacy-default en contract-/browserproeven.
+ – PWA-Core
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
