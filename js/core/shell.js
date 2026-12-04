@@ -300,14 +300,22 @@ async function recoverFailedSession(error, selector) {
   }
 }
 
-async function applyUpdate(mutator) {
+async function applyUpdate(mutator, ownerSession) {
   if (locking) throw new Error('De app wordt vergrendeld.');
   if (blocked) throw new Error('Werk de app eerst bij voordat je iets wijzigt.');
   if (!vault.isUnlocked()) throw new Error('De kluis is vergrendeld.');
+  let handle;
   try {
-    const draft = structuredClone(vault.getData());
+    if (APP.revisionBoundUpdates === true) {
+      if (ownerSession !== session || storageConflict || settingsTransition) throw new vault.StaleDataUpdateError();
+      handle = vault.beginDataUpdate();
+    }
+    const draft = handle ? handle.data : structuredClone(vault.getData());
     const result = (await mutator(draft)) ?? draft;
-    await vault.setData(result);
+    if (handle) {
+      if (ownerSession !== session || locking || blocked || storageConflict || settingsTransition) throw new vault.StaleDataUpdateError();
+      await vault.commitDataUpdate(handle,result);
+    } else await vault.setData(result);
     render();
     updateSyncIndicator();
     scheduleSync();
@@ -318,7 +326,7 @@ async function applyUpdate(mutator) {
     updateSyncIndicator();
     if (vault.getStorageStatus().pending) showStorageNotice(err);
     throw err;
-  }
+  } finally { if (handle) vault.cancelDataUpdate(handle); }
 }
 
 // Het object dat app.render() krijgt.
@@ -326,7 +334,9 @@ const ctx = {
   get data() { return vault.getData(); },
   /** Wijzig gegevens: resolve't pas na lokale persist; fouten worden doorgegeven. */
   update(mutator) {
-    const run = updateChain.catch(() => {}).then(() => applyUpdate(mutator));
+    const ownerSession = session;
+    if (APP.revisionBoundUpdates === true && (locking || blocked || storageConflict || settingsTransition || !vault.isUnlocked())) return Promise.reject(new vault.StaleDataUpdateError());
+    const run = updateChain.catch(() => {}).then(() => applyUpdate(mutator, ownerSession));
     updateChain = run;
     return run;
   },

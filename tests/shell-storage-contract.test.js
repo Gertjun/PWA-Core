@@ -5,13 +5,13 @@ import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../js/core/shell.js', import.meta.url), 'utf8');
 
 test('ctx.update geeft fouten door en de interne keten blijft herstelbaar', () => {
-  assert.match(source, /updateChain\.catch\(\(\) => \{\}\)\.then\(\(\) => applyUpdate\(mutator\)\)/);
+  assert.match(source, /updateChain\.catch\(\(\) => \{\}\)\.then\(\(\) => applyUpdate\(mutator, ownerSession\)\)/);
   assert.ok(source.includes("toast(\`Opslaan mislukt: ${err.message}\`, 'error');"));
   assert.ok(source.includes('if (vault.getStorageStatus().pending) showStorageNotice(err);'));
 });
 
 test('nieuwe updates worden geweigerd zodra vergrendelen start', () => {
-  assert.match(source, /async function applyUpdate\(mutator\) \{\s*if \(locking\) throw new Error\('De app wordt vergrendeld\.'\)/);
+  assert.match(source, /async function applyUpdate\(mutator, ownerSession\) \{\s*if \(locking\) throw new Error\('De app wordt vergrendeld\.'\)/);
 });
 
 test('lock wacht op lopende updates en sync vóór flush en sleutelwissing', () => {
@@ -44,4 +44,12 @@ test('unexpected vault writes from non-cooperating tabs fail closed and preserve
 test('normal lock does not race external storage-conflict recovery', () => {
   const lock = source.slice(source.indexOf('async function lockNow()'), source.indexOf('function autoLockMinutes'));
   assert.match(lock, /if \(storageConflict\) return;[\s\S]*await vault\.flush\(\);[\s\S]*if \(storageConflict\) return;/);
+});
+
+test('guarded shell commits only the bound session and never retries the mutator',()=>{
+ const body=source.slice(source.indexOf('async function applyUpdate'),source.indexOf('// Het object dat app.render()'));
+ assert.match(body,/ownerSession !== session \|\| locking \|\| blocked \|\| storageConflict \|\| settingsTransition/);
+ assert.match(body,/vault\.beginDataUpdate\(\)/);assert.match(body,/await vault\.commitDataUpdate\(handle,result\)/);
+ assert.match(body,/finally \{ if \(handle\) vault\.cancelDataUpdate\(handle\); \}/);
+ assert.equal([...body.matchAll(/mutator\(draft\)/g)].length,1);
 });

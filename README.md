@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.9.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0) is gepubliceerd en immutable; v1.10.0 is de definitieve D31-releasekandidaat (niet gepubliceerd).
+**Status:** [v1.10.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.10.0) is gepubliceerd en immutable; v1.11.0 is definitieve D32-releasekandidaat (niet gepubliceerd).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,10 +22,10 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 4 december 2026: v1.9.0 is gepubliceerd en immutable, commit `88cb5dfe5d67844640a5ac64c32c0e3ef7768376`; D30-herstelpreview inbegrepen. [Release](https://github.com/Gertjun/PWA-Core/releases/tag/v1.9.0).
-- D31 (Films D17) technisch geaccepteerd door opdrachtgever op `9619f4a86699f3028d752c6cc18651550d6dbead`, [PR #81](https://github.com/Gertjun/PWA-Core/pull/81), [CI #475](https://github.com/Gertjun/PWA-Core/actions/runs/47327369747), 238/238 Node en Chromium groen. [Contract](docs/APP-DEVICE-SETTINGS.md).
-- Definitieve releasekandidaat 1.10.0: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums ongewijzigd ten opzichte van de geaccepteerde kandidaat. Onafhankelijke eind-CI op nieuwe head, inclusief releasevalidator, vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming. PR #80 blijft alleen bewijs.
-- Geen ontvangende apps gewijzigd. Films Backlog 0.20.0 synthetische adapter geaccepteerd, officiële pin 1.8.0 blijft; live TMDB-licentiepoort gesloten. Fysieke platform- en app-integratieproeven D31 nog niet uitgevoerd.
+- 4 december 2026: officiële immutable v1.10.0, commit `2134cc632d3e8c7f7ada8794d785607040f49c05`; D30 en D31 inbegrepen.
+- D32 / PT-D14 technisch geaccepteerd door opdrachtgever op `e297fdc95594d572e005e4bf913b085fd3b75386`, [PR #82](https://github.com/Gertjun/PWA-Core/pull/82), [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, 21 checksums en Chromium-race groen. [Contract](docs/REVISION-BOUND-UPDATES.md).
+- Definitieve v1.11.0-releasekandidaat: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums en tests ongewijzigd. Onafhankelijke eind-CI inclusief releasevalidator vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming.
+- Fysieke platform- en ontvangende app-integratieproeven D31/D32 open. Project Tracker blijft op officiële 1.9.0, schema 1; geen andere apps gewijzigd.
 
 ## Principes
 
