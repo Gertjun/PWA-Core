@@ -1,6 +1,6 @@
 # Changelog – PWA-Core
 
-## 1.11.0 – D32 ontwikkelkandidaat (niet gepubliceerd)
+## 1.11.0 – D32 definitieve releasekandidaat (niet gepubliceerd)
 
 - Optionele revisie- en sessiegebonden appmutatie via `APP.revisionBoundUpdates`, eenmalige `beginDataUpdate`, `commitDataUpdate`, `cancelDataUpdate`. Verouderde snapshot vóór dirty metadata/geheugen/opslag geweigerd; bestaande persist/retry en legacy API behouden.
 

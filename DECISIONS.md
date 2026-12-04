@@ -197,3 +197,5 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 
 ### D32 – Optionele revisiegebonden appmutaties (PT-D14)
 Opdrachtgever accepteert PT-D14 op 4 december 2026. Project Tracker karakterisering CI 47338729661 bevestigt stale snapshot na sync en gegevensverlies bij onvoorwaardelijke setData. Centrale opt-in APP.revisionBoundUpdates en eenmalige begin/commit/cancel factory-API op officiële immutable v1.10.0 2134cc632d3e8c7f7ada8794d785607040f49c05. Appmutator niet automatisch herhalen; legacy en expliciete vertrouwde vervangingsroutes behouden. Onafhankelijke race- en regressietests, afzonderlijke branch/PR, geen merge of publicatie. [Contract](docs/REVISION-BOUND-UPDATES.md).
+
+- **Technische acceptatie D32:** opdrachtgever accepteert op 4 december 2026 exact `e297fdc95594d572e005e4bf913b085fd3b75386`, PR #82, [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, Chromium en 21 checksums, inclusief vastgelegde beperkingen. Uitsluitend definitieve releasevoorbereiding en eindvalidatie toegestaan; geen merge, tag of publicatie. Runtime en tests blijven identiek.

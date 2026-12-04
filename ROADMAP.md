@@ -3,7 +3,7 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 4 december 2026 · v1.10.0 gepubliceerd, v1.11.0 ontwikkelkandidaat
+Bijgewerkt op 4 december 2026 · v1.10.0 gepubliceerd, v1.11.0 definitieve releasekandidaat
 
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #20. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
@@ -37,4 +37,4 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #18 **D31 / Films D17** — [contract](docs/APP-DEVICE-SETTINGS.md); technische kandidaat 9619f4a86699f3028d752c6cc18651550d6dbead geaccepteerd. Definitieve releasekandidaat in PR #81, manifestvrijgavestatus en documentatie; eind-CI vereist. Merge, tag/publicatie en app-integratie uitsluitend na afzonderlijke autorisatie. PR #80 alleen bewijs, niet mergen. Fysieke platformacceptatie en app-integratie open.
 
 ## Revisiegebonden appmutaties
-- #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); opt-in, onafhankelijke race- en regressietests, technische acceptatie en aparte releasepoort vereist.
+- #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); technisch geaccepteerd op e297fdc95594d572e005e4bf913b085fd3b75386; definitieve releasekandidaat en eind-CI inclusief releasevalidator; aparte merge/tag/publicatieautorisatie vereist. Fysieke platform- en app-integratieproeven open.
