@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.10.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.10.0) is gepubliceerd en immutable; v1.11.0 is definitieve D32-releasekandidaat (niet gepubliceerd).
+**Status:** officiële immutable [v1.11.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.11.0), commit `373d9587cb36ff03c7bde0dd0182d989de860904`. Deze branch bevat uitsluitend ontwerp voor optioneel multipart-transport; D33 afzonderlijk in PR #83.
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,10 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 4 december 2026: officiële immutable v1.10.0, commit `2134cc632d3e8c7f7ada8794d785607040f49c05`; D30 en D31 inbegrepen.
-- D32 / PT-D14 technisch geaccepteerd door opdrachtgever op `e297fdc95594d572e005e4bf913b085fd3b75386`, [PR #82](https://github.com/Gertjun/PWA-Core/pull/82), [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, 21 checksums en Chromium-race groen. [Contract](docs/REVISION-BOUND-UPDATES.md).
-- Definitieve v1.11.0-releasekandidaat: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums en tests ongewijzigd. Onafhankelijke eind-CI inclusief releasevalidator vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming.
-- Fysieke platform- en ontvangende app-integratieproeven D31/D32 open. Project Tracker blijft op officiële 1.9.0, schema 1; geen andere apps gewijzigd.
+- 4 december 2026: officiële immutable v1.11.0, D32. D33 transactionele IndexedDB-opslag afzonderlijke concept-PR #83, nog niet officieel gepubliceerd.
+- Opdrachtgever autoriseert uitsluitend centraal multipart-ontwerp vanuit Films WP8.3; [ontwerpdossier](docs/MULTIPART-VAULT-TRANSPORT.md), [reviewmatrix](docs/MULTIPART-TRANSPORT-REVIEW.md). T0 ter beoordeling; implementatie, CI en release niet geclaimd. Geen andere apps of SyncData gewijzigd.
 
 ## Principes
 
