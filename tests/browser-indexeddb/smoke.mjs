@@ -233,6 +233,31 @@ try{
   const finalApp=await openIndexedVaultSession(appOptions);
   check(finalApp.getData().text==='Pending synthetic data','retry not durable');
   await finalApp.close();
+  // Actual guarded writes through the authenticated session, not only
+  // raw-record staging. Byte-equivalent synthetic payloads, not app data.
+  const capacityWrites=[];
+  for(const size of [4197132,38370369]){
+    const candidate={schema:1,text:'D33 capacity '+size+' '+ 'x'.repeat(size-JSON.stringify({schema:1,text:'D33 capacity '+size+' '}).length)};
+    check(new TextEncoder().encode(JSON.stringify(candidate)).length===size,'capacity fixture bytes');
+    const activeApp=await openIndexedVaultSession(appOptions);
+    const prior=activeApp.getStorageStatus().durableRevision,wrapping=JSON.stringify(activeApp.getEnvelope().wrappedKey),start=performance.now();
+    await activeApp.commitDataUpdate(activeApp.beginDataUpdate(),candidate);
+    const saved=await activeApp.flush(),writeMs=Math.round(performance.now()-start);
+    check(saved.durableRevision!==prior&&!activeApp.getStorageStatus().pending,'capacity write not acknowledged');
+    const raw=activeApp.getEnvelope();
+    check(JSON.stringify(raw.wrappedKey)===wrapping,'capacity write changed wrapping');
+    const bytes=new TextEncoder().encode(JSON.stringify(raw)).length;
+    check(localStorage.getItem(fresh+':vault')===freshMarker,'capacity write changed marker');
+    await activeApp.close();
+    const reopenStart=performance.now(),again=await openIndexedVaultSession(appOptions);
+    check(again.getStorageStatus().durableRevision===saved.durableRevision,'capacity reopen wrong revision');
+    check(again.getData().text===candidate.text,'capacity reopen lost bytes');
+    check(JSON.stringify(again.getEnvelope().wrappedKey)===wrapping,'capacity reopen changed wrapping');
+    check((await again.getDeviceSettings()).app.test==='Synthetic setting','capacity write lost D31 settings');
+    const reopenMs=Math.round(performance.now()-reopenStart);
+    await again.close();
+    capacityWrites.push({plainBytes:size,envelopeBytes:bytes,writeMs,reopenMs,durable:true});
+  }
   const deletionHandle=await freshLock.acquireSessionLock();
   // Simulate isolated test-origin database loss after a confirmed create.
   await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('pwa-core-vault:'+fresh);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('test database deletion blocked'));});
@@ -322,7 +347,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));

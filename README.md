@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15 door opdrachtgever geautoriseerd: opt-in transactionele IndexedDB-opslag. [Ontwerp en werkpakketten](docs/INDEXEDDB-VAULT-STORAGE.md). M1 CI 47350600431 groen (246/246, 22 checksums, beide Chromium-proeven), geïsoleerde grote record duurzaam opgeslagen. M2a CI 47351690782 groen; M2b CI 47352705007 groen; M3a CI 47353687324 groen (246/246, 23 checksums); M3b.1 duurzame gevalideerde sync en wachtwoordwijziging, nieuwe CI vereist. Geen actieve backendselectie, geen productiegebruik.
+- D33 / PT-D15 door opdrachtgever geautoriseerd: opt-in transactionele IndexedDB-opslag. [Ontwerp en werkpakketten](docs/INDEXEDDB-VAULT-STORAGE.md). M1 CI 47350600431 groen (246/246, 22 checksums, beide Chromium-proeven), geïsoleerde grote record duurzaam opgeslagen. M2a CI 47351690782 groen; M2b CI 47352705007 groen; M3a CI 47353687324 groen (246/246, 23 checksums); M3b.1 CI 47355324441 groen (246/246, beide Chromium-proeven); M3b.2 geauthenticeerde referentie-/stresswrites met heropening, nieuwe CI vereist. Geen actieve backendselectie, geen productiegebruik.
 
 ## Principes
 
