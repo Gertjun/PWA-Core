@@ -80,7 +80,7 @@ async function upload(gh, sha, message, revision, signal) {
   if (vault.getRevision() !== revision || vault.getPersistedRevision() !== revision) throw new ConflictError();
   vault.assertValidPayload?.();
   const newSha = await gh.putFile(vault.getEnvelope(), sha, `${appName}: ${message}`);
-  vault.markSynced(newSha, revision);
+  await vault.markSynced(newSha, revision);
 }
 
 async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity, signal }) {

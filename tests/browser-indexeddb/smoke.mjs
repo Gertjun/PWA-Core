@@ -242,10 +242,90 @@ try{
   await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
   check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
   missing.close();await deletionHandle.release();
-  return {authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  // Two real IndexedDB sessions, same synthetic data key, mock network.
+  // Remote upload must match the last durable encrypted snapshot exactly.
+  const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
+  const syncSettings={owner:'fixture-only',repo:'never-real',branch:'main',path:'synthetic.json',token:'synthetic-only'};
+  const valid=d=>d?.schema===1&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string');
+  const merge=(a,b)=>({schema:1,entries:[...new Set([...a.entries,...b.entries])].sort()});
+  const sessionOptions={kdfIterations:100000,password:pw,validatePayload:valid,reconcilePayload:merge,restoreMode:'merge',
+    summarizeRestore:(a,b,c)=>[{label:'Registraties',value:c.entries.length}]};
+  const seedStorage=memory(),seed=createVault({storagePrefix:'d33-sync-seed',storage:seedStorage,kdfIterations:100000,validatePayload:valid});
+  await seed.create(pw,{schema:1,entries:['base']});
+  const seedEnvelope=seedStorage.getItem('d33-sync-seed:vault');
+  const stageClient=async prefix=>{
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock(),backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    try{
+      const opt={storage:localStorage,hasSession:gate.hasSessionLock};
+      const snapshot={envelope:seedEnvelope,sync:null,device:null,deviceId:crypto.randomUUID()};
+      const verify=async s=>JSON.stringify(await seed.decryptRemote(JSON.parse(s.envelope)))===JSON.stringify(seed.getData());
+      await backend.stageFresh({...opt,snapshot,verify});await backend.activateFresh({...opt,verify});
+    }finally{backend.close();await held.release();}
+  };
+  await stageClient('d33-sync-a');await stageClient('d33-sync-b');await seed.dispose();
+  const aOptions={...sessionOptions,storagePrefix:'d33-sync-a'},bOptions={...sessionOptions,storagePrefix:'d33-sync-b'};
+  const sa=await openIndexedVaultSession(aOptions),sb=await openIndexedVaultSession(bOptions);
+  let remote=null,serial=0,puts=0,gets=0,client='d33-sync-a',failPut=false,abortAfterPut=null;
+  const nativeFetch=globalThis.fetch;
+  globalThis.fetch=async(url,opt)=>{
+    check(url===networkOrigin+(opt.method==='GET'?'?ref=main':''),'unexpected network target');
+    check(opt.headers.Authorization==='Bearer synthetic-only','unexpected credential');
+    if(opt.method==='GET'){
+      gets++;return remote?Response.json({sha:remote.sha,encoding:'base64',content:btoa(JSON.stringify(remote.envelope))}):new Response(null,{status:404});
+    }
+    check(opt.method==='PUT','unexpected method');puts++;
+    const body=JSON.parse(opt.body),candidate=JSON.parse(atob(body.content));
+    const storage=await openIndexedVaultStorage({storagePrefix:client});
+    try{
+      const saved=await storage.read();
+      check(JSON.stringify(JSON.parse(saved.snapshot.envelope))===JSON.stringify(candidate),'PUT precedes durable commit');
+      check(JSON.parse(saved.snapshot.sync).dirty===true,'PUT not durably dirty');
+    }finally{storage.close();}
+    if(failPut){failPut=false;return Response.json({message:'Synthetic conflict'},{status:409});}
+    if((body.sha??null)!==(remote?.sha??null))return Response.json({message:'Synthetic conflict'},{status:409});
+    remote={sha:'synthetic-'+(++serial),envelope:candidate};
+    abortAfterPut?.abort();
+    return Response.json({content:{sha:remote.sha}});
+  };
+  const sync=async(v,prefix,signal)=>{client=prefix;return v.syncNow({settings:syncSettings,merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',signal});};
+  try{
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    const beforeSync=sa.beginDataUpdate();
+    const update=(v,entries)=>v.commitDataUpdate(v.beginDataUpdate(),{schema:1,entries});
+    await update(sa,['base','A']);await update(sb,['base','B']);
+    await sync(sa,'d33-sync-a');failPut=true;await sync(sb,'d33-sync-b');await sync(sa,'d33-sync-a');
+    check(JSON.stringify(sa.getData().entries)==='["A","B","base"]','merged data mismatch');
+    check(JSON.stringify(sb.getData().entries)===JSON.stringify(sa.getData().entries),'clients diverged');
+    await rejects(sa.commitDataUpdate(beforeSync,{schema:1,entries:['stale']}),'StaleDataUpdateError');
+    const beforePassword=sa.getEnvelope();
+    await rejects(sa.changePassword('wrong','Synthetic new password'),'WrongPasswordError');
+    check(JSON.stringify(sa.getEnvelope())===JSON.stringify(beforePassword),'wrong password wrote');
+    await sa.changePassword(pw,'Synthetic new password');
+    check(JSON.stringify(sa.getEnvelope().wrappedKey)!==JSON.stringify(beforePassword.wrappedKey),'password wrapping not changed');
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    // Abort after remote commit, before local sync acknowledgement. The
+    // old durable dirty state must remain and retry can reconcile.
+    await update(sa,['A','B','base','C']);
+    const abort=new AbortController();abortAfterPut=abort;
+    let cancelled=false;try{await sync(sa,'d33-sync-a',abort.signal);}catch(e){cancelled=e.name==='AbortError'||e.code==='ABORTED';}
+    abortAfterPut=null;check(cancelled,'post-PUT abort not reported');
+    const observer=await openIndexedVaultStorage({storagePrefix:'d33-sync-a'});
+    try{check(JSON.parse((await observer.read()).snapshot.sync).dirty===true,'aborted ack marked clean');}finally{observer.close();}
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    check(sa.getData().entries.includes('C')&&sb.getData().entries.includes('C'),'retry lost event');
+    await sa.close();await sb.close();
+    await rejects(openIndexedVaultSession(aOptions),'WrongPasswordError');
+    await rejects(openIndexedVaultSession(bOptions),'WrongPasswordError');
+    const reopenedA=await openIndexedVaultSession({...aOptions,password:'Synthetic new password'});
+    const reopenedB=await openIndexedVaultSession({...bOptions,password:'Synthetic new password'});
+    check(JSON.stringify(reopenedA.getData().entries)===JSON.stringify(reopenedB.getData().entries),'durable reopen mismatch');
+    check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
+    await reopenedA.close();await reopenedB.close();
+  }finally{globalThis.fetch=nativeFetch;}
+  return {syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
- console.log('D33_STORAGE_M3A '+JSON.stringify(result));
- console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session; no shell/sync integration');
+ console.log('D33_STORAGE_M3B '+JSON.stringify(result));
+ console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session with durable sync and password change; no shell integration');
  await context.close();
 }finally{await browser.close();}

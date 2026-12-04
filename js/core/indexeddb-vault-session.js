@@ -1,8 +1,9 @@
-// D33 M3a: explicit opt-in authenticated session over an already active
-// marked record. Not wired to the shell, pairing, sync or passkey APIs yet.
+// D33 M3b: explicit opt-in authenticated session over an already active
+// marked record. Not wired to the shell, pairing or passkey APIs yet.
 // The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
 // in-memory Storage. Only this boundary acknowledges durable writes.
 import {createVault,assertJsonValue} from './vault-factory.js';
+import {createSync} from './sync-factory.js';
 import {createSessionLock} from './session-lock-factory.js';
 import {openIndexedVaultStorage,IndexedVaultStorageError,StorageRevisionConflictError} from './indexeddb-vault-storage.js';
 const same=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
@@ -62,6 +63,8 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   async function persistCandidate(signal){
     await core.flush();requireOpen();
+    if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+    await checkCurrent(signal);
     const next=snapshot();
     if(!same(next,durable.snapshot)){
       pending=true;
@@ -111,6 +114,36 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   function updateDeviceSettings(mutator,{signal}={}){
     return mutate(()=>core.updateDeviceSettings(mutator),signal);
   }
+  function changePassword(current,next,{signal}={}){
+    return mutate(()=>core.changePassword(current,next),signal);
+  }
+  function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
+    const config=cloneJson(settings);
+    return mutate(async()=>{
+      // Private adapter: the generic validated sync engine can see only
+      // the Core methods it needs, with async durability on flush/ack.
+      const adapter={
+        flush:()=>persistCandidate(signal),
+        getEnvelope:core.getEnvelope,getRevision:core.getRevision,
+        getPersistedRevision:core.getPersistedRevision,
+        assertValidPayload:core.assertValidPayload,hasPayloadValidator:core.hasPayloadValidator,
+        decryptRemote:core.decryptRemote,planValidatedSync:core.planValidatedSync,
+        commitValidatedSync:async(...args)=>{
+          signal?.throwIfAborted();await checkCurrent(signal);
+          const installed=await core.commitValidatedSync(...args);
+          if(installed)await persistCandidate(signal);
+          return installed;
+        },
+        markSynced:async(...args)=>{
+          // A remote PUT may have succeeded even if acknowledgement fails.
+          // Keep the durable dirty snapshot until local acknowledgement.
+          signal?.throwIfAborted();await checkCurrent(signal);
+          core.markSynced(...args);await persistCandidate(signal);
+        }
+      };
+      return createSync({vault:adapter,appName}).syncNow({settings:config,merge,migrate,schemaVersion,signal});
+    },signal);
+  }
   function retryFlush({signal}={}){
     return exclusive(async()=>{
       try{await checkCurrent(signal);if(core.getStorageStatus().pending)await core.retryFlush();await persistCandidate(signal);return {durableRevision:durable.revision};}
@@ -132,5 +165,5 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
+    changePassword,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
 }
