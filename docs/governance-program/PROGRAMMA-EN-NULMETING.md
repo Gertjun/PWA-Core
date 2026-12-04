@@ -228,3 +228,80 @@ Alle 22 norm-ID's zijn **voorstelidentificaties**, geen vervanging van bestaande
 Opnieuw gezocht naar eerdere exacte ChatGPT-instructies. Eerdere afleveringen van drie compacte sets zijn bekend, maar geen volledige verifieerbare tekst van de actuele instellingen teruggevonden. Eerdere gemelde lengtes niet gebruiken als bewijs; WP6 meet de daadwerkelijk opgeleverde tekst. Geen instelling gewijzigd. Voor zover beschikbaar is de broninventaris gereed; live vergelijking met oude projectinstellingen blijft expliciete beperking. De huidige Governance-opdracht en de repositorybronnen zijn voldoende om WP2/3 inhoudelijk te ontwerpen; WP6 zal ontbrekende sets uit de geaccepteerde bronnen opstellen en eventuele nog aangeleverde oude tekst vergelijken.
 
 Voorlopig WP1 A/C/D gereed volgens eerder voorgestelde vijf gelijke deelcriteria; B op norm-/documentniveau uitgewerkt inclusief release- en acceptatiereconciliatie, nog finale volledigheidscontrole op bronsecties en expliciete restlijst; E onafhankelijke review open. Conservatief blijft 3/5 = 60% WP1 voorlopige werkoplevering, 9% programma; geen formeel geaccepteerde voortgang. Niet verhogen op basis van aantal gelezen documenten. GOV-P01–P06 blijven voorstel. Volgende poort: finale bron-/tracecontrole, onafhankelijke documentreview op exacte governancehead en voorstel WP1/WP2. Geen CI-workflow gestart, geen PR/merge/publicatie, geen wijziging aan actieve app-/Core-PR's, geen productiegegevens of SyncData-inhoud benaderd.
+
+
+## WP1 — finale broncontrole en acceptatiekandidaat (4 december 2026)
+
+Status: inhoudelijke nulmeting gereed voor afzonderlijke review; WP1 nog niet onafhankelijk inhoudelijk gevalideerd of formeel geaccepteerd. Deze sectie vervangt eerdere *actuele status* en voortgangspercentages, niet historische momentopnamen. Basis Core-main 5feed396cb7c96a2afdd6268599d7e39b72c26d2 blijft ongewijzigd.
+
+### Laatste herpeiling en bronregister
+
+Core-main en officiële immutable v1.8.0, Core PR #78 en issue #68, Template-main en vijf bestaande app-main refs ongewijzigd sinds vorige peiling. Drie nieuwe apps hebben nog steeds concept-PR #1; hun main-refs zijn ongewijzigd en ontwikkelheads zijn doorgeschoven:
+
+| Repo | Actuele ontwikkelhead bij finale peiling | Core-lock | README-status | Onafhankelijke runconclusie |
+|---|---|---|---|---|
+| Films-Series-Backlog | 31b2d15fab32124267bd9629b5f7f8a630657b66 | 1.8.0 | 0.17.0, fase 4 gestart, fase 0–3 formeel geaccepteerd | 47320171986 success |
+| Project-Tracker | 5f326a7df7e446832d5fac38d65c2e40b26b32fd | 1.8.0 | 0.1.0, fase 0 geaccepteerd, fase 1 kandidaat, pairing-validatie nog vereist volgens README | 47319408297 success |
+| Chemical-Engineering-Toolbox | 4521f55eabe023c8c089599e9e0bd6c7557cac96 | 1.8.0 | 0.2.2, fase 0–1 geaccepteerd (20%), fase 2 kandidaat, geen formeel vrijgegeven methoden | 47320354904 success |
+
+Runconclusies zijn metadata op genoemde heads, geen nieuwe appacceptatie of garantie dat iedere step is uitgevoerd. Core-lockverdeling zes op 1.6.0 en drie op 1.8.0. Geen actuele appwijziging door Governance. Herpeil vóór elke toekomstige wijziging, bevries nulmeting op de hier genoemde refs.
+
+Geautomatiseerde bronbestandscontrole: voor tien exacte Git-trees (niet afgekapt) is een vooraf geselecteerde set van 119 norm-, domein-, beleid-, status- en workflowbronpaden gecontroleerd op blob-aanwezigheid; 119/119 aanwezig, 0 ontbrekend. Dit is directe GitHub API verificatie, niet een algehele linkcrawl of onafhankelijk semantisch oordeel. Bronregister hieronder; elk pad hoort bij de expliciete hoofd-/ontwikkelref hierboven of eerder in deze nulmeting. Gebruik repo + volledige SHA + pad voor stabiele verwijzing; geen afhankelijkheid van een bewegende ontwikkelbranch.
+
+| Repo | Aantal | Gecontroleerde bronpaden |
+|---|---:|---|
+| PWA-Core | 26 | README.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md; docs/ARCHITECTURE.md, CONTRACTS.md, RELEASING.md, PLATFORM-ACCEPTANCE.md, APP-ACCEPTANCE-MATRIX.md, APP-PAYLOAD-VALIDATION.md, HISTORY-RECONCILIATION.md, MERGE-RESTORE.md, MULTI-VAULT-DESIGN.md, STORAGE-WRITE-QUEUE-DESIGN.md; docs/improvement-program/{ACCEPTATIE-EN-RISICOS,FASE-1,FASE-2,WP9-AUDIT-INTEGRITEIT,WP9-PRESTATIES-DOCUMENTATIE,WP9-HERSTEL-COMPATIBILITEIT,DEFINITIEF-ACCEPTATIEVOORSTEL,VRIJGAVE-ZONDER-VOORAFGAANDE-PRAKTIJKTEST}.md; tests/acceptance/README.md, tests/browser-pairing/README.md; .github/workflows/test.yml |
+| PWA-Template | 11 | README.md, CLAUDE.md, DECISIONS.md, CHANGELOG.md; docs/{ONTWIKKELSTANDAARD,PWA-CORE-CONTRACTS,PWA-CORE-ARCHITECTUUR,SHARED-CORE,STARTPROMPT,CLAUDE-INSTRUCTIES}.md; .github/workflows/test.yml |
+| Cryptotracker | 11 | README.md, ARCHITECTUUR.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md, tests/README.md; docs/{MOBILE-FIRST-DESIGN,FINANCIAL-REFERENCE-CASES,PWA-FASE-8}.md; .github/workflows/tests.yml |
+| Energieverbruik | 8 | README.md, ARCHITECTUUR.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md, docs/PWA-FASE-5.md, .github/workflows/test.yml |
+| Vaste-Lasten | 9 | README.md, ARCHITECTUUR.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md, docs/PWA-PILOT-FASE-4.md, tests/README.md, .github/workflows/tests.yml |
+| Games-Backlog | 9 | README.md, ARCHITECTUUR.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md, docs/PWA-FASE-6.md, docs/WP6.10-HISTORIE-ONTWERP.md, .github/workflows/test.yml |
+| MW4-CAMO | 9 | README.md, ARCHITECTUUR.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md, docs/PWA-FASE-7.md, docs/CAMO-AUDIT.md, .github/workflows/tests.yml |
+| Films-Series-Backlog | 12 | README.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, AGENTS.md; docs/phase-0/{DECISIONS,PROGRESS,VALIDATION}.md; docs/{phase-2,phase-3,phase-4}.md; .github/workflows/test.yml |
+| Project-Tracker | 12 | README.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, AGENTS.md; docs/phase-0/{DECISIONS,PROGRESS,VALIDATION,HISTORY,PLANNING-ANALYTICS}.md; docs/phase-1.md; .github/workflows/test.yml |
+| Chemical-Engineering-Toolbox | 12 | README.md, DECISIONS.md, ROADMAP.md, CHANGELOG.md, CLAUDE.md; docs/phase-0/{DECISIONS,PROGRESS,VALIDATION,SOURCES}.md; docs/phase-1/PROGRESS.md, docs/phase-2/PROGRESS.md; .github/workflows/test.yml |
+
+Padnotatie met accolades is een compacte opsomming, niet een letterlijk pad; alle paden afzonderlijk gecontroleerd. SyncData buiten inhoudelijke scan gehouden. Bronindex is geselecteerd op governance-relevantie; volledige Git-documentbomen zijn eerder geïnventariseerd. Niet ieder historisch document, iedere appfunctie of elke testregel opnieuw geaudit.
+
+### Nadere traceerbaarheid van overlap en unieke regels
+
+Directe inhoudsvergelijking Core CONTRACTS (388 regels) versus Template PWA-CORE-CONTRACTS (257 regels): 158 verschillende niet-lege, getrimde regels uit beide bestanden komen exact overeen. Template mist Core-secties 3.1.1 schrijfrevisies/tabbladexclusiviteit, 4.3 optionele syncdetails, multi-vault, apparaatkoppeling v2/v3 en optionele reconciliatie. Het oude document beschrijft release-extractie en pinning als nog niet ingericht. Core ARCHITECTURE (91 regels) en Template PWA-CORE-ARCHITECTUUR (79 regels) zijn geen byte-identieke documenten; laatstgenoemde bevat oude v1.0.0- en niet-gepinde setupstatus. Ook Core CONTRACTS bevat historische momentopnamen en een oude kandidaatstatus; normindex moet exacte release-/contracttoepasselijkheid scheiden van historisch bewijs. Geen blind verwijderen of nieuwste main-contract aan oudere afnemer opleggen. Behoud eventuele unieke Template-setupcriteria en historische bewijsstatus via bronpin en expliciete voor/na-trace in WP3/4. G01/G02/G03 en G18 bevestigd. Zeven exacte blobduplicaten en 14 extra exemplaren eerder vastgesteld; aantallen zijn momentopname, opnieuw meten vóór appintegratie.
+
+Aanvullende domeintrace op relevante bronsecties:
+- Crypto docs/FINANCIAL-REFERENCE-CASES.md F01–F12 e.a.: onafhankelijke fictieve referenties, ontbrekende koersen/onbekende waarde, FIFO per portefeuille, kasstromen en historische BTC-factor; het documentkopje testontwerp is historisch, uitvoering via gekoppelde tests/acceptatie. D3/D70–D74/D90 behouden; geen financiële uitkomst uit CI-status afleiden.
+- Energie ARCHITECTUUR, D2–D10/D18/D29–D31/D37–D46, PWA-FASE-5: bronprioriteit, vaste IDs, negatieve meting niet automatisch ongeldig, kalender-/tariefgrenzen en bestaande kwaliteitsmeldingen. D3-beperking uit Improvement behouden.
+- VL ARCHITECTUUR, D1/D2/D6–D16/D21, PWA-PILOT-FASE-4: kluisscheiding, prijs-/perioderekenregels, DATA_NEEDS en oudere client schrijfblokkade. D4 uit Improvement expliciet behouden.
+- Games docs/WP6.10-HISTORIE-ONTWERP.md secties 1–6: alleen ontwerp, schema-10 niet geautoriseerd; geen nul of gereconstrueerde historie vóór betrouwbare observatie. D2 uit Improvement uitstel behouden.
+- MW4 docs/CAMO-AUDIT.md Resultaten/Open/Controlelijst: bronconflicten niet automatisch overschrijven, onafhankelijke in-game bevestiging afzonderlijk, stabiele catalogus-ID's en D15/D16 vrijspeelregels behouden.
+- Films hoofd-DECISIONS D11–D15 en fase-0 D01–D10: immutable events, optionele bronprovider/licentie/BYOK, bekende vs onbekende observaties, causale collectie-identiteit, geen stil terugrollen, privacybeperking D14 (volledige gegevensverzameling bewust wissen; geen per-record permanente erasure in deze release). Geaccepteerde fase-3 status volgens actuele README; fase-4 niet geaccepteerd.
+- PT fase-0 DECISIONS PT-D01–12, HISTORY en PLANNING-ANALYTICS: fase-0 acceptatie vastgelegd in PROGRESS op fed524b32a1abc102ddf8d9b11246f44ddc3cb10; causaliteit/atomaire commandogrens, bevroren baseline, geplande/werkelijke/formele voortgang apart, onbekend niet nul, expliciete CPM/EVM/portabiliteit/privacygrenzen, geen teamserver of GitHub write. Geen impliciete nieuwe faseacceptatie.
+- Chemical fase-0 ET-D01–10, SOURCES/VALIDATION en fase-2 PROGRESS: geaccepteerd ontwerp, pure SI dimension/quantityKind engine, affine/contextuele eenheden en expliciete invoer, bron/editie/licentie en modelbereik per methode, onafhankelijke referentiegevallen/toleranties, immutable opgeslagen methodeversies, geen stille herberekening, geen impliciete eigenschappen of veiligheidskritische certificering. Fase 2 kandidaat, geen methodevrijgave op basis van groen CI. Domeinbesluiten blijven lokaal.
+
+G23 middel: PT en Chemical fase-0 DECISIONS-koppen/intro's noemen voorstellen of niet geaccepteerd ondanks latere formele fase-0 acceptatie in PROGRESS. Historische voorstellen behouden en actuele status expliciet verwijzen naar acceptatierecord; geen concurrerende correctie in actieve app-PR. De eerdere inventaris heeft nu G01–G23, deels verklaard/gereconcilieerd, geen geautomatiseerde sluiting van risico's.
+
+### WP1 bronvolledigheid en overgangscriteria
+
+Voor WP1 is het vereiste detailniveau een inventarisatie op norm-, document- en domeinbesluitniveau; een volledige paragraaf-voor-paragraaf vóór/na-trace is pas uitvoerbaar zodra in WP3–5 concrete wijzigingen worden voorgesteld. Elke kandidaat moet dan aantonen dat alle geaccepteerde regels van elk geraakt bronbestand behouden blijven, inclusief lokale afwijkingen; onbekende bronstatus of ontbrekende unieke regel blokkeert verwijdering. Dit is fasering van bewijs, geen versoepeling van acceptatie- of veiligheidscriteria. Alle WP1 hoofdthema's uit de opdracht gedekt in N01–N22. Verdere detailinventaris indien reviewer lacune vindt.
+
+Projectinstructies: persoonlijke-contextzoekopdracht op eerdere sets leverde geen volledige exacte teksten op; actuele instellingen niet toegankelijk aangetoond. Governance-projectinstructies zelf beschikbaar; broninventaris van de repo-instructies en domeinregels is gereed. Geen exacte oude instructielengtes claimen. WP6 stelt 11 nieuwe sets op uit geaccepteerde bronnen, programmatisch gemeten; opdrachtgever vergelijkt desgewenst met actuele instellingen. Eventuele nog niet zichtbare lokale harde eis expliciet meenemen vóór definitieve acceptatie van die set. Geen instelling gewijzigd.
+
+| WP1-criterium | Status | Bewijs / beperking |
+|---|---|---|
+| A Repository-/release-/branch-/PR-/issue-/CI-/pin-inventaris | Gereed op genoemde momentopnamen | 10 technische repos, SyncData alleen beleid; historische T6 en actuele refcontrole |
+| B Document- en besluittrace | Inventarisatielevering gereed | 119/119 geselecteerde bronpaden aanwezig, 22 normcategorieën, acht domeintraces, oude/actuele bronstatus gescheiden; concrete migratietrace per gewijzigd bestand volgt in WP3–5 |
+| C Duplicatie/conflicten/risico's | Gereed voor review | G01–G23, zeven byte-identieke documenten; status en maatregelen, geen risico als opgelost boeken zonder bewijs |
+| D ChatGPT-instructie-inventaris voor zover beschikbaar | Gereed met beperking | repo-instructies en drie eerdere concepten bekend, exacte live tekst niet beschikbaar; WP6 bewaart geaccepteerde domeinregels |
+| E Onafhankelijke documentreview en acceptatievoorstel | Open | voorstel hieronder gereed; geautomatiseerde bron-/diffchecks uitgevoerd; afzonderlijke inhoudelijke reviewer niet beschikbaar binnen uitvoerende chat |
+
+Gewichten voorstel ongewijzigd 15/15/20/10/20/15/5. Voorlopig 4/5 WP1 deelcriteria als werkoplevering = 80% WP1 = 12 procentpunten totaal; formeel 0%. Geen onafhankelijk gevalideerd WP1-PASS. E blijft open, WP2 niet formeel gestart. WP1 15% pas na afzonderlijke review en expliciet akkoord. Bij reviewbevinding aanvullen vóór acceptatie.
+
+### Eerste ontwerp- en acceptatievoorstel — klaar voor onafhankelijke review
+
+Verzoek reviewer: toets onafhankelijk aan de oorspronkelijke Governance Program-opdracht WP1 en bevoegdheden, niet aan de eigen conclusies van de auteur. Lees dit document op exacte kandidaat-SHA (na commit doorgegeven), Core-main basis 5feed396cb7c96a2afdd6268599d7e39b72c26d2 en bronrefs. Controleer:
+1. Scope en actualiteit: tien technische repos, drie actieve app-PR's en Core #78; SyncData alleen beleidsmatig, MES uitgesloten; snapshots niet als huidige status presenteren zonder herpeiling.
+2. Brontrace: N01–N22 alle thema's, steekproeven plus risicogerichte volledige vergelijking van bronnen met hoge impact (pin, data/credentials/restore, CI, acceptatie, domeinwetenschap). G01–G23 onderbouwd, geen nieuwe norm als geaccepteerd voorgesteld. Ontbrekende bron of wezenlijke afspraak expliciet benoemen.
+3. Bewijs: #74 akkoord, #71 T6, run/job 47217726115/144651546996 (404/404, 5/5, scopebeperking), D29 #77 officiële tag en code, #78 afwijking, WP6.10 en T5/WP9.6/WP9.10 open. Geen testbewijs fabriceren.
+4. Ontwerpvoorstellen GOV-P01–P06: eigenaarschap, centraal normregister en lokale afwijkingen, releasegebonden contractreferentie versus actueel beleidsregister, doc-only controle zonder verplichte checks te verzwakken, projectindeling en integratievolgorde. Toets gewichten en exitcriteria op volledigheid, expliciete bevoegdheden en kostenefficiëntie.
+5. Exacte diff Core-main versus kandidaat: uitsluitend governancedocumentatie toegevoegd; geen gewijzigde runtime/workflows, bestaande documenten, tags, instellingen of productiegegevens. Verifieer exacte kandidaat, tree en base; geen tests/merge/PR/publicatie door reviewer. Geef PASS/FAIL per criterium, bevindingen met bronpad/ref/impact en restbeperkingen. Geen heruitvoering van reeds exact aangetoond runtimebewijs nodig.
+
+Na onafhankelijke positieve review: opdrachtgever accepteert WP1 op exacte kandidaat-SHA inclusief nulmeting, 23 bevindingen, 22 normcategorieën, bronbeperkingen, gewichten en WP-exitcriteria; start WP2 voor uitwerking GOV-P01–P06 als voorstellen. Niet tegelijk WP2-ontwerp formeel accepteren zonder diens volledige uitwerking. Geen merge, tag/release, Pages, repository-instellingen, runtimewijziging, branch-/PR-opruiming of SyncData-mutatie geautoriseerd. Geen nieuwe CI of PR gestart vanwege huidige Core PR-workflow; onafhankelijke read-only review kan op commit/tree plaatsvinden. Reviewresultaat afzonderlijk vastleggen met referentie naar beoordeelde commit; nieuwe inhoudelijke wijzigingen opnieuw beoordelen.
