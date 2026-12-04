@@ -31,3 +31,6 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #7 **Vaste Lasten: schil uit Core** — Vaste Lasten gebruikt nog een eigen kopbalk, navigatie en eigen lettertypes (van Google Fonts, een externe bron). Volgens D23 overstappen op `css/base.css` als laag en `createNav()`, in een eigen PR in Vaste Lasten.
 - #8 **Contrast actief nav-item in lichte thema's** — Met een blauwe accentkleur haalt de tekst van het actieve nav-item op de lichte achtergrond geen 4,5:1 (gezien in Cryptotracker, opgelost met `--accent-text`). Nagaan of Energieverbruik, Games Backlog en MW4 in het lichte thema ook te weinig contrast hebben en zo nodig een veilige standaard in `css/base.css`.
 - #5 **Platformgegevens vastleggen** — Bij platformtests de exacte OS- en browserversies, apparaatmodellen en Windows-authenticatorbuild registreren (zie `docs/PLATFORM-ACCEPTANCE.md`).
+
+## App-specifieke apparaatinstellingen en sessie-lifecycle
+- D31 / Films D17: [contract](docs/APP-DEVICE-SETTINGS.md), afzonderlijke 1.9.0-kandidaat. Onafhankelijke CI, review, integratiecoördinatie met D30 (#79), daarna afzonderlijke merge/release-toestemming. Geen ontvangende apps gewijzigd.

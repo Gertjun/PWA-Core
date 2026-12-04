@@ -183,3 +183,7 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 - Opdrachtgever akkoord met centrale ontwikkeling; `restoreMode:'merge'` vereist validator en reconciliatie. De actuele envelope/wrapping, datasleutel en device settings blijven behouden; backupwachtwoord dient uitsluitend voor ontsleuteling van de bron. Shell toont overeenkomstige bevestiging en succesmelding. Default replace blijft compatibel. Force-sync behoudt huidige wrapping, onleesbare remote blijft fail-closed. Geen merge of publicatie zonder apart akkoord. Zie [contract](docs/MERGE-RESTORE.md).
 
 - **Technische acceptatie:** opdrachtgever accepteert op 4 december 2026 exact `f74e42715d427130e6f9c208b437ec35c3ee3fea`, PR #77, inclusief D29, onafhankelijk testbewijs en beperkingen. Toestemming uitsluitend voor voorbereiding definitieve releasekandidaat en eindvalidatie. Geen merge, tag of publicatie zonder nieuw expliciet akkoord.
+
+### D31 – Optionele app-specifieke device-settingsmutator en externe request lifecycle (Films D17)
+- **Besluit:** opdrachtgever heeft D17 en centrale backwards-compatible uitbreiding geautoriseerd. Eén geserialiseerde device-settings read-modify-write-poort; bestaande API blijft, nieuw app-namespacecontract; sessie-/privacygebonden AbortSignal. Geen eigen providerlogica in Core. Zie [contract](docs/APP-DEVICE-SETTINGS.md).
+- **Release:** 1.9.0-kandidaat naast D30 PR #79; afzonderlijke branch en beoordeling. Geen merge/release zonder afzonderlijk akkoord; geen andere appmigraties.

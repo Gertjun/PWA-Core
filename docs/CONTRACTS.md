@@ -385,3 +385,6 @@ Een app is pas gemigreerd als tests aantonen dat alleen de noodzakelijke GitHub 
 `APP.reconcilePayload` / `createVault({reconcilePayload, validatePayload})`: zie [D28 contract en routes](HISTORY-RECONCILIATION.md). Geen wijziging voor bestaande callers zonder hook.
 
 `APP.restoreMode` / `createVault({restoreMode:'merge',validatePayload,reconcilePayload})`: opt-in, default `replace`. Zie [D29](MERGE-RESTORE.md). `sameKey` vergelijkt bron met actieve sleutel; merge retourneert tevens `mode:'merge',activeKeyChanged:false`. Bestaande callers houden oude resultaatvorm.
+
+## App-specifieke lokale instellingen en externe requests (D31)
+Zie [APP-DEVICE-SETTINGS](APP-DEVICE-SETTINGS.md). Optioneel `ctx.getAppDeviceSettings()`, `ctx.updateAppDeviceSettings(syncMutator)` en `ctx.getExternalRequestSignal()`. De gereserveerde namespace wordt door legacy shell-setters beschermd; geen claim van isolatie tegen eigen vertrouwde same-origin JavaScript. Een provider moet het verkregen signal vóór verzoek én na iedere await controleren, late resultaten en geheugencache bij abort wissen. De Core start geen externe providerverzoeken.

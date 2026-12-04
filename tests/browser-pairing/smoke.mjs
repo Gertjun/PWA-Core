@@ -15,7 +15,7 @@ const app = `export const app = {
   initialData:()=>({schema:1,marker:${JSON.stringify(marker)},modifiedAt:1712345678000}),
   getMutationTimestamp:data=>data.modifiedAt,
   migrate:d=>d, merge:(a,b)=>({...b,...a}),
-  render(root,ctx){root.textContent=ctx.data.marker;}
+  render(root,ctx){globalThis.fixtureContext=ctx;root.textContent=ctx.data.marker;}
 };`;
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) });
@@ -378,6 +378,41 @@ try {
   await visible(restorePage,'#screen-app');
   await restorePage.context().close();
   console.log('PASS: merge restore browser confirmation, retained password and combined data');
+  stage='app-specific settings and external session';
+  const secured=await makePage({mergeRestore:true});
+  await secured.goto(origin);await visible(secured,'#form-setup-new');
+  await secured.locator('#form-setup-new [name=password]').fill(password);
+  await secured.locator('#form-setup-new [name=confirm]').fill(password);
+  await secured.locator('#form-setup-new button[type=submit]').click();await visible(secured,'#screen-app');
+  await secured.evaluate(async()=>{
+    const ctx=globalThis.fixtureContext;
+    await ctx.updateAppDeviceSettings(()=>({token:'synthetic-provider-only'}));
+    await Promise.all([ctx.updateAppDeviceSettings(s=>({...s,region:'NL'})),ctx.updateAppDeviceSettings(s=>({...s,enabled:true}))]);
+    const old=await ctx.getDeviceSettings();
+    await ctx.updateAppDeviceSettings(s=>({...s,region:'BE'}));
+    await ctx.setDeviceSettings({...old,autoLockMinutes:10});
+    const result=await ctx.getAppDeviceSettings();
+    if(result.region!=='BE'||!result.enabled||result.token!=='synthetic-provider-only')throw Error('Namespace lost');
+    globalThis.oldSignal=ctx.getExternalRequestSignal();
+    if(oldSignal.aborted)throw Error('Expected active signal');
+    window.dispatchEvent(new Event('pagehide'));
+    if(!oldSignal.aborted||!ctx.getExternalRequestSignal().aborted)throw Error('Pagehide not aborted');
+    window.dispatchEvent(new Event('pageshow'));
+    globalThis.nextSignal=ctx.getExternalRequestSignal();
+    if(nextSignal.aborted||nextSignal===oldSignal)throw Error('Expected new signal');
+  });
+  await secured.locator('#auto-lock').evaluate(el=>{el.value='5';el.dispatchEvent(new Event('change'));});
+  await secured.waitForFunction(async()=> (await (await import('/js/core/vault.js')).getDeviceSettings()).autoLockMinutes===5);
+  assert.equal(await secured.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).token),'synthetic-provider-only');
+  await secured.locator('#btn-lock').click();await visible(secured,'#form-unlock');
+  assert.equal(await secured.evaluate(()=>globalThis.nextSignal.aborted),true);
+  await secured.waitForFunction(async()=> !(await import('/js/core/vault.js')).isUnlocked());
+  await secured.locator('#form-unlock [name=password]').fill(password);
+  await secured.locator('#form-unlock button[type=submit]').click();await visible(secured,'#screen-app');
+  assert.equal(await secured.evaluate(async()=> (await globalThis.fixtureContext.getAppDeviceSettings()).region),'BE');
+  assert.equal(await secured.evaluate(()=>globalThis.fixtureContext.getExternalRequestSignal().aborted),false);
+  await secured.context().close();
+  console.log('PASS: app device namespace survives legacy and Core writes, external signals abort on pagehide and lock');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');
