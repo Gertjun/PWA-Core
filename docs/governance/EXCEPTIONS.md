@@ -30,7 +30,7 @@ Bron en actuele verificatiestatus uit WP1 R02 per IR-ID; onderstaande verwijzing
 | IR07 | N19/N14, Template main | Template/opdrachtgever, WP4/7 | WP1 live metadata onbeschermd, geen rulesets; opnieuw verifiëren vóór voorstel, instelling alleen met expliciete toestemming |
 | IR08 | N18/N22, externe Claude-kopieën | G/opdrachtgever, WP6/7 | toegang en actualiteit niet vastgesteld; verifiëren of expliciet buiten gebruik verklaren, geen ongevraagde sync |
 
-G01–G23: status, prioriteit en maatregelen blijven in WP1 en WP2-trace; WP3 maakt index/werkafspraken, maar sluit deze bevindingen niet automatisch. R01–R04 geaccepteerd; R04.1 geregistreerd met reproduceerbaar erratum, gerichte review open. Core #68, #78 en D31-kandidaten blijven buiten governance-runtimebevoegdheid; geen issue-/PR-sluiting. Verwijzing naar actuele repo en eigenaar bij WP4/5, geen kopie van alle lokale open wensen.
+G01–G23: status, prioriteit en maatregelen blijven in WP1 en WP2-trace; WP3 maakt index/werkafspraken, maar sluit deze bevindingen niet automatisch. R01–R04 geaccepteerd; R04.1 geregistreerd met reproduceerbaar erratum, gerichte review open. Core #68, #78 en de oudere D31-PR #80 blijven buiten governance-runtimebevoegdheid; #81 is inmiddels gemerged en D31 officieel beschikbaar vanaf Core v1.10.0 (zie INDEX en WP3-VALIDATIE §5). Geen nieuwe uitzondering, automatische appintegratie of issue-/PR-sluiting door Governance. Verwijzing naar actuele repo en eigenaar bij WP4/5, geen kopie van alle lokale open wensen.
 
 ## Recordmodel voor volgende afwijkingen
 
