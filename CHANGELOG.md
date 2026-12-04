@@ -2,7 +2,7 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.7.0 – ontwikkelkandidaat (niet gepubliceerd)
+## 1.7.0 – releasekandidaat (niet gepubliceerd)
 
 - Optionele synchrone `reconcilePayload` met gevalideerde geïsoleerde inputs voor restore, download en force; Core-ledger en eindvalidatie behouden. Directe vervangende routes begrensd bij opt-in, legacy onveranderd.
 
