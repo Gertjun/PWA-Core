@@ -27,3 +27,44 @@ Toolbox CLAUDE: actuele release v0.8.2; oude feature/phase-0-design als historis
 PT/Toolbox geërfde bestanden (beide identieke bronblobs gecontroleerd op bovengenoemde exacte basissen): docs/CLAUDE-INSTRUCTIES.md c1856d3c674a7fb205016bc9f7a0bbade18fa41c, ONTWIKKELSTANDAARD 5145f313f919d6f2d49f5f1b3a122f3e2e62f62b, PWA-CORE-ARCHITECTUUR addb68eccc4a25848774e8bd5602f10d9c556e3a, PWA-CORE-CONTRACTS 9deacdf2c8543662c44c999d9d7de50ae589b1cd, SHARED-CORE 631cda70dcbe5c3ff3254b6b5ea7448276d8bbc0, STARTPROMPT e67fa095901e7c571ee3ae3e40960fe9898473bc, WISHLIST 5a1eaede26611f756b0c822140c33910dce4e0c1. Zelfde bron als geaccepteerde WP4-migratie. Behoud originele volledige bodies achter expliciete historische kop, verwijzing naar AGENTS, toepasselijke officiële contractref en geaccepteerde WP4-toepassingsdocs. Geen actuele tweede normbron, geen oude setupworkflow/Pages-herstel of pilotgroep als opdracht. Behoud 29 criteria, historische twee-apparatenbewijzen, domein-/setup-/API-grenzen; WISHLIST geërfde sleuteloverdrachtwens niet automatisch sluiten; ROADMAP is lokale planning. Expliciete reden om bodies nu niet te verwijderen: behoud unieke broninhoud, vermijden van nieuwe duplicatie van actieve normen en concurrerende grootschalige herschrijving. Resterende fysieke duplicatie niet opgelost; eventueel later na onafhankelijke beoordeling en trace vervangen door verwijzing. NOTES oude lokale geschiedenis integraal bewaren en doc-only toevoeging. Geen overige domeindocs wijzigen.
 
 Alle oude bronnen exact op de bovenstaande ref. Nieuwe bestemming per pad: dezelfde padnaam of AGENTS/CLAUDE; precieze kandidaatref/tree na uitvoering. Auteurscontrole volledige Git-bomen, pin/manifest, 29 criteria, links en lokale test/acceptatiebehoud. Onafhankelijke WP5b-review nodig; geen claim van volledige integratie in actieve PR of formele acceptatie. 
+
+## Uitgevoerde documentatiebundels
+
+Alle drie op governance/wp5b-apps-docs, één commit per app vanaf de exacte basis hierboven. Geen wijzigingen in actieve featurebranches, main of WP5a-kandidaten. 
+
+| App | Kandidaatcommit | Tree | Diff |
+|---|---|---|---|
+| Films-Series-Backlog | 9883e6f59b8b3dd444b580900291802007cd2882 | e76d28edcc8534b6ff68e09755663a4d4a8d8a5f | [AGENTS gewijzigd](https://github.com/Gertjun/Films-Series-Backlog/compare/757f1c6699a3196c332c003f56123cd350355e36...9883e6f59b8b3dd444b580900291802007cd2882) |
+| Project-Tracker | 4558ce1869caea5980c51630bae10f76f70d3ff4 | e45780bb0c1d960f94e43817f5798b8cf6c5b615 | [10 Markdown gewijzigd](https://github.com/Gertjun/Project-Tracker/compare/b467fb652cbd9f25ef66b41241be58b5f29e7e82...4558ce1869caea5980c51630bae10f76f70d3ff4) |
+| Chemical-Engineering-Toolbox | d8c38da3241d85bf0f769d48b15dc14d1d6d5944 | 0d8d05f1c4779e1e1a7f67dd6c850047ca2fa73b | [1 Markdown toegevoegd, 11 gewijzigd](https://github.com/Gertjun/Chemical-Engineering-Toolbox/compare/9688264ba21b0af82a8d0689fb88a1050bbd0c79...d8c38da3241d85bf0f769d48b15dc14d1d6d5944) |
+
+Auteurscontrole op volledige recursieve bomen (geen truncation): Films 154→154 bestanden, 118/118 niet-Markdown; PT 118→118, 87/87; Toolbox 139→140, 98/98. Totaal 303/303 niet-Markdown gelijk (pad, modus, type, blob-SHA). Geen verwijderingen, 22 gewijzigde en 1 toegevoegd Markdownbestand. Oorspronkelijke AGENTS Films/PT woordelijk teruggevonden; CLAUDE-alias Films ongewijzigd, PT/Toolbox vervangen door alias met exacte historische bronlink en inhoudelijke trace. Zeven geërfde bestanden per PT/Toolbox: 14/14 oorspronkelijke bodies integraal teruggelezen en suffix exact gelijk. Toolbox README historische body, DECISIONS en NOTES behouden; uitsluitend statusactualisatie en documentatieverwijzing. PT NOTES oude tekst behouden via append. Geen wijziging lokale domeincriteria, acceptatiegewichten, identiteit, schema, app/cacheversie, tests, workflow, lock of runtime. 
+
+22/22 Core-distributiebestanden incl. manifest per app exact gelijk aan officiële pin-tree, totaal 66/66. Core CONTRACTS §7 op v1.6.0/v1.8.0/v1.10.0/v1.11.0: 29/29 genummerde criteria woordelijk identiek in volgorde, opnieuw gelezen. Geen nieuwe ZIP-hashverificatie of runtimevalidatie. AGENTS links: 29 Films, 25 PT, 31 Toolbox; alle lokale/vaste bronpaden gecontroleerd tegen exacte bomen (D30 RESTORE-PREVIEW op 88cb5dfe... apart rechtstreeks gelezen), drie Toolbox-releasecommentaren rechtstreeks gelezen. Headerlinks geërfde bronnen verwijzen naar bestaande AGENTS, oorspronkelijke exacte padref, Core CONTRACTS en WP4 AGENTS; bodies en oude historische links niet volledig opnieuw geaudit. Geen claim universele linkcontrole. Huidige AGENTS tekens 8922/9963/9437; niet de permanente WP6-instructies, 8000-grens daarop niet toepassen. Fysieke duplicatie 14 geërfde documenten bewust behouden (alleen als historie, geen tweede actuele norm); verdere reductie alleen met inhoudelijke trace en afzonderlijke beoordeling. 
+
+### Historisch onafhankelijk CI-bewijs (niet nieuw)
+
+| App | Run/job op exacte basis | Werkelijk uitgevoerde stappen |
+|---|---|---|
+| Films | 47352945870 / 145109891740 | syntax, officiële pin/precache, sync, fundament, echte oudere browserversie/veilige update success |
+| PT | 47352901400 / 145109736910 | exacte kandidaat, syntax, officiële v1.11.0 distributie, pin/precache, Node, Chromium success |
+| Toolbox | 47348641305 / 145094898535 | exacte kandidaat/syntax, pin/precache, domein/register/sync, shell/kluis/offlineherstart success |
+| Toolbox Pages | 47349554018 / package 145098064634, deploy 145098209157 | expliciete releasegate, package allowlist en artifact, deployment success |
+
+Job-/stepmetadata rechtstreeks gelezen; geen skips in genoemde relevante stappen. Geteste basis en nieuwe kandidaat verschillen alleen in Markdown. Geen nieuwe checkoutlogreconstructie of fysieke PASS; daadwerkelijke PR checkout-SHA niet buiten de metadata en geregistreerde exacte-kandidaatcontrole afleiden. 0 Actions-runs op alle drie governancekandidaten; bestaande verplichte checks blijven bij latere integratie gelden. Toolbox tag v0.8.2 opnieuw exact 9688264ba21b0af82a8d0689fb88a1050bbd0c79, release/publicatie ongewijzigd. 
+
+### Actieve schrijfeigenaren — teruggelezen afstemming
+
+Tijdens uitvoering ontstond Toolbox feature/phase-8-5-ux met PR #2 (ET-D14), actuele head 4e5d9f3987cefaebade07cb0beee5931a6d97700 bij overdracht; niet geraakt. De nieuwe docs-kandidaat blijft gebaseerd op de gepubliceerde v0.8.2-main; geen conflict met eigen schrijfactie op UX-branch, maar README/DECISIONS/NOTES kunnen bij overname overlappen. Niet blind toepassen; actuele ET-D14/fase-8.5-status behouden. Films/PT actieve heads ongewijzigd bij overdracht. 
+
+| Actieve PR | Exacte overdrachtcomment | Actieve head bij overdracht |
+|---|---|---|
+| Films #1 | [7414476922](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7414476922) | 757f1c6699a3196c332c003f56123cd350355e36 |
+| PT #1 | [7414474776](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7414474776) | b467fb652cbd9f25ef66b41241be58b5f29e7e82 |
+| Toolbox #2 | [7414478144](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/2#issuecomment-7414478144) | 4e5d9f3987cefaebade07cb0beee5931a6d97700 |
+
+Alle drie commentaren geplaatst en rechtstreeks teruggelezen, geen latere reactie bij controle. Geen akkoord schrijfeigenaar of toepassing op actieve branch claimen. Verzoek om bevestiging veilige uitvoeringsmijlpaal en eventuele aangepaste basis; bij latere integratie recheck exacte head/PR en lokale wijzigingen, conflictstop bij overlap, geen automatische merge/cherry-pick, geen nieuwe CI-dispatch of publicatie. Oorspronkelijke handoff § WP5B-OVERDRACHT blijft historische bron. 
+
+## Reviewpoort WP5b
+
+Drie concrete geïmplementeerde documentatiekandidaten op afzonderlijke branches, 0/3 toegepast op actieve branches, 0/3 technisch geaccepteerd. Geen formele WP5-acceptatie. Onafhankelijke leesreview kan nu plaatsvinden op exacte snapshots; controleer oorspronkelijke WP5-exitcriteria, inhoudelijke trace (incl. oorspronkelijke CLAUDE, geërfde docs, historische bronnen), WP5A-R01–R06, D23–D25, alle domein-/wetenschaps-/veiligheids- en acceptatiegrenzen, release-/testpoorten, 303/303, 66/66, 29/29 en actuele branchafstemming. Beoordeel per app PASS/FAIL voor doc-kandidaat en afzonderlijk overdracht/integratierisico. Geen review-PASS uit auteurscontrole, geen formele WP5-acceptatieadvies vóór resterende uitvoering/afstemming is beoordeeld. Geen nieuwe runtime-CI, wijziging, merge, release, publicatie of instellingenwijziging. WP5a technisch geaccepteerd, formele voortgang 60%, geen interne gewichten, WP6 niet gestart.
