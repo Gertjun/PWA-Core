@@ -16,7 +16,7 @@ Opdrachtgever accepteert WP1 – Nulmeting op commit 05e3f6d03662ed407e9b42a4ddc
 | WP2 | 15% | 100% | 100% | formeel geaccepteerd |
 | WP3 | 20% | 100% | 100% | formeel geaccepteerd |
 | WP4 | 10% | 100% | 100% | formeel geaccepteerd |
-| WP5 | 20% | 0% | 0% | gestart: preflight en bronvergelijking |
+| WP5 | 20% | in uitvoering (5 kandidaten + 3 voorstellen) | 0% | WP5a eerste kandidaten; onafhankelijke review en WP5b afstemming open |
 | WP6 | 15% | 0% | 0% | niet gestart |
 | WP7 | 5% | 0% | 0% | niet gestart |
 
@@ -72,3 +72,8 @@ Opdrachtgever accepteert WP4 op Template-commit 87ee0708079bfc874ae05448eff2536a
 | WP4-R03 | Handmatige setup statisch gecontroleerd, niet uitgevoerd | T-W02 open; afzonderlijke setupvalidatie bij volgende nieuwe app. |
 
 IR07, T-W02, overige restrisico's en bestaande acceptatiepoorten blijven open; branchbeschermingsvoorstel is geen instellingenautorisatie. WP1–WP4 formeel 60%. Beide WP4-branches bevroren; nieuwe centrale governance/wp5-apps vanaf exact geaccepteerd dossier. WP3 en WP4 aangewezen als referentiebasis uitsluitend voor geautoriseerde WP5-voorbereiding/review, niet voor automatische productie-inwerkingtreding. WP5 uitsluitend documentatie/afstemming; geen runtime, pin-upgrade, merge, tag/release, publicatie of instellingenwijziging. Actieve appbranches respecteren; geen concurrerende wijzigingen. Geen formele WP5-deelacceptatie.
+
+
+## WP5 — eerste documentatiemijlpaal
+
+[WP5-VALIDATIE.md](WP5-VALIDATIE.md) bevat vijf exacte doc-only kandidaten en volledige boomvergelijking, acht versiegebonden pincontroles, drie concrete overdrachtsvoorstellen voor actieve app-PR's, de actuele Core v1.11.0-context en WP5-AF01 (bestaande VL D23-afwijking/Core ROADMAP #7). WP5a gereed voor onafhankelijke leesreview; WP5b afstemming/uitvoering nog open. Geen nieuwe runtime-CI, geen claim van onafhankelijke WP5-PASS, geen formele deelacceptatie. Laatste formeel geaccepteerde programmavoortgang blijft 60%; werkoplevering WP5 wordt voorlopig in aantallen gerapporteerd (5/8 kandidaten en 3/8 overdrachtsvoorstellen), geen nieuwe interne gewichten. Oorspronkelijke programmagewichten en alle acceptatiepoorten behouden. WP6 niet gestart.
