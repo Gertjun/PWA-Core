@@ -71,3 +71,72 @@ Eerste drie commentaren rechtstreeks teruggelezen; twee actualisaties door API b
 Beide actualisatiecommentaren rechtstreeks teruggelezen. Films heeft [7416254040](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7416254040) geplaatst: CI #45 Node 222/222, browserjob rood op generieke quotastatusmelding, upgrade overgeslagen en performancejob nog lopend volgens app-eigen registratie; geen volledige CI-PASS. Bewezen legacybeperking blijft open, geen Corefork; geen push tijdens lopende performancejob wegens cancel-in-progress. Dit is geen bevestiging overnamemijlpaal. PT geen latere reactie op handoff bij controle.
 
 Toolbox heeft in eigen applicatietraject [7416226301](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/2#issuecomment-7416226301) release-uitvoering geregistreerd. Via GitHub API rechtstreeks bevestigd: PR #2 gesloten/gemerged, main ba78eace4fe488ad3537d8947943110421de7215, tree exact 088e54eddf16b957426ab52a44e330a74fa6df3c, ouders exact 9688264ba21b0af82a8d0689fb88a1050bbd0c79 en 6281944d2db22f14873370d2a7285ea6bbfc2294. Main push-CI 47367324305 inmiddels completed success (aggregate, geen nieuwe volledige jobaudit). Geen publicatie/tag/release uitgevoerd vanuit Governance. Laatst gerapporteerde publicatiepoort nog open; geen nieuwe live controle. WP5b historische kandidaat ongemoeid. Veilige overname herplannen met actieve app-eigenaar na releaseafsluiting op dan opnieuw exact geverifieerde basis; geen wijziging van main of release-SHA tijdens publicatie. Overlap blijft drie Markdownpaden omdat merge-tree exact gelijk aan UX-head. Geen impliciet akkoord op governanceintegratie uit appmerge. R01/R02 open; geen formele WP5-acceptatie, 60% formeel programma. Hiermee stop op vereiste afstemming; geen onbevestigde actieve branchwrites.
+
+
+## Overnamekaart: exacte blob-precondities (voorbereid, niet toegepast) — 4 december 2026
+
+Doel: actieve eigenaar kan op gekozen veilige mijlpaal de gecontroleerde documentatiebundel in één commit verwerken zonder historische snapshots te wijzigen. Onderstaande kaart is een leesgerichte volledige Git-boomvergelijking, geen geïntegreerde kandidaat. Bij iedere headverandering opnieuw alle relevante path/type/mode/blob-precondities controleren; geen stale copy, cherry-pick, rebase of concurrerende write. De bronblobs zijn ongewijzigde historische WP5b-kandidaten, niet automatisch de eindblobs. Alle overige paden blijven identiek. De toepassing is voorbehouden aan bevestigde actieve schrijver.
+
+### Films-Series-Backlog
+
+Oorspronkelijke basis `757f1c6699a3196c332c003f56123cd350355e36`; actuele leesbasis `de576646b1243ef591e65819fcc154468dc0c220`; geaccepteerde docbron `9883e6f59b8b3dd444b580900291802007cd2882`. Volledige recursieve bomen niet afgekapt, respectievelijk 154/158/154 blobs. Actuele basis heeft 122 niet-Markdownblobs: allemaal bij overname onveranderd laten. core-manifest.json: 60ef386725531aa9b2a0f14974e6e800e0ffc894 (gelijk aan oorspronkelijke basis); pwa-core.lock.json: 04e33608449fb5082a59deedf15668821c06b4f2 (gelijk aan oorspronkelijke basis).
+
+| Pad | Verwachte actuele blob | Geaccepteerde bronblob | Voorstel |
+|---|---|---|---|
+| AGENTS.md | ffcc4c6d55ba01bb20fe189321d60835f136896f | 7b3a25ffb1c82eb18e2896ec13f20f6a055328dc | Inhoud overnemen + actuele kop/regels |
+
+### Project-Tracker
+
+Oorspronkelijke basis `b467fb652cbd9f25ef66b41241be58b5f29e7e82`; actuele leesbasis `e8f93c369c9c5d9690ccde57f49baff8ad23f53e`; geaccepteerde docbron `4558ce1869caea5980c51630bae10f76f70d3ff4`. Volledige recursieve bomen niet afgekapt, respectievelijk 118/118/118 blobs. Actuele basis heeft 87 niet-Markdownblobs: allemaal bij overname onveranderd laten. core-manifest.json: a22d85dfbb84e10faf0a520b53e9968767d99bb5 (gelijk aan oorspronkelijke basis); pwa-core.lock.json: aeb8dbb22d3402857329c57a91c5a5968c700f81 (gelijk aan oorspronkelijke basis).
+
+| Pad | Verwachte actuele blob | Geaccepteerde bronblob | Voorstel |
+|---|---|---|---|
+| AGENTS.md | bdb0f7f88867610249af9e61bfc18dd08e7c24d7 | a8cbece6f2d1aa0edc45e75674eac02df0e7c3a6 | Inhoud overnemen + actuele kop/regels |
+| CLAUDE.md | bb3bb6c67ad7d2fce7752ecc0eb742d1271d8d4c | f21d959b33be28327ec879aeda1c6abed621a2e0 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| NOTES.md | f1a8d76df51de71909807ef160bae8b5eab14fd3 | 7fdafea76e1f875d0b468ecb90a6bba420fbd77d | Append + actuele trace |
+| WISHLIST.md | 5a1eaede26611f756b0c822140c33910dce4e0c1 | 81f7ad5969ed5ee9a6e3ba91fdf048bcda79f051 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/CLAUDE-INSTRUCTIES.md | c1856d3c674a7fb205016bc9f7a0bbade18fa41c | 42c0278ef8cf8545305822a975c7fe3c26856799 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/ONTWIKKELSTANDAARD.md | 5145f313f919d6f2d49f5f1b3a122f3e2e62f62b | 304319bbcfd1e1bc9f940157cc7f9a90cb93db87 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/PWA-CORE-ARCHITECTUUR.md | addb68eccc4a25848774e8bd5602f10d9c556e3a | 2ac2085933e715dba53b980cf4149aa9a09eb3b0 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/PWA-CORE-CONTRACTS.md | 9deacdf2c8543662c44c999d9d7de50ae589b1cd | 9b9e775855f00549b7195a55010b7a1f579ab1f0 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/SHARED-CORE.md | 631cda70dcbe5c3ff3254b6b5ea7448276d8bbc0 | 9165b5e2b88b483bad900e5d36e391e1d0cd0e19 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/STARTPROMPT.md | e67fa095901e7c571ee3ae3e40960fe9898473bc | b9aacc6924cbcfd634033a9f8ab4830f8368bbbd | Exacte kandidaatblob behouden, na inhoudelijke controle |
+
+### Chemical-Engineering-Toolbox
+
+Oorspronkelijke basis `9688264ba21b0af82a8d0689fb88a1050bbd0c79`; actuele leesbasis `ba78eace4fe488ad3537d8947943110421de7215`; geaccepteerde docbron `d8c38da3241d85bf0f769d48b15dc14d1d6d5944`. Volledige recursieve bomen niet afgekapt, respectievelijk 139/156/140 blobs. Actuele basis heeft 108 niet-Markdownblobs: allemaal bij overname onveranderd laten. core-manifest.json: 30e6443cbe214d592498938ed651be85b3accf19 (gelijk aan oorspronkelijke basis); pwa-core.lock.json: 529adbf23cc1edfc255d32817a7b594cfaa2c390 (gelijk aan oorspronkelijke basis).
+
+| Pad | Verwachte actuele blob | Geaccepteerde bronblob | Voorstel |
+|---|---|---|---|
+| AGENTS.md | afwezig | 9b93e4e8e549c4e5be6b03e5eadbee92e89b7737 | Inhoud overnemen + actuele kop/regels |
+| CLAUDE.md | fd8f171d0fabe952a7d7880164d9669e980ae157 | 9491afb5212faec63da588f2877ef6a88d4fc7df | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| DECISIONS.md | f224df1cba0efe7e8c18bde7d8d422dc3a1b5f6b | 1c57ccc4f8ba5e421fe11304c571518c8181385e | Harmoniseer; behoud actuele body |
+| NOTES.md | 1e2002cd1d5cc1603208f37879d7ace4a506deef | d01135a6fc41976926610b086d212191023c6aa8 | Harmoniseer; behoud actuele body |
+| README.md | 9b7dd71075b938aaaa01c92ce9fd6ff82c724c88 | 86279dac74325c1efed928778904f57d18325661 | Harmoniseer; behoud actuele body |
+| WISHLIST.md | 5a1eaede26611f756b0c822140c33910dce4e0c1 | 1f96d1416f15937e7d2313aa5ebe45a5ebcc34cb | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/CLAUDE-INSTRUCTIES.md | c1856d3c674a7fb205016bc9f7a0bbade18fa41c | a1cf2988181f999cf06a38071a266a6998240d2e | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/ONTWIKKELSTANDAARD.md | 5145f313f919d6f2d49f5f1b3a122f3e2e62f62b | d329b0fed654af2da108e72fa8156cf12c5108e3 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/PWA-CORE-ARCHITECTUUR.md | addb68eccc4a25848774e8bd5602f10d9c556e3a | 6ef7762645da86fda7fb5bf05f9e3f76897d5955 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/PWA-CORE-CONTRACTS.md | 9deacdf2c8543662c44c999d9d7de50ae589b1cd | 45408ea62924a9d7ecf34ec8546567ceb466b967 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/SHARED-CORE.md | 631cda70dcbe5c3ff3254b6b5ea7448276d8bbc0 | c63c0f71842015babd092ba5adec7fdadf39b52a | Exacte kandidaatblob behouden, na inhoudelijke controle |
+| docs/STARTPROMPT.md | e67fa095901e7c571ee3ae3e40960fe9898473bc | b1f701940dcb38496e3e5426b4174a2e1c7035e7 | Exacte kandidaatblob behouden, na inhoudelijke controle |
+
+### Aanvullende concrete tekstverwerking
+
+- Films en PT AGENTS: vervang uitsluitend de kandidaatkop 'Niet toegepast op actieve PR #1' door een feitelijk correcte overnameregistratie met exacte broncommit en actuele base; pas overige lokale status alleen aan na actuele broncontrole. Films behoud D11–17 en open quota-/transport-/portabiliteitscriteria. PT voeg R04-regels letterlijk toe aan schema-/releasepinparagrafen (zie vorige sectie); NOTES behoud actuele body en voeg exacte brontrace toe. De zeven geërfde bestanden integraal achter historische kop houden. Geen runtime-aanpassingen of automatische D33-integratie.
+- Toolbox README: **niet** de historische kandidaatinleiding invoegen. Laat de actieve README en fase-8.5-sectie intact en plaats er een actuele, brongebonden status boven/naast: ET-D14/15, 109/115 formeel onder uitzondering, U85-01–08 NOT RUN/DEFERRED waar niet uitgevoerd, AC10/11/13/15 restbewijs open; exacte releasekandidaat 6281944d2db22f14873370d2a7285ea6bbfc2294 en merge ba78eace4fe488ad3537d8947943110421de7215. Status van publicatie en tag pas bij toepassing verifiëren. Historische README-snapshot op oorspronkelijke kandidaatbasis via exacte bronlink behouden. Verwijs naar AGENTS; behoud 71/72 runtimeverpakkingen afzonderlijk, geen claim volledige fysieke PASS. De reeds bestaande tekst over gepubliceerde v0.8.2 en eerdere fase-8.5-mijlpalen blijft traceerbaar.
+- Toolbox DECISIONS: behoud actieve body, inclusief ET-D13 definitief en ET-D14. De historische kandidaat voegde ET-D13-status toe; behoud de daarin unieke bewijsdetails in een herkenbare historische aanvulling (exacte oude acceptatie 1adbda1dc01745cdf6ca6c928680b67fe011b884, main 9688264ba21b0af82a8d0689fb88a1050bbd0c79, CI 47348641305, Pages 47349554018, live-smoke 4/4, releasebewijs 7414138697; fysieke/HTTPS-byteproeven en menselijke reviews beperkt). Geen nieuwe ET-D13-acceptatie afleiden; verwijzing naar exacte docbron. Voeg ET-D15 op basis van 7416138404 toe met de geaccepteerde beperking, niet als onbewezen praktijk-PASS. Verifieer opvolgende release-/fasebesluiten vóór toepassing.
+- Toolbox NOTES: bestaande body volledig bewaren; voeg WP5b-bron d8c38da3241d85bf0f769d48b15dc14d1d6d5944 en exacte nieuwe basis toe, met doc-only scope, geen nieuwe runtime/test-PASS, geen retroactieve release-/faseautorisatie. AGENTS: behoud de historische basisreleaseparagraaf als historie, beschrijf actuele branch/PR en releasepoort volgens herpeiling; voeg letterlijke R04-regels toe; houd wetenschappelijke methode-/bron-/tolerantie-/geldigheids-/snapshotcriteria en ET-D11–15 intact. CLAUDE-alias en zeven historische bodies behouden; geen automatische 94/100- of 71-bestandenstatus voor v0.9.2.
+
+### Herpeiling CI en release vóór overdracht
+
+PT CI 47365373918 op e8f93c369c9c5d9690ccde57f49baff8ad23f53e nu completed success, job 145153634527 alle relevante stappen success: exacte kandidaat, JS-syntaxis, officiële 1.11.0 distributie, pin/precache, Node regressies en Chromium foundation. Geen nieuwe kandidaat-CI of nieuw onafhankelijk domeinacceptatiebewijs. Dit is een gunstige veilige mijlpaal **mits** actieve eigenaar deze bevestigt. Films 47366832656 bij peiling nog in_progress; app-eigen registratie browser rood, upgrade skipped, geen push tijdens performancejob. Toolbox main-CI 47367324305 success, releaseobjecten alleen v0.8.2; geen nieuwe Pages-run in vijf recentste runs, v0.9.2-publicatie niet aangetoond. [App-eigen releaseopdracht 7416204163](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/2#issuecomment-7416204163) bevestigt afzonderlijke releaseautorisatie; niet uitbreiden naar Governance. Geen nieuwe tags/publicatie of wijziging van release-SHA.
+
+### Uitvoeringscontrole door actieve eigenaar
+
+1. Bevestig schrijfeigenaarschap en exclusief schrijfmoment op exacte actuele head/tree; bij gewijzigde basis kaart herberekenen. Geen push die lopende CI annuleert.
+2. Verwerk alleen toegestane Markdownpaden en bovenvermelde inhoudelijke trace. Geen historische body verwijderen; alle 14 behouden. Leg bronblob, actuele voorblob en nieuwe doelblob vast, inclusief afwijkende doeltekst en reden.
+3. Controleer volledige niet-afgeknotte bomen voor/na: identieke niet-Markdown (path/type/mode/SHA), officiële pin/manifest en 22 distributiebestanden per app, 29 criteria, lokale besluiten en alle restrisico's. Geen nieuwe runtimewijziging, onnodige dispatch of verplichte check-bypass.
+4. Leg exacte nieuwe head/tree/diff en daadwerkelijk uitgevoerde CI (incl. skips/fails) vast. Historische groene CI is niet automatisch bewijs op nieuwe head; afzonderlijke leesreview vereist. Geen formele WP5-acceptatie, merges of publicaties.
+
+Geen bevestigde schrijverovername bij laatste peiling; R01/R02 blijven open; 0/3 actieve integraties. Kaart opgesteld door Governance, geen onafhankelijke PASS of nieuwe appcommit. WP5a 5/5 en WP5b 3/3 snapshots bevroren, formeel 60%, WP6 niet gestart.
