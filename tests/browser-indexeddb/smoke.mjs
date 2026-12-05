@@ -225,6 +225,8 @@ try{
   check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'failed write acknowledged');
   await rejects(pendingApp.close(),'IndexedVaultStorageError','PENDING');
   await rejects(pendingApp.flush(),'IndexedVaultStorageError','PENDING');
+  await rejects(pendingApp.prepareReset(),'IndexedVaultStorageError','PENDING');
+  check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'reset preparation acknowledged pending write');
   const recovery=await pendingApp.createRecoveryEnvelope();
   check(!JSON.stringify(recovery).includes('Pending synthetic data'),'recovery plaintext leaked');
   await pendingApp.retryFlush();
@@ -578,8 +580,18 @@ try{
     const oldData={schema:1,text:'Old generation'},nextData={schema:1,text:'New generation'};
     await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:oldData});
     const old=await openIndexedVaultSession({...opts,password:pw});
-    const update=old.beginDataUpdate();
     const before=localStorage.getItem(key);
+    // A settings-only revision invalidates a reset offer, even though
+    // the domain payload and migration marker did not change.
+    const staleReset=await old.prepareReset();
+    await old.updateDeviceSettings(d=>({...d,syntheticResetReview:true}));
+    const changedRevision=old.getStorageStatus().durableRevision;
+    check(changedRevision!==staleReset.revision,'settings write did not advance durable revision');
+    await rejects(old.confirmReset(staleReset.confirmation,{confirmed:true}),'StorageRevisionConflictError');
+    await rejects(old.confirmReset(staleReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    check(localStorage.getItem(key)===before&&old.getData().text===oldData.text&&old.getStorageStatus().durableRevision===changedRevision,'stale reset changed active generation');
+    check((await old.getDeviceSettings()).syntheticResetReview===true,'stale reset removed current settings');
+    const update=old.beginDataUpdate();
     const preview=await old.prepareReset();
     check(localStorage.getItem(key)===before,'preparing reset changed marker');
     const recoveryVault=createVault({...opts,storagePrefix:prefix+'-recovery',storage:memory()});
@@ -588,6 +600,8 @@ try{
       check(recoveryVault.getData().text===oldData.text,'reset recovery omitted old payload');
     }finally{await recoveryVault.dispose();}
     await rejects(old.confirmReset({}, {confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    await rejects(old.confirmReset(preview.confirmation,{confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    check(old.getStorageStatus().durableRevision===preview.revision&&localStorage.getItem(key)===before,'unconfirmed reset changed durable state');
     const reset=await old.confirmReset(preview.confirmation,{confirmed:true});
     check(reset.state==='reset-tombstone','confirmed reset did not complete');
     await rejects(old.commitDataUpdate(update,nextData),'IndexedVaultStorageError','SESSION_REQUIRED');
