@@ -17,6 +17,32 @@ function memoryStorage(){
   return {get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,
     setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
 }
+async function withIndexedVaultLifecycle({storagePrefix,storage=globalThis.localStorage,
+  indexedDB=globalThis.indexedDB,signal}={},operation){
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  let backend;
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    return await operation(backend,{storage,hasSession:session.hasSessionLock,signal});
+  }finally{backend?.close();await lock.release();}
+}
+
+// Startup only observes state. It never completes an intent or creates a vault.
+export function inspectIndexedVaultLifecycle(options){
+  return withIndexedVaultLifecycle(options,(backend,context)=>backend.inspect(context));
+}
+
+export function cancelIndexedVaultResetIntent({expectedRevision,resetId,...options}={}){
+  return withIndexedVaultLifecycle(options,(backend,context)=>
+    backend.cancelResetIntent({...context,expectedRevision,resetId}));
+}
+
+// Resume cleanup of a committed reset, never an uncommitted intent.
+export function resumeIndexedVaultResetCleanup({expectedRevision,resetId,...options}={}){
+  return withIndexedVaultLifecycle(options,(backend,context)=>
+    backend.cleanupResetTombstone({...context,expectedRevision,resetId}));
+}
 // Explicit startup operation. No automatic migration or fallback; a staged
 // candidate can only be resumed by its own authenticated recovery route.
 export async function initializeIndexedVault({storagePrefix,kdfIterations,password,validatePayload,
@@ -48,12 +74,14 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
-    if(mode==='create'&&status.state==='empty'){
+    if(mode==='create'&&['empty','reset-tombstone'].includes(status.state)){
       const snapshot=await withPrivateVault(null,async(vault,memory)=>{
         await vault.create(password,seed);vault.getDeviceId();await vault.flush();
         return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
       });
-      await backend.stageFresh({...options,snapshot,verify});
+      if(status.state==='reset-tombstone'){
+        await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
+      }else await backend.stageFresh({...options,snapshot,verify});
     }else if(mode==='migrate'&&status.state==='legacy'){
       await backend.stageLegacy({...options,verify});
     }else if(mode==='resume'&&['staged','staged-marked'].includes(status.state)){
@@ -86,7 +114,7 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
-    if(mode==='import'?status.state!=='empty':!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
+    if(mode==='import'?!['empty','reset-tombstone'].includes(status.state):!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
       throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
     const opened=full?await openFullPairingCode({payload:code,context:storagePrefix}):await openPairingCode({payload:code,pin,context:storagePrefix});
@@ -121,7 +149,12 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
         vault.getDeviceId();await vault.flush();assertLive();
         return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
       });
-      await backend.stageFresh({...options,snapshot,verify});
+      if(status.state==='reset-tombstone'){
+        // Reserve before replacing the reset barrier; a failed write may
+        // consume the code, but cannot leave an unreserved pairing stage.
+        markPairingUsed(storage,opened.pairingId,{storageKey});
+        await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
+      }else await backend.stageFresh({...options,snapshot,verify});
     }else{
       const staged=await backend.read();
       if(staged?.revision!==status.revision||staged.state!=='staged')throw new StorageRevisionConflictError();
@@ -131,7 +164,7 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
     // Reserve only after full validation and staging, before the marker.
     // If promotion is interrupted, the same code is intentionally consumed;
     // a new authorized code (or password resume) may recover the exact stage.
-    markPairingUsed(storage,opened.pairingId,{storageKey});
+    if(status.state!=='reset-tombstone')markPairingUsed(storage,opened.pairingId,{storageKey});
     const active=await backend.activateFresh({...options,verify});
     return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
   }finally{backend?.close();await lock.release();}
@@ -333,6 +366,42 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   function flush({signal}={}){
     return readOperation(()=>({durableRevision:durable.revision}),signal);
   }
+  let resetOffer=null;
+  async function prepareReset({signal}={}){
+    return readOperation(async()=>{
+      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+      const recoveryEnvelope=await core.createRecoveryEnvelope();
+      const confirmation=Object.freeze({});
+      resetOffer={confirmation,revision:durable.revision};
+      return Object.freeze({confirmation,recoveryEnvelope,revision:durable.revision});
+    },signal);
+  }
+  async function confirmReset(confirmation,{confirmed,signal}={}){
+    return exclusive(async()=>{
+      if(confirmed!==true||!resetOffer||resetOffer.confirmation!==confirmation)
+        throw new IndexedVaultStorageError('RESET_CONFIRMATION');
+      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+      const {revision}=resetOffer;
+      resetOffer=null;
+      if(revision!==durable.revision)throw new StorageRevisionConflictError();
+      await checkCurrent(signal);
+      // Retire the private vault and invalidate Core requests and handles
+      // before writing the barrier. Its flush only touches in-memory Storage.
+      try{
+        await core.dispose();
+        closed=true;
+        const args={...options,expectedRevision:revision,confirmed,signal};
+        const intent=await backend.beginResetIntent(args);
+        const resetArgs={...args,resetId:intent.resetId};
+        await backend.commitResetTombstone(resetArgs);
+        return await backend.cleanupResetTombstone(resetArgs);
+      }finally{
+        closed=true;
+        backend.close();
+        await lock.release();
+      }
+    });
+  }
   async function close(){
     // An unconfirmed revision must not silently disappear on normal close.
     return exclusive(async()=>{await core.dispose();closed=true;backend.close();await lock.release();},{allowBlocked:true});
@@ -345,5 +414,5 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,confirmReset,close});
 }
