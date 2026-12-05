@@ -505,6 +505,21 @@ try{
       await rejects(backend.commitResetTombstone({...args,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
       const abort=new AbortController();abort.abort();
       await rejects(backend.commitResetTombstone({...args,signal:abort.signal}),'IndexedVaultStorageError','ABORTED');
+      const put=IDBObjectStore.prototype.put;
+      try{
+        IDBObjectStore.prototype.put=function(){
+          throw new DOMException('synthetic quota','QuotaExceededError');
+        };
+        await rejects(backend.commitResetTombstone(args),'IndexedVaultStorageError','QUOTA');
+        const duringCommit=new AbortController();
+        IDBObjectStore.prototype.put=function(...values){
+          const request=put.apply(this,values);
+          request.addEventListener('success',()=>duringCommit.abort(),{once:true});
+          return request;
+        };
+        await rejects(backend.commitResetTombstone({...args,signal:duringCommit.signal}),'IndexedVaultStorageError','ABORTED');
+      }finally{IDBObjectStore.prototype.put=put;}
+      check(localStorage.getItem(key)===marker,'failed reset changed intent marker');
       check(JSON.stringify(await backend.read())===JSON.stringify(before),'failed reset changed record');
       const done=await backend.commitResetTombstone(args);
       check(done.state==='reset-tombstone','tombstone missing');
@@ -586,6 +601,12 @@ try{
       try{await legacy.unlockWithPassword(pw);}catch{refused=true;}
       check(refused,'legacy reader unlocked reset marker');
     }finally{await legacy.dispose();}
+    const put=IDBObjectStore.prototype.put;
+    try{
+      IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+      await rejects(initializeIndexedVault({...opts,mode:'create',password:pw,initialData:nextData}),'IndexedVaultStorageError','QUOTA');
+    }finally{IDBObjectStore.prototype.put=put;}
+    check((await inspectIndexedVaultLifecycle(opts)).resetId===reset.resetId,'quota replaced original reset record');
     const interrupted={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
     await rejects(initializeIndexedVault({...opts,mode:'create',password:pw,initialData:nextData,storage:interrupted}),'IndexedVaultStorageError','QUOTA');
     check(localStorage.getItem(key)===resetMarker,'failed cutover erased reset marker');
@@ -682,6 +703,49 @@ try{
   }finally{globalThis.fetch=nativeFetch;}
   return {resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
+ // Keep both documents loaded before disabling networking. The second tab
+ // must acquire its own Web Lock and reopen durable state while offline.
+ const secondTab=await context.newPage();await secondTab.goto(origin);
+ const wire=tab=>tab.evaluate(async()=>{
+  const api=await import('/js/core/indexeddb-vault-session.js');
+  const storagePrefix='d33-offline-reset-race',password='Synthetic offline password';
+  const options={storagePrefix,password,kdfIterations:100000,validatePayload:d=>d?.schema===1};
+  globalThis.resetRace={api,options};
+ });
+ await Promise.all([wire(page),wire(secondTab)]);
+ const revision=await page.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  const initialized=await api.initializeIndexedVault({...options,mode:'create',initialData:{schema:1,text:'Before reset'}});
+  globalThis.resetRace.session=await api.openIndexedVaultSession(options);
+  return initialized.revision;
+ });
+ await context.setOffline(true);
+ const blocked=await secondTab.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  try{await api.openIndexedVaultSession(options);return false;}
+  catch(error){return error.name==='SessionLockBusyError';}
+ });
+ assert.equal(blocked,true);
+ const outcome=await page.evaluate(async()=>{
+  const {session}=globalThis.resetRace;
+  const prepared=await session.prepareReset();
+  return session.confirmReset(prepared.confirmation,{confirmed:true});
+ });
+ assert.equal(outcome.revision,revision);
+ const offlineResult=await secondTab.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  const observed=await api.inspectIndexedVaultLifecycle(options);
+  await api.resumeIndexedVaultResetCleanup({...options,expectedRevision:observed.revision,resetId:observed.resetId});
+  const fresh=await api.initializeIndexedVault({...options,mode:'create',initialData:{schema:1,text:'After reset'}});
+  const session=await api.openIndexedVaultSession(options);
+  try{return {offline:!navigator.onLine,observed,reopened:session.getData().text,revision:fresh.revision};}
+  finally{await session.close();}
+ });
+ assert.deepEqual(offlineResult.observed,outcome);
+ assert.equal(offlineResult.offline,true);
+ assert.equal(offlineResult.reopened,'After reset');
+ assert.notEqual(offlineResult.revision,revision);
+ result.offlineTwoTabReset=true;
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));
  console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session with durable sync and password change; no shell integration');
