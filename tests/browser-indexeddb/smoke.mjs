@@ -208,7 +208,17 @@ try{
   check(app.getData().text==='Restored synthetic data','D30 restore mismatch');
   check((await app.getDeviceSettings()).app.test==='Synthetic setting','restore lost settings');
   await backup.dispose();
-  await app.flush();await app.close();
+  await app.flush();
+  const retiredUpdate=app.beginDataUpdate();
+  const retiredReset=await app.prepareReset();
+  await app.close();
+  await rejects(Promise.resolve().then(()=>app.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.createRecoveryEnvelope(),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.commitDataUpdate(retiredUpdate,{schema:1,text:'Retired session write'}),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.confirmReset(retiredReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','SESSION_REQUIRED');
+  const cancelledOpen=new AbortController();
+  cancelledOpen.abort();
+  await rejects(openIndexedVaultSession({...appOptions,signal:cancelledOpen.signal}),'IndexedVaultStorageError','ABORTED');
   const afterRestore=await openIndexedVaultSession(appOptions);
   check(afterRestore.getData().text==='Restored synthetic data'&&(await afterRestore.getDeviceSettings()).app.test==='Synthetic setting','reopen lost data/settings');
   await afterRestore.close();
