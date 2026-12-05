@@ -14,6 +14,26 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
+export function assertJsonValue(value, ancestors = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))) return;
+  if (typeof value !== 'object' || ancestors.has(value)) throw new PayloadValidationError();
+  const array = Array.isArray(value);
+  const proto = Object.getPrototypeOf(value);
+  if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) throw new PayloadValidationError();
+  const keys = Reflect.ownKeys(value);
+  if (array && keys.length !== value.length + 1) throw new PayloadValidationError();
+  ancestors.add(value);
+  for (const key of keys) {
+    if (array && key === 'length') continue;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== 'string' || !desc.enumerable || !Object.hasOwn(desc, 'value') ||
+        (array && (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length))) throw new PayloadValidationError();
+    assertJsonValue(desc.value, ancestors);
+  }
+  ancestors.delete(value);
+}
+
 export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload, restoreMode = 'replace', summarizeRestore } = {}) {
   if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
   if (reconcilePayload !== undefined && (typeof reconcilePayload !== 'function' || typeof validatePayload !== 'function')) {
@@ -44,25 +64,6 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
   }
   // JSON storage must not silently erase values or fail only after installation.
   // Inspect the original result, before structuredClone can normalize it.
-  function assertJsonValue(value, ancestors = new Set()) {
-    if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
-        (typeof value === 'number' && Number.isFinite(value))) return;
-    if (typeof value !== 'object' || ancestors.has(value)) throw new PayloadValidationError();
-    const array = Array.isArray(value);
-    const proto = Object.getPrototypeOf(value);
-    if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) throw new PayloadValidationError();
-    const keys = Reflect.ownKeys(value);
-    if (array && keys.length !== value.length + 1) throw new PayloadValidationError();
-    ancestors.add(value);
-    for (const key of keys) {
-      if (array && key === 'length') continue;
-      const desc = Object.getOwnPropertyDescriptor(value, key);
-      if (typeof key !== 'string' || !desc.enumerable || !Object.hasOwn(desc, 'value') ||
-          (array && (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length))) throw new PayloadValidationError();
-      assertJsonValue(desc.value, ancestors);
-    }
-    ancestors.delete(value);
-  }
   // Replacement policy: application receives isolated validated inputs, never the
   // live vault or its cryptographic material. Core owns the deletion ledger.
   function reconcileReplacement(current, incoming, operation, preferred) {
@@ -203,7 +204,7 @@ function getStorageStatus() {
     pending: persistedRevision < revision,
     lastError: lastWriteError ? {
       name: lastWriteError.name || 'Error',
-      message: /quota|opslag.*vol/i.test(lastWriteError.name || lastWriteError.message || '')
+      message: /quota|opslag.*vol/i.test((lastWriteError.name || '') + ' ' + (lastWriteError.message || ''))
         ? 'De opslag op dit apparaat is vol.'
         : 'Opslaan is mislukt.',
     } : null,

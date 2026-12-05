@@ -1,0 +1,515 @@
+// D33 M3e: explicit opt-in authenticated session over an already active
+// marked record. Not wired to the shell yet.
+// The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
+// in-memory Storage. Only this boundary acknowledges durable writes.
+import {createVault,assertJsonValue} from './vault-factory.js';
+import {createSync} from './sync-factory.js';
+import {createBiometric} from './biometric-factory.js';
+import {createClient} from './github.js';
+import {extractPairCode,isFullPairCode,pairingUsedKey,createPairing} from './pairing-ui.js';
+import {openFullPairingCode,openPairingCode,assertPairingNotUsed,markPairingUsed} from './pair.js';
+import {createSessionLock} from './session-lock-factory.js';
+import {openIndexedVaultStorage,IndexedVaultStorageError,StorageRevisionConflictError} from './indexeddb-vault-storage.js';
+const same=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
+const cloneJson=value=>{assertJsonValue(value);return structuredClone(value);};
+function memoryStorage(){
+  const m=new Map();
+  return {get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,
+    setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};
+}
+async function withIndexedVaultLifecycle({storagePrefix,storage=globalThis.localStorage,
+  indexedDB=globalThis.indexedDB,signal}={},operation){
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  let backend;
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    return await operation(backend,{storage,hasSession:session.hasSessionLock,signal});
+  }finally{backend?.close();await lock.release();}
+}
+
+// Startup only observes state. It never completes an intent or creates a vault.
+export function inspectIndexedVaultLifecycle(options){
+  return withIndexedVaultLifecycle(options,(backend,context)=>backend.inspect(context));
+}
+
+export function cancelIndexedVaultResetIntent({expectedRevision,resetId,...options}={}){
+  return withIndexedVaultLifecycle(options,(backend,context)=>
+    backend.cancelResetIntent({...context,expectedRevision,resetId}));
+}
+
+// Resume cleanup of a committed reset, never an uncommitted intent.
+export function resumeIndexedVaultResetCleanup({expectedRevision,resetId,...options}={}){
+  return withIndexedVaultLifecycle(options,(backend,context)=>
+    backend.cleanupResetTombstone({...context,expectedRevision,resetId}));
+}
+// Explicit startup operation. No automatic migration or fallback; a staged
+// candidate can only be resumed by its own authenticated recovery route.
+export async function initializeIndexedVault({storagePrefix,kdfIterations,password,validatePayload,
+  mode,initialData,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  if(typeof validatePayload!=='function'||typeof password!=='string'||!['create','migrate','resume'].includes(mode))
+    throw new TypeError('Expliciete kluisoperatie, wachtwoord en app-validatie vereist.');
+  if(mode==='create')assertJsonValue(initialData);
+  else if(initialData!==undefined)throw new TypeError('Alleen een nieuwe kluis accepteert initiële gegevens.');
+  const seed=mode==='create'?cloneJson(initialData):undefined;
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock,signal};
+  let backend;
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  async function withPrivateVault(snapshot,action){
+    const memory=memoryStorage();
+    if(snapshot)for(const [field,suffix] of Object.entries(fields)){
+      if(snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,snapshot[field]);
+    }
+    const vault=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload});
+    try{return await action(vault,memory);}
+    finally{await vault.dispose();}
+  }
+  const verify=snapshot=>withPrivateVault(snapshot,async vault=>{
+    await vault.unlockWithPassword(password);
+    if(snapshot.device!==null)await vault.getDeviceSettings({strict:true});
+    return true;
+  });
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    const status=await backend.inspect(options);
+    if(mode==='create'&&['empty','reset-tombstone'].includes(status.state)){
+      const snapshot=await withPrivateVault(null,async(vault,memory)=>{
+        await vault.create(password,seed);vault.getDeviceId();await vault.flush();
+        return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+      });
+      if(status.state==='reset-tombstone'){
+        await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
+      }else await backend.stageFresh({...options,snapshot,verify});
+    }else if(mode==='migrate'&&status.state==='legacy'){
+      await backend.stageLegacy({...options,verify});
+    }else if(mode==='resume'&&['staged','staged-marked'].includes(status.state)){
+      // The exact staged bytes, not a new caller-supplied payload.
+    }else throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    const kind=mode==='resume'?status.sourceKind:mode==='create'?'fresh':'legacy';
+    const active=await (kind==='fresh'?backend.activateFresh:backend.activateLegacy)({...options,verify});
+    return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
+  }finally{backend?.close();await lock.release();}
+}
+// Explicit new-device import. The existing protocol owns context/TTL/PRF
+// rules. The incoming envelope and all settings enter one durable snapshot.
+// A local replay reservation is separate, never a global revocation claim.
+export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayload,input,pin,password,
+  mode='import',storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  if(typeof validatePayload!=='function'||!['import','resume'].includes(mode))throw new TypeError('Ongeldige koppeloperatie.');
+  const code=extractPairCode(input),full=isFullPairCode(code);
+  if(!code||(!full&&typeof password!=='string')||(full&&password!==undefined))throw new TypeError('Ongeldige koppelcode of ontgrendelmethode.');
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock,signal};
+  let backend;
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  async function privateVault(snapshot,action){
+    const memory=memoryStorage();
+    if(snapshot)for(const [field,suffix] of Object.entries(fields))if(snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,snapshot[field]);
+    const vault=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload});
+    try{return await action(vault,memory);}finally{await vault.dispose();}
+  }
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    const status=await backend.inspect(options);
+    if(mode==='import'?!['empty','reset-tombstone'].includes(status.state):!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
+      throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    if(storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    const opened=full?await openFullPairingCode({payload:code,context:storagePrefix}):await openPairingCode({payload:code,pin,context:storagePrefix});
+    const github=opened.syncConfig,storageKey=pairingUsedKey(storagePrefix);
+    const assertLive=()=>{
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      if(!session.hasSessionLock())throw new IndexedVaultStorageError('SESSION_REQUIRED');
+      if(Date.now()>=opened.expiresAt)throw new Error('Deze koppelcode is verlopen. Maak op het andere apparaat een nieuwe code.');
+    };
+    assertLive();
+    assertPairingNotUsed(storage,opened.pairingId,{storageKey});
+    const verify=snapshot=>privateVault(snapshot,async vault=>{
+      assertLive();
+      if(full)await vault.unlockWithKey(opened.dataKey);else await vault.unlockWithPassword(password);
+      const settings=await vault.getDeviceSettings({strict:true});
+      // Resume must authenticate the exact staged candidate and its target.
+      // No new download/overwrite on this route, even with a valid code.
+      const meta=vault.getSyncMeta();
+      if(settings?.autoSync!==true||!settings.github||Object.keys(settings.github).length!==5||
+        !Object.keys(github).every(k=>settings.github[k]===github[k])||typeof meta.sha!=='string'||!meta.sha||
+        meta.dirty!==false||!snapshot.deviceId)throw new IndexedVaultStorageError('INVALID_SOURCE');
+      assertLive();return true;
+    });
+    if(mode==='import'){
+      const remote=await createClient({...github,signal}).getFile();
+      assertLive();
+      if(!remote||typeof remote.sha!=='string'||!remote.sha)throw new Error('Geen kluisbestand gevonden.');
+      const snapshot=await privateVault(null,async(vault,memory)=>{
+        const syncMeta={sha:remote.sha,dirty:false,lastSyncAt:Date.now()},deviceSettings={github,autoSync:true};
+        if(full)await vault.importEnvelopeWithKey(remote.envelope,opened.dataKey,{syncMeta,deviceSettings});
+        else{await vault.importEnvelope(remote.envelope,password);vault.setSyncMeta(syncMeta);await vault.setDeviceSettings(deviceSettings);}
+        vault.getDeviceId();await vault.flush();assertLive();
+        return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+      });
+      if(status.state==='reset-tombstone'){
+        // Reserve before replacing the reset barrier; a failed write may
+        // consume the code, but cannot leave an unreserved pairing stage.
+        markPairingUsed(storage,opened.pairingId,{storageKey});
+        await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
+      }else await backend.stageFresh({...options,snapshot,verify});
+    }else{
+      const staged=await backend.read();
+      if(staged?.revision!==status.revision||staged.state!=='staged')throw new StorageRevisionConflictError();
+      await verify(staged.snapshot);
+    }
+    assertLive();
+    // Reserve only after full validation and staging, before the marker.
+    // If promotion is interrupted, the same code is intentionally consumed;
+    // a new authorized code (or password resume) may recover the exact stage.
+    if(status.state!=='reset-tombstone')markPairingUsed(storage,opened.pairingId,{storageKey});
+    const active=await backend.activateFresh({...options,verify});
+    return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
+  }finally{backend?.close();await lock.release();}
+}
+export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,authentication='password',appName,signal:openSignal,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
+  storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
+  if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');
+  if(!['password','passkey'].includes(authentication)||(authentication==='password'?typeof password!=='string':password!==undefined))
+    throw new TypeError('Kies precies één ontgrendelmethode.');
+  if(authentication==='passkey'&&(typeof appName!=='string'||!appName.trim()))throw new TypeError('Appnaam vereist voor passkey.');
+  const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
+  if(!lock)throw new session.SessionLockBusyError();
+  const options={storage,hasSession:session.hasSessionLock};
+  let backend,core,durable;
+  const memory=memoryStorage();
+  const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+  const biometricKey=storagePrefix+':biometric';
+  const readBiometric=()=>storage.getItem(biometricKey);
+  function privateBiometric(raw){
+    const temporary=memoryStorage();
+    if(raw!==null)temporary.setItem(biometricKey,raw);
+    return {biometric:createBiometric({storagePrefix,appName,storage:temporary}),temporary};
+  }
+  const assertBiometricUnchanged=raw=>{if(readBiometric()!==raw)throw new StorageRevisionConflictError();};
+  const snapshot=()=>Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
+  try{
+    backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
+    durable=await backend.readMigrated({...options,signal:openSignal});
+    for(const [field,suffix] of Object.entries(fields))if(durable.snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,durable.snapshot[field]);
+    core=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload,reconcilePayload,restoreMode,summarizeRestore});
+    const biometricRaw=authentication==='passkey'?readBiometric():null;
+    if(authentication==='passkey'){
+      const {biometric}=privateBiometric(biometricRaw);
+      await core.unlockWithKey(await biometric.unlock());
+      assertBiometricUnchanged(biometricRaw);
+    }else await core.unlockWithPassword(password);
+    if(durable.snapshot.device!==null)await core.getDeviceSettings({strict:true});
+    const confirmed=await backend.readMigrated({...options,signal:openSignal});
+    if(authentication==='passkey')assertBiometricUnchanged(biometricRaw);
+    if(openSignal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+    if(confirmed.revision!==durable.revision||!same(confirmed.snapshot,durable.snapshot))throw new StorageRevisionConflictError();
+  }catch(error){
+    try{if(core)await core.dispose();}finally{backend?.close();await lock.release();}
+    throw error;
+  }
+  let busy=false,closed=false,pending=false,blocked=false,lastError=null;
+  const requireOpen=()=>{if(closed||!session.hasSessionLock())throw new IndexedVaultStorageError('SESSION_REQUIRED');};
+  const requireReady=()=>{
+    requireOpen();
+    if(busy)throw new IndexedVaultStorageError('BUSY');
+    if(blocked)throw new StorageRevisionConflictError();
+    if(pending)throw new IndexedVaultStorageError('PENDING');
+  };
+  const errorStatus=error=>({name:error.name,message:error.code==='QUOTA'||/opslag.*vol/i.test(error.message??'')?'De opslag op dit apparaat is vol.':'Opslag of sessie is niet bevestigd.'});
+  function recordError(error){
+    lastError=errorStatus(error);
+    if(error instanceof StorageRevisionConflictError||['MIGRATION_MARKER','MIGRATION_STAGE','CLOSED','SESSION_REQUIRED','INVALID_RECORD'].includes(error.code))blocked=true;
+  }
+  async function checkCurrent(signal){
+    const current=await backend.readMigrated({...options,signal});
+    if(current.revision!==durable.revision||!same(current.snapshot,durable.snapshot))throw new StorageRevisionConflictError();
+  }
+  async function exclusive(action,{allowPending=false,allowBlocked=false}={}){
+    requireOpen();
+    if(busy)throw new IndexedVaultStorageError('BUSY');
+    if(blocked&&!allowBlocked)throw new StorageRevisionConflictError();
+    if(pending&&!allowPending)throw new IndexedVaultStorageError('PENDING');
+    busy=true;
+    try{return await action();}finally{busy=false;}
+  }
+  async function persistCandidate(signal){
+    await core.flush();requireOpen();
+    if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+    await checkCurrent(signal);
+    const next=snapshot();
+    if(!same(next,durable.snapshot)){
+      pending=true;
+      // A failure here never becomes a durable acknowledgement.
+      durable=await backend.commit(durable.revision,next,{...options,signal});
+    }
+    pending=false;lastError=null;
+  }
+  async function mutate(operation,signal){
+    return exclusive(async()=>{
+      try{
+        await checkCurrent(signal);
+        const result=await operation();
+        await persistCandidate(signal);
+        return result;
+      }catch(error){
+        pending=core.getStorageStatus().pending||!same(snapshot(),durable.snapshot);
+        if(pending||error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  async function readOperation(operation,signal){
+    return exclusive(async()=>{
+      try{await checkCurrent(signal);const result=await operation();await checkCurrent(signal);return result;}
+      catch(error){if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);throw error;}
+    });
+  }
+  function beginDataUpdate(){requireReady();return core.beginDataUpdate();}
+  async function commitDataUpdate(handle,next,{signal}={}){
+    try{
+      requireReady();
+      const candidate=cloneJson(next);
+      return await mutate(()=>core.commitDataUpdate(handle,candidate),signal);
+    }finally{core?.cancelDataUpdate(handle);}
+  }
+  async function prepareRestorePreview(envelope,password,{signal}={}){
+    const candidate=cloneJson(envelope);
+    let preview;
+    try{return await readOperation(async()=>{preview=await core.prepareRestorePreview(candidate,password);return preview;},signal);}
+    catch(error){if(preview)core.cancelRestorePreview(preview);throw error;}
+  }
+  async function commitRestorePreview(preview,{signal}={}){
+    try{return await mutate(()=>core.commitRestorePreview(preview),signal);}
+    finally{core?.cancelRestorePreview(preview);}
+  }
+  function updateDeviceSettings(mutator,{signal}={}){
+    return mutate(()=>core.updateDeviceSettings(mutator),signal);
+  }
+  function changePassword(current,next,{signal}={}){
+    return mutate(()=>core.changePassword(current,next),signal);
+  }
+  // Biometric registration is a separate legacy local device credential.
+  // Never expose the DEK; stage enrollment privately and only publish after
+  // rechecking the durable record and the exact prior registration.
+  function changePasskey(mode,{signal}={}){
+    if(!['new','existing','disable'].includes(mode))throw new TypeError('Ongeldige passkey-actie.');
+    return exclusive(async()=>{
+      try{
+        await checkCurrent(signal);
+        const previous=readBiometric(),{biometric,temporary}=privateBiometric(previous);
+        if(mode==='new')await biometric.enroll(core.getDataKey());
+        else if(mode==='existing')await biometric.enrollExisting(core.getDataKey());
+        else biometric.disable();
+        await checkCurrent(signal);
+        assertBiometricUnchanged(previous);
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const next=temporary.getItem(biometricKey);
+        // No vault mutation and no claim of cross-store atomicity.
+        if(next===null)storage.removeItem(biometricKey);
+        else storage.setItem(biometricKey,next);
+        if(readBiometric()!==next)throw new StorageRevisionConflictError();
+        return {enrolled:next!==null};
+      }catch(error){
+        if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  const isPasskeyEnrolled=()=>{requireReady();return readBiometric()!==null;};
+  // Explicit bearer-code creation, after durable confirmation, using only
+  // the current encrypted device settings. Never return the raw DEK.
+  function createPairingCode({appUrl,signal}={}){
+    return readOperation(async()=>{
+      const settings=await core.getDeviceSettings({strict:true});
+      const github=settings?.github;
+      if(!github)throw new Error('Configureer eerst GitHub-synchronisatie.');
+      const syncConfig=Object.fromEntries(['owner','repo','branch','path','token'].map(k=>[k,github[k]]));
+      return createPairing({syncConfig,dataKey:core.getDataKey(),context:storagePrefix,appUrl});
+    },signal);
+  }
+  function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
+    const config=cloneJson(settings);
+    return mutate(async()=>{
+      // Private adapter: the generic validated sync engine can see only
+      // the Core methods it needs, with async durability on flush/ack.
+      const adapter={
+        flush:()=>persistCandidate(signal),
+        getEnvelope:core.getEnvelope,getRevision:core.getRevision,
+        getPersistedRevision:core.getPersistedRevision,
+        assertValidPayload:core.assertValidPayload,hasPayloadValidator:core.hasPayloadValidator,
+        decryptRemote:core.decryptRemote,planValidatedSync:core.planValidatedSync,
+        commitValidatedSync:async(...args)=>{
+          signal?.throwIfAborted();await checkCurrent(signal);
+          const installed=await core.commitValidatedSync(...args);
+          if(installed)await persistCandidate(signal);
+          return installed;
+        },
+        markSynced:async(...args)=>{
+          // A remote PUT may have succeeded even if acknowledgement fails.
+          // Keep the durable dirty snapshot until local acknowledgement.
+          signal?.throwIfAborted();await checkCurrent(signal);
+          core.markSynced(...args);await persistCandidate(signal);
+        }
+      };
+      return createSync({vault:adapter,appName}).syncNow({settings:config,merge,migrate,schemaVersion,signal});
+    },signal);
+  }
+  function retryFlush({signal}={}){
+    return exclusive(async()=>{
+      try{await checkCurrent(signal);if(core.getStorageStatus().pending)await core.retryFlush();await persistCandidate(signal);return {durableRevision:durable.revision};}
+      catch(error){recordError(error);throw error;}
+    },{allowPending:true});
+  }
+  function flush({signal}={}){
+    return readOperation(()=>({durableRevision:durable.revision}),signal);
+  }
+  let resetOffer=null;
+  function retirePrivateState(){
+    // Only after successful disposal. Keep diagnostic revision, not the snapshot.
+    resetOffer=null;
+    memory.clear();
+    durable={revision:durable.revision};
+    core=null;
+    closed=true;
+  }
+  async function prepareReset({signal}={}){
+    return exclusive(async()=>{
+      // A replacement attempt retires the previous offer even on failure.
+      resetOffer=null;
+      try{
+        await checkCurrent(signal);
+        if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+        const recoveryEnvelope=await core.createRecoveryEnvelope();
+        await checkCurrent(signal);
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const confirmation=Object.freeze({});
+        resetOffer={confirmation,revision:durable.revision};
+        return Object.freeze({confirmation,recoveryEnvelope,revision:durable.revision});
+      }catch(error){
+        if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  function cancelReset(confirmation){
+    requireOpen();
+    if(!resetOffer||resetOffer.confirmation!==confirmation)return false;
+    resetOffer=null;
+    return true;
+  }
+  async function confirmReset(confirmation,{confirmed,signal}={}){
+    return exclusive(async()=>{
+      if(confirmed!==true||!resetOffer||resetOffer.confirmation!==confirmation)
+        throw new IndexedVaultStorageError('RESET_CONFIRMATION');
+      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+      const {revision}=resetOffer;
+      resetOffer=null;
+      if(revision!==durable.revision)throw new StorageRevisionConflictError();
+      await checkCurrent(signal);
+      // Retire the private vault and invalidate Core requests and handles
+      // before writing the barrier. Its flush only touches in-memory Storage.
+      // If disposal fails, retain the session and its recovery path.
+      await core.dispose();
+      retirePrivateState();
+      try{
+        const args={...options,expectedRevision:revision,confirmed,signal};
+        const intent=await backend.beginResetIntent(args);
+        const resetArgs={...args,resetId:intent.resetId};
+        await backend.commitResetTombstone(resetArgs);
+        return await backend.cleanupResetTombstone(resetArgs);
+      }finally{
+        closed=true;
+        backend.close();
+        await lock.release();
+      }
+    });
+  }
+  async function close(){
+    // An unconfirmed revision must not silently disappear on normal close.
+    return exclusive(async()=>{resetOffer=null;await core.dispose();retirePrivateState();backend.close();await lock.release();},{allowBlocked:true});
+  }
+  const getData=()=>{requireReady();return core.getData();};
+  const getEnvelope=()=>{requireReady();return core.getEnvelope();};
+  const getStorageStatus=()=>({durableRevision:durable.revision,closed,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
+  const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
+  const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
+  return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+    prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
+    getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+}
+
+// D33 shell integration boundary. The shell must synchronously hide its
+// own data/DOM and call hide on suspension, lock or session replacement.
+// Reveal is never an unlock and never acknowledges a pending write.
+export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}){
+  if(typeof session?.flush!=='function'||typeof session?.getStorageStatus!=='function'||
+    typeof setCovered!=='function'||typeof canReveal!=='function')throw new TypeError('Privacygrens vereist sessie, afscherming en zichtbaarheid.');
+  let attempt=null,disposed=false;
+  function hide(){
+    const previous=attempt;
+    attempt=null;
+    try{setCovered(true);}finally{previous?.abort();}
+  }
+  async function reveal(){
+    hide();
+    if(disposed||!canReveal())return false;
+    const controller=new AbortController();
+    attempt=controller;
+    try{
+      const confirmed=await session.flush({signal:controller.signal});
+      if(attempt!==controller||controller.signal.aborted||disposed||!canReveal())return false;
+      const status=session.getStorageStatus();
+      if(status.closed||status.busy||status.blocked||status.pending||status.durableRevision!==confirmed.durableRevision)return false;
+      setCovered(false);
+      return true;
+    }catch(error){
+      if(attempt!==controller||controller.signal.aborted)return false;
+      throw error;
+    }finally{
+      if(attempt===controller)attempt=null;
+    }
+  }
+  function dispose(){disposed=true;hide();}
+  hide();
+  return Object.freeze({hide,reveal,dispose});
+}
+
+// Explicitly bind one authenticated session to browser lifecycle events.
+// The caller owns DOM hiding (including dialogs), idle policy and session
+// replacement. Never attach this alongside the legacy lock owner.
+export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abortRequests,onError,
+  document:doc=globalThis.document,window:win=globalThis.window}={}){
+  if(typeof setCovered!=='function'||typeof canReveal!=='function'||typeof abortRequests!=='function'||
+    typeof onError!=='function'||!doc||!win)throw new TypeError('Onvolledige shell-lifecyclebinding.');
+  let suspended=false,focusLost=false,disposed=false;
+  const gate=createIndexedVaultExposureGate({
+    session,
+    setCovered:covered=>{
+      if(covered){try{setCovered(true);}finally{abortRequests();}}
+      else setCovered(false);
+    },
+    canReveal:()=>!disposed&&!suspended&&!focusLost&&!doc.hidden&&canReveal()
+  });
+  const hide=()=>gate.hide();
+  const reveal=()=>gate.reveal();
+  const resume=()=>{void reveal().catch(error=>{if(!disposed)onError(error);});};
+  const pagehide=()=>{suspended=true;hide();};
+  const pageshow=()=>{suspended=false;resume();};
+  const visibility=()=>{if(doc.hidden)hide();else resume();};
+  const blur=()=>{focusLost=true;hide();};
+  const focus=()=>{focusLost=false;resume();};
+  const listeners=[[win,'pagehide',pagehide],[win,'pageshow',pageshow],
+    [doc,'visibilitychange',visibility],[win,'blur',blur],[win,'focus',focus]];
+  for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
+  function dispose(){
+    if(disposed)return;
+    disposed=true;
+    for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
+    gate.dispose();
+  }
+  return Object.freeze({hide,reveal,dispose});
+}

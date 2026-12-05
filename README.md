@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.10.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.10.0) is gepubliceerd en immutable; v1.11.0 is definitieve D32-releasekandidaat (niet gepubliceerd).
+**Status:** [v1.11.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.11.0) is officieel immutable gepubliceerd; v1.12.0 D33-ontwikkelkandidaat (niet gepubliceerd).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,10 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 4 december 2026: officiële immutable v1.10.0, commit `2134cc632d3e8c7f7ada8794d785607040f49c05`; D30 en D31 inbegrepen.
-- D32 / PT-D14 technisch geaccepteerd door opdrachtgever op `e297fdc95594d572e005e4bf913b085fd3b75386`, [PR #82](https://github.com/Gertjun/PWA-Core/pull/82), [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, 21 checksums en Chromium-race groen. [Contract](docs/REVISION-BOUND-UPDATES.md).
-- Definitieve v1.11.0-releasekandidaat: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums en tests ongewijzigd. Onafhankelijke eind-CI inclusief releasevalidator vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming.
-- Fysieke platform- en ontvangende app-integratieproeven D31/D32 open. Project Tracker blijft op officiële 1.9.0, schema 1; geen andere apps gewijzigd.
+- Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
+- D33 / PT-D15 door opdrachtgever geautoriseerd: opt-in transactionele IndexedDB-opslag. [Ontwerp en werkpakketten](docs/INDEXEDDB-VAULT-STORAGE.md). M1 CI 47350600431 groen (246/246, 22 checksums, beide Chromium-proeven), geïsoleerde grote record duurzaam opgeslagen. M2a CI 47351690782 groen; M2b CI 47352705007 groen; M3a CI 47353687324 groen (246/246, 23 checksums); M3b.1 CI 47355324441 groen (246/246, beide Chromium-proeven); M3b.2 CI 47365372923 groen (246/246, geauthenticeerde 4,20/38,37 MB writes en heropening); M3c CI 47370565546 groen (246/246, startupOrchestration); M3d CI 47394058334 groen (246/246, passkeySession, 44,37 MB stress); M3e CI 47430717775 groen (246/246, pairingSession true); M3f.1 en M3f.2 onafhankelijk beproefd. De M3f.3-kandidaat voegt lokale cleanup, een revisiegebonden resetbevestiging met versleutelde recovery en expliciete create/pair na reset toe. Shell/privacy en integrale validatie blijven open. Geen actieve backendselectie.
 
 ## Principes
 

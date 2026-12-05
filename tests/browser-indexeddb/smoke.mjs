@@ -1,0 +1,863 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
+const origin='http://localhost:4174';
+const browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{channel:'chrome'});
+try{
+ const context=await browser.newContext({serviceWorkers:'block'});
+ await context.route('**/*',async route=>{
+  const u=new URL(route.request().url());
+  if(u.origin!==origin)return route.abort();
+  if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic D33 probe</title>'});
+  if(/^\/js\/core\/[a-z0-9-]+\.js$/.test(u.pathname))return route.fulfill({contentType:'text/javascript',body:await readFile('.'+u.pathname,'utf8')});
+  return route.fulfill({status:404,body:''});
+ });
+ const page=await context.newPage();await page.goto(origin);
+ const result=await page.evaluate(async()=>{
+  const {createVault}=await import('/js/core/vault-factory.js');
+  const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
+  const {decryptJSON}=await import('/js/core/crypto.js');
+  const {createSessionLock}=await import('/js/core/session-lock-factory.js');
+  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
+  const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
+  const prefix='d33-source',storage=memory(),pw='Synthetic D33 password',v=createVault({storagePrefix:prefix,kdfIterations:100000,storage,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+  const data={schema:1,text:'Synthetic private text'};
+  await v.create(pw,data);
+  const snapshot=()=>({envelope:storage.getItem(prefix+':vault'),sync:storage.getItem(prefix+':sync'),device:storage.getItem(prefix+':device'),deviceId:storage.getItem(prefix+':device-id')});
+  v.getDeviceId();await v.setDeviceSettings({synthetic:'private setting'});
+  const small=snapshot(),stage=await openIndexedVaultStorage({storagePrefix:prefix});
+  const verify=async s=>JSON.stringify(await v.decryptRemote(JSON.parse(s.envelope)))===JSON.stringify(data);
+  const sourceLock=createSessionLock({storagePrefix:prefix}),sourceHandle=await sourceLock.acquireSessionLock();
+  check(!!sourceHandle,'source lock missing');
+  const sourceSession=sourceLock.hasSessionLock;
+  const staged=await stage.stageLegacy({storage,verify,hasSession:sourceSession});
+  check(staged.state==='staged'&&JSON.stringify(staged.snapshot)===JSON.stringify(small),'staged source mismatch');
+  check(JSON.stringify(snapshot())===JSON.stringify(small),'legacy changed');
+  check((await stage.stageLegacy({storage,verify,hasSession:sourceSession})).revision===staged.revision,'resume mismatch');
+  await rejects(stage.commit(staged.revision,small),'StorageRevisionConflictError');
+  await rejects(stage.stageLegacy({storage,verify:()=>false,hasSession:sourceSession}),'IndexedVaultStorageError','INVALID_SOURCE');
+  stage.close();await sourceHandle.release();
+  const resumed=await openIndexedVaultStorage({storagePrefix:prefix});
+  check((await resumed.read()).revision===staged.revision,'staging not durable');
+  resumed.close();
+  const racePrefix='d33-migration-race',source=memory();
+  for(const [suffix,field] of [['vault','envelope'],['sync','sync'],['device','device'],['device-id','deviceId']])if(small[field]!==null)source.setItem(racePrefix+':'+suffix,small[field]);
+  const migration=await openIndexedVaultStorage({storagePrefix:racePrefix});
+  const raceLock=createSessionLock({storagePrefix:racePrefix}),raceHandle=await raceLock.acquireSessionLock();
+  await rejects(migration.stageLegacy({storage:source,hasSession:raceLock.hasSessionLock,verify:async()=>{source.setItem(racePrefix+':sync','{"dirty":false}');return true;}}),'StorageRevisionConflictError');
+  check(await migration.read()===null,'stale source installed');migration.close();await raceHandle.release();
+  const a=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true}),b=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true});
+  const other=await openIndexedVaultStorage({storagePrefix:'d33-other'});
+  check(await a.read()===null&&await other.read()===null,'unexpected record');
+  await rejects(a.commit(null,{...small,envelope:JSON.stringify({...JSON.parse(small.envelope),plaintext:'forbidden'})}),'IndexedVaultStorageError','INVALID_RECORD');
+  const initial=await a.commit(null,small);
+  check(initial.state==='active'&&JSON.stringify(await b.read())===JSON.stringify(initial),'commit not visible');
+  const one={...small,sync:'{"dirty":true}'},two={...small,sync:'{"dirty":false}'};
+  const race=await Promise.allSettled([a.commit(initial.revision,one),b.commit(initial.revision,two)]);
+  check(race.filter(x=>x.status==='fulfilled').length===1&&race.filter(x=>x.status==='rejected'&&x.reason.name==='StorageRevisionConflictError').length===1,'CAS race not isolated');
+  const current=await a.read(),winning=race.find(x=>x.status==='fulfilled').value;
+  check(JSON.stringify(current)===JSON.stringify(winning),'wrong committed record');
+  const controller=new AbortController();const interrupted=a.commit(current.revision,small,{signal:controller.signal});controller.abort();
+  await rejects(interrupted,'IndexedVaultStorageError','ABORTED');
+  check(JSON.stringify(await b.read())===JSON.stringify(current),'abort changed durable bytes');
+  await rejects(b.commit(initial.revision,small),'StorageRevisionConflictError');
+  const target=4197132,empty={schema:1,text:''};
+  const large={...empty,text:'x'.repeat(target-JSON.stringify(empty).length)};
+  await v.setData(large);
+  const largeSnapshot=snapshot(),big=await a.commit(current.revision,largeSnapshot);
+  check(await other.read()===null,'namespace crossed');
+  a.close();b.close();other.close();
+  const reopened=await openIndexedVaultStorage({storagePrefix:'d33-active',allowIsolated:true}),record=await reopened.read();
+  check(record.revision===big.revision&&JSON.stringify(record.snapshot)===JSON.stringify(largeSnapshot),'large record not durable');
+  const plain=await decryptJSON(JSON.parse(record.snapshot.envelope).payload,v.getDataKey());
+  check(plain.text===large.text,'decryption mismatch');
+  check(!record.snapshot.envelope.includes('Synthetic private text')&&!record.snapshot.device.includes('private setting'),'plaintext leaked');
+  const envelopeBytes=new TextEncoder().encode(record.snapshot.envelope).length;
+  // Open a newer database version: the old connection must stop accepting writes.
+  const upgrade=await new Promise((resolve,reject)=>{const r=indexedDB.open('pwa-core-vault:d33-active',2);r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);});
+  await rejects(reopened.read(),'IndexedVaultStorageError','CLOSED');upgrade.close();
+  await v.dispose();
+  const cut='d33-cutover',old=createVault({storagePrefix:cut,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+  const cutData={schema:1,text:'Synthetic migration record'};
+  await old.create(pw,cutData);old.getDeviceId();await old.setDeviceSettings({synthetic:'migration setting'});
+  const sourceRaw=localStorage.getItem(cut+':vault'),sourceDevice=localStorage.getItem(cut+':device'),sourceId=old.getDeviceId();
+  const cutBackend=await openIndexedVaultStorage({storagePrefix:cut});
+  const verifyCut=async s=>{
+    const temp=createVault({storagePrefix:'d33-cutover-verify',storage:memory(),kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+    try{
+      await temp.importEnvelope(JSON.parse(s.envelope),pw);
+      return JSON.stringify(temp.getData())===JSON.stringify(cutData)&&
+        (await decryptJSON(JSON.parse(s.device),temp.getDataKey())).synthetic==='migration setting';
+    }finally{await temp.dispose();}
+  };
+  await navigator.locks.request('pwa-core:'+cut+':unlocked-session',async lock=>{
+    let held=!!lock;const hasSession=()=>held;
+    const staged=await cutBackend.stageLegacy({storage:localStorage,verify:verifyCut,hasSession});
+    await rejects(cutBackend.activateLegacy({storage:localStorage,verify:verifyCut,hasSession:()=>false}),'IndexedVaultStorageError','SESSION_REQUIRED');
+    check(localStorage.getItem(cut+':vault')===sourceRaw,'no-session touched source');
+    const failing={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
+    await rejects(cutBackend.activateLegacy({storage:failing,verify:verifyCut,hasSession}),'IndexedVaultStorageError','QUOTA');
+    check(localStorage.getItem(cut+':vault')===sourceRaw&&(await cutBackend.read()).revision===staged.revision,'marker failure lost source');
+    // Simulate interruption just after localStorage marker, before IDB promotion.
+    const cancel=new AbortController();
+    const interruptedStorage={getItem:k=>localStorage.getItem(k),setItem:(k,value)=>{localStorage.setItem(k,value);cancel.abort();}};
+    await rejects(cutBackend.activateLegacy({storage:interruptedStorage,verify:verifyCut,hasSession,signal:cancel.signal}),'IndexedVaultStorageError','ABORTED');
+    const markerRaw=localStorage.getItem(cut+':vault');
+    check(JSON.parse(markerRaw).version===2&&(await cutBackend.read()).state==='staged','interruption not recoverable');
+    await rejects(cutBackend.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    old.lock();await old.unlockWithPassword(pw).then(()=>{throw Error('Legacy unlocked marker');},e=>check(/nieuwere versie/.test(e.message),'Legacy marker diagnostic'));
+    check(!old.isUnlocked()&&localStorage.getItem(cut+':vault')===markerRaw,'legacy read changed marker');
+    await old.dispose();cutBackend.close();
+    const resumed=await openIndexedVaultStorage({storagePrefix:cut});
+    const active=await resumed.activateLegacy({storage:localStorage,verify:verifyCut,hasSession});
+    check(active.state==='active'&&active.migrationId===staged.revision&&active.revision!==staged.revision,'promotion failed');
+    check(active.snapshot.envelope===sourceRaw&&active.snapshot.device===sourceDevice&&active.snapshot.deviceId===sourceId,'source bytes not preserved');
+    check((await resumed.activateLegacy({storage:localStorage,verify:verifyCut,hasSession})).revision===active.revision,'retry changed record');
+    let updated=await resumed.commit(active.revision,{...active.snapshot,sync:'{"dirty":false}'},{storage:localStorage,hasSession});
+    check(updated.migrationId===active.migrationId,'marker identity changed');
+    check((await resumed.readMigrated({storage:localStorage,hasSession})).revision===updated.revision,'authoritative read failed');
+    // The async verification window must not return a stale durable record.
+    await rejects(resumed.activateLegacy({storage:localStorage,hasSession,verify:async s=>{
+      const valid=await verifyCut(s);
+      updated=await resumed.commit(updated.revision,{...updated.snapshot,sync:'{"dirty":true}'},{storage:localStorage,hasSession});
+      return valid;
+    }}),'StorageRevisionConflictError');
+    check((await resumed.readMigrated({storage:localStorage,hasSession})).revision===updated.revision,'retry race lost update');
+    // A missing marker (e.g. explicit old-client reset) is not an empty
+    // vault or permission to write; no fallback to previous legacy bytes.
+    localStorage.removeItem(cut+':vault');
+    await rejects(resumed.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_MARKER');
+    await rejects(resumed.commit(updated.revision,updated.snapshot,{storage:localStorage,hasSession}),'IndexedVaultStorageError','MIGRATION_MARKER');
+    check((await resumed.read()).revision===updated.revision,'missing marker changed record');
+    localStorage.setItem(cut+':vault',markerRaw);
+    held=false;
+    await rejects(resumed.readMigrated({storage:localStorage,hasSession}),'IndexedVaultStorageError','SESSION_REQUIRED');
+    resumed.close();
+  });
+  // A fresh creation is staged from a verified encrypted candidate, never
+  // from a blank replacement for an unrecognized/missing database.
+  const fresh='d33-fresh',freshLock=createSessionLock({storagePrefix:fresh});
+  const freshHandle=await freshLock.acquireSessionLock(),hasSession=freshLock.hasSessionLock;
+  const freshBackend=await openIndexedVaultStorage({storagePrefix:fresh});
+  const options={storage:localStorage,hasSession};
+  const competing=createSessionLock({storagePrefix:fresh});
+  check(await competing.acquireSessionLock()===null,'exclusive lock bypassed');
+  const prepared={...largeSnapshot,deviceId:crypto.randomUUID()};
+  const verifyFresh=async s=>{
+    const temp=createVault({storagePrefix:'d33-fresh-verify',storage:memory(),kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+    try{
+      await temp.importEnvelope(JSON.parse(s.envelope),pw);
+      return temp.getData().text===large.text&&JSON.stringify(s)===JSON.stringify(prepared)&&
+        (await decryptJSON(JSON.parse(s.device),temp.getDataKey())).synthetic==='private setting';
+    }finally{await temp.dispose();}
+  };
+  check((await freshBackend.inspect(options)).state==='empty','fresh not empty');
+  await rejects(freshBackend.stageFresh({...options,hasSession:()=>false,snapshot:prepared,verify:verifyFresh}),'IndexedVaultStorageError','SESSION_REQUIRED');
+  localStorage.setItem(fresh+':device-id',crypto.randomUUID());
+  await rejects(freshBackend.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
+  await rejects(freshBackend.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+  localStorage.removeItem(fresh+':device-id');
+  await rejects(freshBackend.stageFresh({...options,snapshot:prepared,verify:()=>false}),'IndexedVaultStorageError','INVALID_SOURCE');
+  check(await freshBackend.read()===null,'failed validation installed record');
+  const freshStage=await freshBackend.stageFresh({...options,snapshot:prepared,verify:verifyFresh});
+  check((await freshBackend.inspect(options)).state==='staged','fresh stage not visible');
+  check(localStorage.getItem(fresh+':vault')===null,'stage changed marker');
+  await rejects(freshBackend.activateLegacy({...options,verify:verifyFresh}),'IndexedVaultStorageError','MIGRATION_STAGE');
+  await rejects(freshBackend.stageFresh({...options,snapshot:{...prepared,sync:'{"dirty":false}'},verify:()=>true}),'StorageRevisionConflictError');
+  const cancelFresh=new AbortController();
+  const interruptedFresh={getItem:k=>localStorage.getItem(k),setItem:(k,value)=>{localStorage.setItem(k,value);cancelFresh.abort();}};
+  await rejects(freshBackend.activateFresh({...options,storage:interruptedFresh,verify:verifyFresh,signal:cancelFresh.signal}),'IndexedVaultStorageError','ABORTED');
+  check((await freshBackend.inspect(options)).state==='staged-marked','missing recovery state');
+  const freshMarker=localStorage.getItem(fresh+':vault');
+  freshBackend.close();await freshHandle.release();
+  const resumedHandle=await freshLock.acquireSessionLock(),freshAgain=await openIndexedVaultStorage({storagePrefix:fresh});
+  const freshActive=await freshAgain.activateFresh({...options,verify:verifyFresh});
+  check(freshActive.migrationId===freshStage.revision&&freshActive.sourceKind==='fresh','fresh identity lost');
+  check((await freshAgain.inspect(options)).state==='active','fresh active not visible');
+  check(JSON.stringify(freshActive.snapshot)===JSON.stringify(prepared),'fresh bytes lost');
+  await rejects(freshAgain.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
+  await rejects(freshAgain.commit(null,prepared,options),'StorageRevisionConflictError');
+  freshAgain.close();await resumedHandle.release();
+  // First authenticated Core session using the active IDB record, not
+  // a raw backend-only test. Legacy localStorage contains only the marker.
+  const appOptions={storagePrefix:fresh,kdfIterations:100000,password:pw,
+    validatePayload:d=>d?.schema===1&&typeof d.text==='string',
+    reconcilePayload:(a,b)=>({...a,text:b.text}),restoreMode:'merge',
+    summarizeRestore:(a,b,c)=>[{label:'Aantal tekens',value:c.text.length}]};
+  await rejects(openIndexedVaultSession({...appOptions,password:'wrong'}),'WrongPasswordError');
+  const app=await openIndexedVaultSession(appOptions);
+  check(app.getData().text===large.text,'authenticated large open failed');
+  await rejects(openIndexedVaultSession(appOptions),'SessionLockBusyError');
+  const stale=app.beginDataUpdate(),first=app.beginDataUpdate();
+  await app.commitDataUpdate(first,{schema:1,text:'Updated durable data'});
+  await rejects(app.commitDataUpdate(stale,{schema:1,text:'Stale overwrite'}),'StaleDataUpdateError');
+  check(app.getData().text==='Updated durable data','stale update changed data');
+  const changed=await app.updateDeviceSettings(d=>({...d,app:{test:'Synthetic setting'}}));
+  check(changed.synthetic==='private setting'&&changed.app.test==='Synthetic setting','D31 merge lost settings');
+  const backup=createVault({storagePrefix:'d33-session-backup',storage:memory(),kdfIterations:100000,validatePayload:appOptions.validatePayload});
+  await backup.create('Synthetic backup password',{schema:1,text:'Restored synthetic data'});
+  const preview=await app.prepareRestorePreview(backup.getEnvelope(),'Synthetic backup password');
+  const beforePreview=app.getStorageStatus().durableRevision;
+  check(!preview.sameKey&&app.cancelRestorePreview(preview),'preview cancel failed');
+  check(app.getStorageStatus().durableRevision===beforePreview,'cancel changed durable revision');
+  await rejects(app.commitRestorePreview(preview),'Error');
+  const accepted=await app.prepareRestorePreview(backup.getEnvelope(),'Synthetic backup password');
+  await app.commitRestorePreview(accepted);
+  check(app.getData().text==='Restored synthetic data','D30 restore mismatch');
+  check((await app.getDeviceSettings()).app.test==='Synthetic setting','restore lost settings');
+  await backup.dispose();
+  await app.flush();
+  const beforeCancelReset=app.getStorageStatus().durableRevision;
+  const cancelledReset=await app.prepareReset();
+  check(!app.cancelReset({}),'foreign reset cancellation accepted');
+  check(app.cancelReset(cancelledReset.confirmation),'reset cancellation failed');
+  check(!app.cancelReset(cancelledReset.confirmation),'cancelled offer reused');
+  await rejects(app.confirmReset(cancelledReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+  const replacedReset=await app.prepareReset();
+  const replacementAbort=new AbortController();replacementAbort.abort();
+  await rejects(app.prepareReset({signal:replacementAbort.signal}),'IndexedVaultStorageError','ABORTED');
+  await rejects(app.confirmReset(replacedReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+  check(app.getStorageStatus().durableRevision===beforeCancelReset&&app.getData().text==='Restored synthetic data','cancelled reset modified vault');
+  const retiredUpdate=app.beginDataUpdate();
+  const retiredReset=await app.prepareReset();
+  await app.close();
+  check(app.getStorageStatus().durableRevision===beforeCancelReset&&!app.getStorageStatus().pending,'closed status lost diagnostic revision');
+  check(!app.cancelDataUpdate(retiredUpdate)&&!app.cancelRestorePreview({}),'retired session retained usable cancellation handles');
+  await rejects(Promise.resolve().then(()=>app.getEnvelope()),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(Promise.resolve().then(()=>app.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.createRecoveryEnvelope(),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.commitDataUpdate(retiredUpdate,{schema:1,text:'Retired session write'}),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.confirmReset(retiredReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','SESSION_REQUIRED');
+  const cancelledOpen=new AbortController();
+  cancelledOpen.abort();
+  await rejects(openIndexedVaultSession({...appOptions,signal:cancelledOpen.signal}),'IndexedVaultStorageError','ABORTED');
+  const afterRestore=await openIndexedVaultSession(appOptions);
+  check(afterRestore.getData().text==='Restored synthetic data'&&(await afterRestore.getDeviceSettings()).app.test==='Synthetic setting','reopen lost data/settings');
+  await afterRestore.close();
+  // Deterministic abort at the validation/encryption-to-durability boundary.
+  let trigger=false;const abortWrite=new AbortController();
+  const pendingApp=await openIndexedVaultSession({...appOptions,validatePayload:d=>{
+    if(trigger&&d?.text==='Pending synthetic data')abortWrite.abort();
+    return appOptions.validatePayload(d);
+  }});
+  const beforeWrite=pendingApp.getStorageStatus().durableRevision,handle=pendingApp.beginDataUpdate();
+  trigger=true;
+  await rejects(pendingApp.commitDataUpdate(handle,{schema:1,text:'Pending synthetic data'},{signal:abortWrite.signal}),'IndexedVaultStorageError','ABORTED');
+  trigger=false;
+  check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'failed write acknowledged');
+  await rejects(pendingApp.close(),'IndexedVaultStorageError','PENDING');
+  await rejects(pendingApp.flush(),'IndexedVaultStorageError','PENDING');
+  await rejects(pendingApp.prepareReset(),'IndexedVaultStorageError','PENDING');
+  check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'reset preparation acknowledged pending write');
+  const recovery=await pendingApp.createRecoveryEnvelope();
+  check(!JSON.stringify(recovery).includes('Pending synthetic data'),'recovery plaintext leaked');
+  await pendingApp.retryFlush();
+  check(!pendingApp.getStorageStatus().pending&&pendingApp.getData().text==='Pending synthetic data','retry failed');
+  await pendingApp.close();
+  const finalApp=await openIndexedVaultSession(appOptions);
+  check(finalApp.getData().text==='Pending synthetic data','retry not durable');
+  // Privacy cover must not reopen on a cancelled resume or marker conflict.
+  let covered=false,visible=true;
+  const gate=createIndexedVaultExposureGate({session:finalApp,setCovered:value=>{covered=value;},canReveal:()=>visible});
+  check(covered,'gate initially exposed');
+  check(await gate.reveal()&&!covered,'verified session did not reveal');
+  const lateReveal=gate.reveal();gate.hide();
+  check(!await lateReveal&&covered,'cancelled reveal exposed data');
+  visible=false;check(!await gate.reveal()&&covered,'hidden document exposed');
+  visible=true;
+  const savedMarker=localStorage.getItem(fresh+':vault');
+  localStorage.removeItem(fresh+':vault');
+  await rejects(gate.reveal(),'IndexedVaultStorageError','MIGRATION_MARKER');
+  check(covered&&finalApp.getStorageStatus().blocked,'marker loss did not block exposure');
+  const blockedRecovery=await finalApp.createRecoveryEnvelope();
+  check(!JSON.stringify(blockedRecovery).includes('Pending synthetic data'),'blocked recovery leaked plaintext');
+  localStorage.setItem(fresh+':vault',savedMarker);
+  gate.dispose();
+  check(!await gate.reveal()&&covered,'disposed gate reopened');
+  await finalApp.close();
+  check(finalApp.getStorageStatus().closed,'closed lifecycle not exposed to gate');
+  // Deterministic late resolution even if an underlying operation ignores abort.
+  let finish,lateCovered=false;
+  const lateGate=createIndexedVaultExposureGate({
+    session:{flush:()=>new Promise(resolve=>{finish=resolve;}),getStorageStatus:()=>({durableRevision:'synthetic'})},
+    setCovered:value=>{lateCovered=value;},canReveal:()=>true
+  });
+  const slow=lateGate.reveal();lateGate.hide();finish({durableRevision:'synthetic'});
+  check(!await slow&&lateCovered,'late completion bypassed privacy barrier');
+  lateGate.dispose();
+  // Exercise actual browser events, DOM visibility and session replacement.
+  {
+  const lifecycleApp=await openIndexedVaultSession(appOptions);
+  const surface=document.createElement('main'),shield=document.createElement('div');
+  surface.textContent=lifecycleApp.getData().text;
+  document.body.append(surface,shield);
+  let current=true,aborted=0,reported=[];
+  const lifecycle=bindIndexedVaultShellLifecycle({
+    session:lifecycleApp,
+    setCovered:covered=>{surface.hidden=covered;surface.inert=covered;shield.hidden=!covered;},
+    canReveal:()=>current,
+    abortRequests:()=>{aborted++;},
+    onError:error=>reported.push(error.code)
+  });
+  const assertCovered=()=>check(surface.hidden&&surface.inert&&!shield.hidden,'DOM not covered');
+  const assertVisible=()=>check(!surface.hidden&&!surface.inert&&shield.hidden,'DOM not visible');
+  const until=async condition=>{
+    for(let i=0;i<200;i++){if(condition())return;await new Promise(r=>setTimeout(r,5));}
+    throw Error('Lifecycle event timeout');
+  };
+  assertCovered();
+  check(await lifecycle.reveal(),'initial lifecycle reveal failed');assertVisible();
+  window.dispatchEvent(new Event('pagehide'));assertCovered();
+  window.dispatchEvent(new Event('focus'));assertCovered();
+  check(!await lifecycle.reveal(),'pagehide bypassed');assertCovered();
+  window.dispatchEvent(new Event('pageshow'));await until(()=>!surface.hidden);assertVisible();
+  window.dispatchEvent(new Event('blur'));assertCovered();
+  window.dispatchEvent(new Event('pageshow'));assertCovered();
+  check(!await lifecycle.reveal(),'blur bypassed');
+  window.dispatchEvent(new Event('focus'));await until(()=>!surface.hidden);assertVisible();
+  current=false;window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));assertCovered();
+  check(!await lifecycle.reveal(),'retired session revealed');
+  current=true;
+  const markerBefore=localStorage.getItem(fresh+':vault');
+  localStorage.removeItem(fresh+':vault');
+  window.dispatchEvent(new Event('focus'));
+  await until(()=>reported.includes('MIGRATION_MARKER'));assertCovered();
+  localStorage.setItem(fresh+':vault',markerBefore);
+  lifecycle.dispose();await lifecycleApp.close();
+  const abortCount=aborted;
+  window.dispatchEvent(new Event('focus'));assertCovered();
+  check(aborted===abortCount,'disposed lifecycle retained listeners');
+  surface.remove();shield.remove();
+  }
+  // Actual guarded writes through the authenticated session, not only
+  // raw-record staging. Byte-equivalent synthetic payloads, not app data.
+  const capacityWrites=[];
+  for(const size of [4197132,44365729]){
+    const candidate={schema:1,text:'D33 capacity '+size+' '+ 'x'.repeat(size-JSON.stringify({schema:1,text:'D33 capacity '+size+' '}).length)};
+    check(new TextEncoder().encode(JSON.stringify(candidate)).length===size,'capacity fixture bytes');
+    const activeApp=await openIndexedVaultSession(appOptions);
+    const prior=activeApp.getStorageStatus().durableRevision,wrapping=JSON.stringify(activeApp.getEnvelope().wrappedKey),start=performance.now();
+    await activeApp.commitDataUpdate(activeApp.beginDataUpdate(),candidate);
+    const saved=await activeApp.flush(),writeMs=Math.round(performance.now()-start);
+    check(saved.durableRevision!==prior&&!activeApp.getStorageStatus().pending,'capacity write not acknowledged');
+    const raw=activeApp.getEnvelope();
+    check(JSON.stringify(raw.wrappedKey)===wrapping,'capacity write changed wrapping');
+    const bytes=new TextEncoder().encode(JSON.stringify(raw)).length;
+    check(localStorage.getItem(fresh+':vault')===freshMarker,'capacity write changed marker');
+    await activeApp.close();
+    const reopenStart=performance.now(),again=await openIndexedVaultSession(appOptions);
+    check(again.getStorageStatus().durableRevision===saved.durableRevision,'capacity reopen wrong revision');
+    check(again.getData().text===candidate.text,'capacity reopen lost bytes');
+    check(JSON.stringify(again.getEnvelope().wrappedKey)===wrapping,'capacity reopen changed wrapping');
+    check((await again.getDeviceSettings()).app.test==='Synthetic setting','capacity write lost D31 settings');
+    const reopenMs=Math.round(performance.now()-reopenStart);
+    await again.close();
+    capacityWrites.push({plainBytes:size,envelopeBytes:bytes,writeMs,reopenMs,durable:true});
+  }
+  const deletionHandle=await freshLock.acquireSessionLock();
+  // Simulate isolated test-origin database loss after a confirmed create.
+  await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('pwa-core-vault:'+fresh);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('test database deletion blocked'));});
+  const missing=await openIndexedVaultStorage({storagePrefix:fresh});
+  await rejects(missing.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+  await rejects(missing.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
+  await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
+  check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
+  missing.close();await deletionHandle.release();
+  {
+  // Explicit authenticated startup, without trusted verification callbacks
+  // supplied by the caller. A wrong password must never promote a stage.
+  const initOptions={kdfIterations:100000,password:pw,validatePayload:appOptions.validatePayload};
+  const initFresh={...initOptions,storagePrefix:'d33-init-fresh'};
+  const created=await initializeIndexedVault({...initFresh,mode:'create',initialData:{schema:1,text:'Fresh orchestrated'}});
+  check(created.state==='active'&&created.sourceKind==='fresh','fresh orchestration failed');
+  await rejects(initializeIndexedVault({...initFresh,mode:'create',initialData:{schema:1,text:'Overwrite'}}),'IndexedVaultStorageError','MIGRATION_STAGE');
+  const opened=await openIndexedVaultSession(initFresh);
+  check(opened.getData().text==='Fresh orchestrated'&&opened.getStorageStatus().durableRevision===created.revision,'orchestrated fresh open');
+  await opened.close();
+  const initLegacy={...initOptions,storagePrefix:'d33-init-legacy'};
+  const oldVault=createVault({...initLegacy});
+  await oldVault.create(pw,{schema:1,text:'Legacy orchestrated'});
+  await oldVault.setDeviceSettings({keep:'synthetic'});
+  const deviceId=oldVault.getDeviceId(),legacyRaw=localStorage.getItem(initLegacy.storagePrefix+':vault');
+  await oldVault.dispose();
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate',password:'wrong'}),'WrongPasswordError');
+  check(localStorage.getItem(initLegacy.storagePrefix+':vault')===legacyRaw,'wrong password changed legacy');
+  const interruption=new AbortController();
+  const interrupted={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);interruption.abort();}};
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate',storage:interrupted,signal:interruption.signal}),'IndexedVaultStorageError','ABORTED');
+  await rejects(initializeIndexedVault({...initLegacy,mode:'resume',password:'wrong'}),'WrongPasswordError');
+  await rejects(initializeIndexedVault({...initLegacy,mode:'migrate'}),'IndexedVaultStorageError','MIGRATION_STAGE');
+  const promoted=await initializeIndexedVault({...initLegacy,mode:'resume'});
+  const migrated=await openIndexedVaultSession(initLegacy);
+  check(migrated.getData().text==='Legacy orchestrated'&&(await migrated.getDeviceSettings()).keep==='synthetic','legacy migration lost content');
+  check(migrated.getStorageStatus().durableRevision===promoted.revision,'migration revision mismatch');
+  const migratedBackend=await openIndexedVaultStorage({storagePrefix:initLegacy.storagePrefix});
+  try{const saved=await migratedBackend.read();check(saved.snapshot.envelope===legacyRaw&&saved.snapshot.deviceId===deviceId,'migration changed original envelope or actor');}finally{migratedBackend.close();}
+  await migrated.close();
+  }
+  {
+    // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
+    const {createBiometric,createUserHandle}=await import('/js/core/biometric-factory.js');
+    const storagePrefix='d33-passkey',appName='Synthetic D33 passkey';
+    const opts={storagePrefix,appName,kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const keyName=storagePrefix+':biometric',credentialId=new Uint8Array([19,20,21,22]);
+    const secret=crypto.getRandomValues(new Uint8Array(32));
+    let currentSecret=secret,hook=null,foreign=false;
+    const ownHandle=await createUserHandle({storagePrefix});
+    const foreignHandle=await createUserHandle({storagePrefix:'d33-other-passkey'});
+    const credential=()=>({rawId:credentialId,response:{userHandle:foreign?foreignHandle:ownHandle},
+      getClientExtensionResults:()=>({prf:{enabled:true,results:{first:currentSecret}}})});
+    const descriptor=Object.getOwnPropertyDescriptor(navigator,'credentials');
+    Object.defineProperty(navigator,'credentials',{configurable:true,value:{
+      create:async options=>{check(options.publicKey.authenticatorSelection.userVerification==='required','UV not required');hook?.();return credential();},
+      get:async options=>{check(options.publicKey.userVerification==='required','UV not required');hook?.();return credential();}
+    }});
+    try{
+      const legacy=createVault(opts);
+      await legacy.create(pw,{schema:1,text:'Passkey migration'});
+      await legacy.setDeviceSettings({keep:'synthetic passkey setting'});
+      const bio=createBiometric({storagePrefix,appName});
+      await bio.enroll(legacy.getDataKey());
+      const legacyBio=localStorage.getItem(keyName);
+      await legacy.dispose();
+      await initializeIndexedVault({...opts,password:pw,mode:'migrate'});
+      check(localStorage.getItem(keyName)===legacyBio,'migration changed legacy passkey');
+      const openWithPasskey=extra=>openIndexedVaultSession({...opts,authentication:'passkey',...extra});
+      currentSecret=crypto.getRandomValues(new Uint8Array(32));
+      await rejects(openWithPasskey({}),'Error');
+      currentSecret=secret;
+      const unlocked=await openWithPasskey({});
+      check(unlocked.getData().text==='Passkey migration'&&unlocked.isPasskeyEnrolled(),'legacy passkey unlock failed');
+      check((await unlocked.getDeviceSettings()).keep==='synthetic passkey setting','passkey lost settings');
+      const originalRevision=unlocked.getStorageStatus().durableRevision;
+      foreign=true;
+      await rejects(unlocked.changePasskey('existing'),'Error');
+      foreign=false;
+      check(localStorage.getItem(keyName)===legacyBio,'foreign credential replaced registration');
+      const cancelled=new AbortController();hook=()=>cancelled.abort();
+      await rejects(unlocked.changePasskey('new',{signal:cancelled.signal}),'IndexedVaultStorageError','ABORTED');
+      hook=null;
+      check(localStorage.getItem(keyName)===legacyBio,'cancelled enrollment changed registration');
+      check((await unlocked.changePasskey('existing')).enrolled,'existing credential enrollment failed');
+      check(unlocked.getStorageStatus().durableRevision===originalRevision,'credential changed vault revision');
+      await unlocked.changePassword(pw,'Synthetic changed passkey password');
+      await unlocked.close();
+      const reopened=await openWithPasskey({});
+      check(reopened.getData().text==='Passkey migration','password change broke passkey');
+      check((await reopened.changePasskey('disable')).enrolled===false,'disable failed');
+      await reopened.close();
+      await rejects(openWithPasskey({}),'Error');
+      const fallback=await openIndexedVaultSession({...opts,password:'Synthetic changed passkey password'});
+      check(!fallback.isPasskeyEnrolled()&&fallback.getData().text==='Passkey migration','password fallback failed');
+      check((await fallback.changePasskey('new')).enrolled,'new enrollment failed');
+      await fallback.close();
+      const abortOpen=new AbortController();hook=()=>abortOpen.abort();
+      await rejects(openWithPasskey({signal:abortOpen.signal}),'IndexedVaultStorageError','ABORTED');
+      hook=null;
+      const finalPasskey=await openWithPasskey({});
+      check(finalPasskey.getData().text==='Passkey migration','cancelled open lost access');
+      await finalPasskey.close();
+    }finally{
+      if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
+    }
+  }
+  {
+    const {createFullPairingCode,createPairingCode,newPin}=await import('/js/core/pair.js');
+    const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+    const prefix='d33-pair-new',opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const github={owner:'fixture-only',repo:'never-real',branch:'main',path:'pair.json',token:'synthetic-only'};
+    const sourceMemory=memory(),sourceVault=createVault({...opts,storagePrefix:'d33-pair-source',storage:sourceMemory});
+    await sourceVault.create(pw,{schema:1,text:'Paired historical content'});
+    const remote=sourceVault.getEnvelope(),sourceId=sourceVault.getDeviceId();
+    const make=()=>createFullPairingCode({syncConfig:github,dataKey:sourceVault.getDataKey(),context:prefix});
+    const code=await make(),expired=await createFullPairingCode({syncConfig:github,dataKey:sourceVault.getDataKey(),context:prefix,now:Date.now()-200000});
+    const nativeFetch=globalThis.fetch;
+    let gets=0,wrong=false,missing=false;
+    const remoteSha='synthetic-pair-sha';
+    globalThis.fetch=async(url,opt)=>{
+      check(url==='https://api.github.com/repos/fixture-only/never-real/contents/pair.json?ref=main'&&opt.method==='GET','unexpected pair request');
+      check(opt.headers.Authorization==='Bearer synthetic-only','wrong synthetic token');gets++;
+      if(missing)return new Response('',{status:404});
+      const body=wrong?{...remote,payload:{...remote.payload,iv:'bad'}}:remote;
+      const bytes=new TextEncoder().encode(JSON.stringify(body));
+      return new Response(JSON.stringify({sha:remoteSha,encoding:'base64',content:btoa(String.fromCharCode(...bytes))}),{status:200});
+    };
+    try{
+      await rejects(pairIndexedVault({...opts,input:expired.payload}),'Error');
+      check(gets===0,'expired code fetched');
+      missing=true;await rejects(pairIndexedVault({...opts,input:code.payload}),'Error');missing=false;
+      check(localStorage.getItem(prefix+':vault')===null&&localStorage.getItem(pairingUsedKey(prefix))===null,'missing remote changed storage');
+      wrong=true;
+      let refused=false;try{await pairIndexedVault({...opts,input:code.payload});}catch{refused=true;}
+      wrong=false;check(refused&&localStorage.getItem(prefix+':vault')===null,'invalid remote installed');
+      const controller=new AbortController();
+      const cutoverStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);if(k===prefix+':vault')controller.abort();}};
+      await rejects(pairIndexedVault({...opts,input:code.payload,storage:cutoverStorage,signal:controller.signal}),'IndexedVaultStorageError','ABORTED');
+      const count=gets;
+      await rejects(pairIndexedVault({...opts,input:code.payload,mode:'resume'}),'Error');
+      const newCode=await make(),done=await pairIndexedVault({...opts,input:newCode.payload,mode:'resume'});
+      check(gets===count&&done.state==='active','resume refetched or failed');
+      const paired=await openIndexedVaultSession({...opts,password:pw});
+      check(paired.getData().text==='Paired historical content','pair lost payload');
+      check((await paired.getDeviceSettings()).github.token==='synthetic-only','pair settings lost');
+      const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+      try{
+        const saved=await backend.read();
+        check(saved.revision===done.revision&&JSON.stringify(JSON.parse(saved.snapshot.envelope))===JSON.stringify(remote),'pair envelope changed');
+        check(saved.snapshot.deviceId!==sourceId&&JSON.parse(saved.snapshot.sync).sha===remoteSha,'pair metadata mismatch');
+        check(!saved.snapshot.device.includes('synthetic-only'),'token plaintext');
+      }finally{backend.close();}
+      const outgoing=await paired.createPairingCode({appUrl:location.href});
+      check(outgoing.code.startsWith('PWA-CORE-PAIR-3:')&&outgoing.link.includes('#pair='),'outgoing code not fragment-bound');
+      await paired.close();
+      await rejects(pairIndexedVault({...opts,input:(await make()).payload}),'IndexedVaultStorageError','MIGRATION_STAGE');
+      const resetSession=await openIndexedVaultSession({...opts,password:pw});
+      const previousPath=(await resetSession.getDeviceSettings()).github.path;
+      const offer=await resetSession.prepareReset();
+      const fetchesBeforeReset=gets;
+      const reset=await resetSession.confirmReset(offer.confirmation,{confirmed:true});
+      await rejects(pairIndexedVault({...opts,input:newCode.payload}),'Error');
+      check(gets===fetchesBeforeReset,'reset or replay attempt touched remote');
+      const rePair=await pairIndexedVault({...opts,input:(await make()).payload});
+      check(rePair.revision!==reset.revision&&gets===fetchesBeforeReset+1,'new generation did not use one explicit pairing GET');
+      const afterReset=await openIndexedVaultSession({...opts,password:pw});
+      check(afterReset.getData().text==='Paired historical content'&&(await afterReset.getDeviceSettings()).github.path===previousPath,'explicit pairing failed after reset');
+      await afterReset.close();
+      const v2Prefix='d33-pair-v2',pin=newPin();
+      const v2=await createPairingCode({syncConfig:github,pin,context:v2Prefix});
+      await rejects(pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:'wrong'}),'WrongPasswordError');
+      check(localStorage.getItem(v2Prefix+':vault')===null,'v2 wrong password installed');
+      await pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:pw});
+      const legacyPair=await openIndexedVaultSession({...opts,storagePrefix:v2Prefix,password:pw});
+      check(legacyPair.getData().text==='Paired historical content','v2 import lost payload');await legacyPair.close();
+    }finally{globalThis.fetch=nativeFetch;await sourceVault.dispose();}
+  }
+  // M3f.1: only the reversible reset-intent barrier, no erasure.
+  {
+    const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    const initialized=await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Preserve until explicit tombstone'}});
+    localStorage.setItem(sibling,'synthetic sibling');
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock();
+    check(!!held,'reset intent lock missing');
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    const options={storage:localStorage,hasSession:gate.hasSessionLock,expectedRevision:initialized.revision};
+    try{
+      const before=await backend.read(),originalMarker=localStorage.getItem(key);
+      await rejects(backend.beginResetIntent({...options,confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      await rejects(backend.beginResetIntent({...options,confirmed:true,hasSession:()=>false}),'IndexedVaultStorageError','SESSION_REQUIRED');
+      await rejects(backend.beginResetIntent({...options,confirmed:true,expectedRevision:crypto.randomUUID()}),'StorageRevisionConflictError');
+      const aborted=new AbortController();aborted.abort();
+      await rejects(backend.beginResetIntent({...options,confirmed:true,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      const quota={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
+      await rejects(backend.beginResetIntent({...options,confirmed:true,storage:quota}),'IndexedVaultStorageError','QUOTA');
+      check(localStorage.getItem(key)===originalMarker,'failed intent changed marker');
+      const intent=await backend.beginResetIntent({...options,confirmed:true});
+      const blockedMarker=localStorage.getItem(key);
+      check(intent.state==='reset-intent'&&intent.revision===initialized.revision,'intent not confirmed');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'intent changed encrypted record');
+      check((await backend.inspect(options)).resetId===intent.resetId,'intent not recoverable');
+      await rejects(backend.readMigrated(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.commit(before.revision,before.snapshot,options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.beginResetIntent({...options,confirmed:true}),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.cancelResetIntent({...options,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
+      localStorage.removeItem(key);
+      await rejects(backend.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.cancelResetIntent({...options,resetId:intent.resetId}),'StorageRevisionConflictError');
+      localStorage.setItem(key,blockedMarker);
+      await backend.cancelResetIntent({...options,resetId:intent.resetId});
+      check(localStorage.getItem(key)===originalMarker,'cancel did not restore exact marker');
+      check(JSON.stringify(await backend.readMigrated(options))===JSON.stringify(before),'cancel changed durable record');
+      // A failure after the marker write is not a successful acknowledgement.
+      const interrupted={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);throw new Error('synthetic interruption');}};
+      await rejects(backend.beginResetIntent({...options,confirmed:true,storage:interrupted}),'IndexedVaultStorageError','RESET_MARKER');
+      const recovery=await backend.inspect(options);
+      check(recovery.state==='reset-intent'&&recovery.revision===before.revision,'interrupted intent not recoverable');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'interrupted intent lost record');
+      await held.release();
+      const interruptedState=await inspectIndexedVaultLifecycle({storagePrefix:prefix});
+      check(interruptedState.resetId===recovery.resetId,'startup lost interrupted reset identity');
+      await cancelIndexedVaultResetIntent({storagePrefix:prefix,expectedRevision:recovery.revision,resetId:recovery.resetId});
+      check(localStorage.getItem(sibling)==='synthetic sibling','reset crossed namespace');
+    }finally{backend.close();await held.release();}
+    const reopened=await openIndexedVaultSession({...opts,password:pw});
+    check(reopened.getData().text==='Preserve until explicit tombstone','cancelled intent lost history');
+    await reopened.close();
+  }
+  // M3f.2: irreversible logical reset, no credential cleanup yet.
+  {
+    const prefix='d33-reset-tombstone',key=prefix+':vault';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1};
+    const initialized=await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Synthetic reset'}});
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock();
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    const options={storage:localStorage,hasSession:gate.hasSessionLock,expectedRevision:initialized.revision};
+    try{
+      const before=await backend.read();
+      const intent=await backend.beginResetIntent({...options,confirmed:true});
+      const args={...options,resetId:intent.resetId,confirmed:true};
+      const marker=localStorage.getItem(key);
+      await rejects(backend.commitResetTombstone({...args,confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      await rejects(backend.commitResetTombstone({...args,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
+      const abort=new AbortController();abort.abort();
+      await rejects(backend.commitResetTombstone({...args,signal:abort.signal}),'IndexedVaultStorageError','ABORTED');
+      const put=IDBObjectStore.prototype.put;
+      try{
+        IDBObjectStore.prototype.put=function(){
+          throw new DOMException('synthetic quota','QuotaExceededError');
+        };
+        await rejects(backend.commitResetTombstone(args),'IndexedVaultStorageError','QUOTA');
+        const duringCommit=new AbortController();
+        IDBObjectStore.prototype.put=function(...values){
+          const request=put.apply(this,values);
+          request.addEventListener('success',()=>duringCommit.abort(),{once:true});
+          return request;
+        };
+        await rejects(backend.commitResetTombstone({...args,signal:duringCommit.signal}),'IndexedVaultStorageError','ABORTED');
+      }finally{IDBObjectStore.prototype.put=put;}
+      check(localStorage.getItem(key)===marker,'failed reset changed intent marker');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'failed reset changed record');
+      const done=await backend.commitResetTombstone(args);
+      check(done.state==='reset-tombstone','tombstone missing');
+      const record=await backend.read();
+      check(Object.keys(record).sort().join(',')==='migrationId,resetId,revision,state,version','tombstone contains unexpected fields');
+      check(localStorage.getItem(key)===marker,'reset marker changed');
+      check(JSON.stringify(await backend.commitResetTombstone(args))===JSON.stringify(done),'reset retry differs');
+      await rejects(backend.cancelResetIntent(args),'StorageRevisionConflictError');
+      await rejects(backend.commit(before.revision,before.snapshot,options),'StorageRevisionConflictError');
+      await rejects(backend.readMigrated(options),'IndexedVaultStorageError','MIGRATION_STAGE');
+      const observer=await openIndexedVaultStorage({storagePrefix:prefix});
+      try{
+        check((await observer.inspect(options)).state==='reset-tombstone','durable tombstone not recognized');
+        localStorage.removeItem(key);
+        await rejects(observer.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+        localStorage.setItem(key,marker);
+      }finally{observer.close();}
+      const keys=['sync','device','device-id','biometric'].map(suffix=>prefix+':'+suffix);
+      const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+      const protectedKeys=[pairingUsedKey(prefix),prefix+':other',prefix+'-sibling:device'];
+      for(const protectedKey of protectedKeys)localStorage.setItem(protectedKey,'preserve');
+      const resumeArgs={storagePrefix:prefix,expectedRevision:done.revision,resetId:done.resetId};
+      await rejects(resumeIndexedVaultResetCleanup(resumeArgs),'SessionLockBusyError');
+      await rejects(backend.cleanupResetTombstone({...args,hasSession:()=>false}),'IndexedVaultStorageError','SESSION_REQUIRED');
+      for(const fixtureKey of keys)localStorage.setItem(fixtureKey,'remove');
+      await rejects(backend.cleanupResetTombstone({...args,expectedRevision:crypto.randomUUID()}),'StorageRevisionConflictError');
+      await rejects(backend.cleanupResetTombstone({...args,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
+      localStorage.removeItem(key);
+      await rejects(backend.cleanupResetTombstone(args),'IndexedVaultStorageError','MIGRATION_MARKER');
+      check(keys.every(k=>localStorage.getItem(k)==='remove'),'invalid reset removed metadata');
+      localStorage.setItem(key,marker);
+      for(const interruptedKey of keys)for(const after of [false,true]){
+        for(const fixtureKey of keys)localStorage.setItem(fixtureKey,'remove');
+        const interrupted={getItem:k=>localStorage.getItem(k),removeItem:k=>{
+          if(k===interruptedKey&&!after)throw new Error('synthetic interruption');
+          localStorage.removeItem(k);
+          if(k===interruptedKey)throw new Error('synthetic interruption');
+        }};
+        await rejects(backend.cleanupResetTombstone({...args,storage:interrupted}),'IndexedVaultStorageError','TRANSACTION');
+        check(localStorage.getItem(key)===marker,'cleanup interruption changed marker');
+        check(JSON.stringify(await backend.read())===JSON.stringify(record),'cleanup interruption changed tombstone');
+        await backend.cleanupResetTombstone(args);
+        check(keys.every(k=>localStorage.getItem(k)===null),'cleanup retry left metadata');
+      }
+      check(protectedKeys.every(k=>localStorage.getItem(k)==='preserve'),'cleanup removed unrelated metadata or replay reservation');
+      await held.release();
+      check(JSON.stringify(await resumeIndexedVaultResetCleanup(resumeArgs))===JSON.stringify(done),'explicit cleanup retry differs');
+      await rejects(openIndexedVaultSession({...opts,password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    }finally{backend.close();await held.release();}
+  }
+  // A prepared reset offers encrypted recovery before the confirmation.
+  // An interrupted reinitialization retains a fail-closed stage.
+  {
+    const prefix='d33-reset-generation',key=prefix+':vault';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1};
+    const oldData={schema:1,text:'Old generation'},nextData={schema:1,text:'New generation'};
+    await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:oldData});
+    const old=await openIndexedVaultSession({...opts,password:pw});
+    const before=localStorage.getItem(key);
+    // A settings-only revision invalidates a reset offer, even though
+    // the domain payload and migration marker did not change.
+    const staleReset=await old.prepareReset();
+    await old.updateDeviceSettings(d=>({...d,syntheticResetReview:true}));
+    const changedRevision=old.getStorageStatus().durableRevision;
+    check(changedRevision!==staleReset.revision,'settings write did not advance durable revision');
+    await rejects(old.confirmReset(staleReset.confirmation,{confirmed:true}),'StorageRevisionConflictError');
+    await rejects(old.confirmReset(staleReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    check(localStorage.getItem(key)===before&&old.getData().text===oldData.text&&old.getStorageStatus().durableRevision===changedRevision,'stale reset changed active generation');
+    check((await old.getDeviceSettings()).syntheticResetReview===true,'stale reset removed current settings');
+    const update=old.beginDataUpdate();
+    const preview=await old.prepareReset();
+    check(localStorage.getItem(key)===before,'preparing reset changed marker');
+    const recoveryVault=createVault({...opts,storagePrefix:prefix+'-recovery',storage:memory()});
+    try{
+      await recoveryVault.importEnvelope(preview.recoveryEnvelope,pw);
+      check(recoveryVault.getData().text===oldData.text,'reset recovery omitted old payload');
+    }finally{await recoveryVault.dispose();}
+    await rejects(old.confirmReset({}, {confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    await rejects(old.confirmReset(preview.confirmation,{confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+    check(old.getStorageStatus().durableRevision===preview.revision&&localStorage.getItem(key)===before,'unconfirmed reset changed durable state');
+    const reset=await old.confirmReset(preview.confirmation,{confirmed:true});
+    check(reset.state==='reset-tombstone','confirmed reset did not complete');
+    await rejects(old.commitDataUpdate(update,nextData),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await rejects(initializeIndexedVault({...opts,mode:'resume',password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    const resetMarker=localStorage.getItem(key);
+    check((await inspectIndexedVaultLifecycle(opts)).state==='reset-tombstone','startup treated reset as empty');
+    const legacy=createVault(opts);
+    try{
+      check(legacy.hasVault(),'legacy startup saw an empty namespace');
+      let refused=false;
+      try{await legacy.unlockWithPassword(pw);}catch{refused=true;}
+      check(refused,'legacy reader unlocked reset marker');
+    }finally{await legacy.dispose();}
+    const put=IDBObjectStore.prototype.put;
+    try{
+      IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+      await rejects(initializeIndexedVault({...opts,mode:'create',password:pw,initialData:nextData}),'IndexedVaultStorageError','QUOTA');
+    }finally{IDBObjectStore.prototype.put=put;}
+    check((await inspectIndexedVaultLifecycle(opts)).resetId===reset.resetId,'quota replaced original reset record');
+    const interrupted={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
+    await rejects(initializeIndexedVault({...opts,mode:'create',password:pw,initialData:nextData,storage:interrupted}),'IndexedVaultStorageError','QUOTA');
+    check(localStorage.getItem(key)===resetMarker,'failed cutover erased reset marker');
+    await rejects(openIndexedVaultSession({...opts,password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    localStorage.removeItem(key);
+    await rejects(initializeIndexedVault({...opts,mode:'resume',password:pw}),'StorageRevisionConflictError');
+    localStorage.setItem(key,resetMarker);
+    const next=await initializeIndexedVault({...opts,mode:'resume',password:pw});
+    check(next.revision!==reset.revision,'new generation reused reset revision');
+    const current=await openIndexedVaultSession({...opts,password:pw});
+    check(current.getData().text===nextData.text,'new generation reopened old data');
+    await current.close();
+    await rejects(resumeIndexedVaultResetCleanup({...opts,expectedRevision:reset.revision,resetId:reset.resetId}),'StorageRevisionConflictError');
+  }
+  // Two real IndexedDB sessions, same synthetic data key, mock network.
+  // Remote upload must match the last durable encrypted snapshot exactly.
+  const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
+  const syncSettings={owner:'fixture-only',repo:'never-real',branch:'main',path:'synthetic.json',token:'synthetic-only'};
+  const valid=d=>d?.schema===1&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string');
+  const merge=(a,b)=>({schema:1,entries:[...new Set([...a.entries,...b.entries])].sort()});
+  const sessionOptions={kdfIterations:100000,password:pw,validatePayload:valid,reconcilePayload:merge,restoreMode:'merge',
+    summarizeRestore:(a,b,c)=>[{label:'Registraties',value:c.entries.length}]};
+  const seedStorage=memory(),seed=createVault({storagePrefix:'d33-sync-seed',storage:seedStorage,kdfIterations:100000,validatePayload:valid});
+  await seed.create(pw,{schema:1,entries:['base']});
+  const seedEnvelope=seedStorage.getItem('d33-sync-seed:vault');
+  const stageClient=async prefix=>{
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock(),backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    try{
+      const opt={storage:localStorage,hasSession:gate.hasSessionLock};
+      const snapshot={envelope:seedEnvelope,sync:null,device:null,deviceId:crypto.randomUUID()};
+      const verify=async s=>JSON.stringify(await seed.decryptRemote(JSON.parse(s.envelope)))===JSON.stringify(seed.getData());
+      await backend.stageFresh({...opt,snapshot,verify});await backend.activateFresh({...opt,verify});
+    }finally{backend.close();await held.release();}
+  };
+  await stageClient('d33-sync-a');await stageClient('d33-sync-b');await seed.dispose();
+  const aOptions={...sessionOptions,storagePrefix:'d33-sync-a'},bOptions={...sessionOptions,storagePrefix:'d33-sync-b'};
+  const sa=await openIndexedVaultSession(aOptions),sb=await openIndexedVaultSession(bOptions);
+  let remote=null,serial=0,puts=0,gets=0,client='d33-sync-a',failPut=false,abortAfterPut=null;
+  const nativeFetch=globalThis.fetch;
+  globalThis.fetch=async(url,opt)=>{
+    check(url===networkOrigin+(opt.method==='GET'?'?ref=main':''),'unexpected network target');
+    check(opt.headers.Authorization==='Bearer synthetic-only','unexpected credential');
+    if(opt.method==='GET'){
+      gets++;return remote?Response.json({sha:remote.sha,encoding:'base64',content:btoa(JSON.stringify(remote.envelope))}):new Response(null,{status:404});
+    }
+    check(opt.method==='PUT','unexpected method');puts++;
+    const body=JSON.parse(opt.body),candidate=JSON.parse(atob(body.content));
+    const storage=await openIndexedVaultStorage({storagePrefix:client});
+    try{
+      const saved=await storage.read();
+      check(JSON.stringify(JSON.parse(saved.snapshot.envelope))===JSON.stringify(candidate),'PUT precedes durable commit');
+      check(JSON.parse(saved.snapshot.sync).dirty===true,'PUT not durably dirty');
+    }finally{storage.close();}
+    if(failPut){failPut=false;return Response.json({message:'Synthetic conflict'},{status:409});}
+    if((body.sha??null)!==(remote?.sha??null))return Response.json({message:'Synthetic conflict'},{status:409});
+    remote={sha:'synthetic-'+(++serial),envelope:candidate};
+    abortAfterPut?.abort();
+    return Response.json({content:{sha:remote.sha}});
+  };
+  const sync=async(v,prefix,signal)=>{client=prefix;return v.syncNow({settings:syncSettings,merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',signal});};
+  try{
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    const beforeSync=sa.beginDataUpdate();
+    const update=(v,entries)=>v.commitDataUpdate(v.beginDataUpdate(),{schema:1,entries});
+    await update(sa,['base','A']);await update(sb,['base','B']);
+    await sync(sa,'d33-sync-a');failPut=true;await sync(sb,'d33-sync-b');await sync(sa,'d33-sync-a');
+    check(JSON.stringify(sa.getData().entries)==='["A","B","base"]','merged data mismatch');
+    check(JSON.stringify(sb.getData().entries)===JSON.stringify(sa.getData().entries),'clients diverged');
+    await rejects(sa.commitDataUpdate(beforeSync,{schema:1,entries:['stale']}),'StaleDataUpdateError');
+    const beforePassword=sa.getEnvelope();
+    await rejects(sa.changePassword('wrong','Synthetic new password'),'WrongPasswordError');
+    check(JSON.stringify(sa.getEnvelope())===JSON.stringify(beforePassword),'wrong password wrote');
+    await sa.changePassword(pw,'Synthetic new password');
+    check(JSON.stringify(sa.getEnvelope().wrappedKey)!==JSON.stringify(beforePassword.wrappedKey),'password wrapping not changed');
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    // Abort after remote commit, before local sync acknowledgement. The
+    // old durable dirty state must remain and retry can reconcile.
+    await update(sa,['A','B','base','C']);
+    const abort=new AbortController();abortAfterPut=abort;
+    let cancelled=false;try{await sync(sa,'d33-sync-a',abort.signal);}catch(e){cancelled=e.name==='AbortError'||e.code==='ABORTED';}
+    abortAfterPut=null;check(cancelled,'post-PUT abort not reported');
+    const observer=await openIndexedVaultStorage({storagePrefix:'d33-sync-a'});
+    try{check(JSON.parse((await observer.read()).snapshot.sync).dirty===true,'aborted ack marked clean');}finally{observer.close();}
+    await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    check(sa.getData().entries.includes('C')&&sb.getData().entries.includes('C'),'retry lost event');
+    await sa.close();await sb.close();
+    await rejects(openIndexedVaultSession(aOptions),'WrongPasswordError');
+    await rejects(openIndexedVaultSession(bOptions),'WrongPasswordError');
+    const reopenedA=await openIndexedVaultSession({...aOptions,password:'Synthetic new password'});
+    const reopenedB=await openIndexedVaultSession({...bOptions,password:'Synthetic new password'});
+    check(JSON.stringify(reopenedA.getData().entries)===JSON.stringify(reopenedB.getData().entries),'durable reopen mismatch');
+    check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
+    await reopenedA.close();await reopenedB.close();
+  }finally{globalThis.fetch=nativeFetch;}
+  return {shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+ });
+ // Keep both documents loaded before disabling networking. The second tab
+ // must acquire its own Web Lock and reopen durable state while offline.
+ const secondTab=await context.newPage();await secondTab.goto(origin);
+ const wire=tab=>tab.evaluate(async()=>{
+  const api=await import('/js/core/indexeddb-vault-session.js');
+  const storagePrefix='d33-offline-reset-race',password='Synthetic offline password';
+  const options={storagePrefix,password,kdfIterations:100000,validatePayload:d=>d?.schema===1};
+  globalThis.resetRace={api,options};
+ });
+ await Promise.all([wire(page),wire(secondTab)]);
+ const revision=await page.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  const initialized=await api.initializeIndexedVault({...options,mode:'create',initialData:{schema:1,text:'Before reset'}});
+  globalThis.resetRace.session=await api.openIndexedVaultSession(options);
+  return initialized.revision;
+ });
+ await context.setOffline(true);
+ const blocked=await secondTab.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  try{await api.openIndexedVaultSession(options);return false;}
+  catch(error){return error.name==='SessionLockBusyError';}
+ });
+ assert.equal(blocked,true);
+ const outcome=await page.evaluate(async()=>{
+  const {session}=globalThis.resetRace;
+  const prepared=await session.prepareReset();
+  return session.confirmReset(prepared.confirmation,{confirmed:true});
+ });
+ assert.equal(outcome.revision,revision);
+ const offlineResult=await secondTab.evaluate(async()=>{
+  const {api,options}=globalThis.resetRace;
+  const observed=await api.inspectIndexedVaultLifecycle(options);
+  await api.resumeIndexedVaultResetCleanup({...options,expectedRevision:observed.revision,resetId:observed.resetId});
+  const fresh=await api.initializeIndexedVault({...options,mode:'create',initialData:{schema:1,text:'After reset'}});
+  const session=await api.openIndexedVaultSession(options);
+  try{return {offline:!navigator.onLine,observed,reopened:session.getData().text,revision:fresh.revision};}
+  finally{await session.close();}
+ });
+ assert.deepEqual(offlineResult.observed,outcome);
+ assert.equal(offlineResult.offline,true);
+ assert.equal(offlineResult.reopened,'After reset');
+ assert.notEqual(offlineResult.revision,revision);
+ result.offlineTwoTabReset=true;
+ assert.ok(result.envelopeBytes>result.plainBytes);
+ console.log('D33_STORAGE_M3B '+JSON.stringify(result));
+ console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session with durable sync and password change; no shell integration');
+ await context.close();
+}finally{await browser.close();}
