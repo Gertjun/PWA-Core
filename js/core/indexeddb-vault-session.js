@@ -433,11 +433,47 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   const getData=()=>{requireReady();return core.getData();};
   const getEnvelope=()=>{requireReady();return core.getEnvelope();};
-  const getStorageStatus=()=>({durableRevision:durable.revision,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
+  const getStorageStatus=()=>({durableRevision:durable.revision,closed,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+}
+
+// D33 shell integration boundary. The shell must synchronously hide its
+// own data/DOM and call hide on suspension, lock or session replacement.
+// Reveal is never an unlock and never acknowledges a pending write.
+export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}){
+  if(typeof session?.flush!=='function'||typeof session?.getStorageStatus!=='function'||
+    typeof setCovered!=='function'||typeof canReveal!=='function')throw new TypeError('Privacygrens vereist sessie, afscherming en zichtbaarheid.');
+  let attempt=null,disposed=false;
+  function hide(){
+    const previous=attempt;
+    attempt=null;
+    try{setCovered(true);}finally{previous?.abort();}
+  }
+  async function reveal(){
+    hide();
+    if(disposed||!canReveal())return false;
+    const controller=new AbortController();
+    attempt=controller;
+    try{
+      const confirmed=await session.flush({signal:controller.signal});
+      if(attempt!==controller||controller.signal.aborted||disposed||!canReveal())return false;
+      const status=session.getStorageStatus();
+      if(status.closed||status.busy||status.blocked||status.pending||status.durableRevision!==confirmed.durableRevision)return false;
+      setCovered(false);
+      return true;
+    }catch(error){
+      if(attempt!==controller||controller.signal.aborted)return false;
+      throw error;
+    }finally{
+      if(attempt===controller)attempt=null;
+    }
+  }
+  function dispose(){disposed=true;hide();}
+  hide();
+  return Object.freeze({hide,reveal,dispose});
 }

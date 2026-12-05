@@ -92,3 +92,9 @@ Nieuwe kandidaat: cancelReset trekt uitsluitend de exacte in-memory bevestiging 
 ## M3f.5 – vrijgeven van private sessiereferenties
 
 CI 47519679252 op 4b9cd9f49efc0ee2a35b7f128f2e2ddcdc370c21 / tree acd09befb8afb98b095ac7ae596e58886bc66d6f geslaagd. Nieuwe kandidaat: na geslaagde private dispose bij close/reset wordt de private memory Storage leeggemaakt, de referentie naar de Core-kluis (inclusief interne handlebindingen) losgelaten en slechts de diagnostische revisie behouden. Annulering van oude handles levert false; andere operaties blijven SESSION_REQUIRED. Bij mislukte dispose vóór reset blijft de sessie bestaan voor herstel; geen resetbarrière geschreven. Geen wijziging aan IDB-payload, geen historiecompactie. Dit beperkt retentie door afgesloten sessieobjecten, niet bewezen piekgeheugenreductie of gegarandeerd wissen van JS-heap; caller-eigen kopieën vallen buiten de garantie. Nieuwe exacte CI vereist.
+
+## M3f.6 – privacygrens voor de shell
+
+CI 47519823304 op a0f94e1f1b709e480aabe3f538b43f416d9969b6 / tree 9561276d27f1a68cb0f1290fc6ca52b53cf85f42, job 145673432139: 246/246 Node, 0 fail/skip, Chromium groen; stress write/reopen 4294/3266 ms.
+
+Nieuwe kandidaat: createIndexedVaultExposureGate houdt de cover synchroon gesloten tijdens asynchrone hervatting, toetst de duurzame revisie via flush en weigert closed/busy/pending/blocked of een onzichtbare pagina. Hide/dispose trekt lopende reveal in; late voltooiing kan niet opnieuw onthullen. De browserproef combineert echte sessie/markercontrole, herstelversleuteling en deterministische late resolutie. Dit is een integratiebouwsteen, geen DOM- of shellacceptatie: de shell moet zelf alle lifecycle-events, instellingenvensters, externe requests, reeds gerenderde gegevens en sessiewissels afschermen en de gate aanroepen. Geen activering in apps. Nieuwe exacte CI vereist.
