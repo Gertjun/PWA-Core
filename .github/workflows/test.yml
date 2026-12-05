@@ -31,6 +31,8 @@ jobs:
           for file in js/core/*.js; do node --experimental-default-type=module --check "$file"; done
           node --experimental-default-type=module --check tests/acceptance/js/acceptance.js
           node --experimental-default-type=module --check tests/acceptance/js/config.js
+          node --check tests/browser-indexeddb/smoke.mjs
+          node --check tests/browser-indexeddb/offline.mjs
       - name: Controleer manifest en allowlist
         run: node tools/manifest.mjs verify
       - name: Valideer distributiegereed releasemanifest
@@ -53,3 +55,6 @@ jobs:
 
       - name: D33 transactionele IndexedDB-opslagproeven
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/smoke.mjs
+
+      - name: D33 offline cold start via service worker
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/offline.mjs

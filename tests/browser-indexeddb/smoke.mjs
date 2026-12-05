@@ -288,6 +288,7 @@ try{
   check(!await slow&&lateCovered,'late completion bypassed privacy barrier');
   lateGate.dispose();
   // Exercise actual browser events, DOM visibility and session replacement.
+  {
   const lifecycleApp=await openIndexedVaultSession(appOptions);
   const surface=document.createElement('main'),shield=document.createElement('div');
   surface.textContent=lifecycleApp.getData().text;
@@ -329,6 +330,7 @@ try{
   window.dispatchEvent(new Event('focus'));assertCovered();
   check(aborted===abortCount,'disposed lifecycle retained listeners');
   surface.remove();shield.remove();
+  }
   // Actual guarded writes through the authenticated session, not only
   // raw-record staging. Byte-equivalent synthetic payloads, not app data.
   const capacityWrites=[];
