@@ -473,6 +473,42 @@ try{
     check(reopened.getData().text==='Preserve until explicit tombstone','cancelled intent lost history');
     await reopened.close();
   }
+  // M3f.2: irreversible logical reset, no credential cleanup yet.
+  {
+    const prefix='d33-reset-tombstone',key=prefix+':vault';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1};
+    const initialized=await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Synthetic reset'}});
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock();
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    const options={storage:localStorage,hasSession:gate.hasSessionLock,expectedRevision:initialized.revision};
+    try{
+      const before=await backend.read();
+      const intent=await backend.beginResetIntent({...options,confirmed:true});
+      const args={...options,resetId:intent.resetId,confirmed:true};
+      const marker=localStorage.getItem(key);
+      await rejects(backend.commitResetTombstone({...args,confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      await rejects(backend.commitResetTombstone({...args,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
+      const abort=new AbortController();abort.abort();
+      await rejects(backend.commitResetTombstone({...args,signal:abort.signal}),'IndexedVaultStorageError','ABORTED');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'failed reset changed record');
+      const done=await backend.commitResetTombstone(args);
+      check(done.state==='reset-tombstone','tombstone missing');
+      const record=await backend.read();
+      check(Object.keys(record).sort().join(',')==='migrationId,resetId,revision,state,version','tombstone contains unexpected fields');
+      check(localStorage.getItem(key)===marker,'reset marker changed');
+      check(JSON.stringify(await backend.commitResetTombstone(args))===JSON.stringify(done),'reset retry differs');
+      await rejects(backend.cancelResetIntent(args),'StorageRevisionConflictError');
+      await rejects(backend.commit(before.revision,before.snapshot,options),'StorageRevisionConflictError');
+      await rejects(backend.readMigrated(options),'IndexedVaultStorageError','MIGRATION_STAGE');
+      const observer=await openIndexedVaultStorage({storagePrefix:prefix});
+      try{
+        check((await observer.inspect(options)).state==='reset-tombstone','durable tombstone not recognized');
+        localStorage.removeItem(key);
+        await rejects(observer.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+        localStorage.setItem(key,marker);
+      }finally{observer.close();}
+    }finally{backend.close();await held.release();}
+  }
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
@@ -553,7 +589,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));

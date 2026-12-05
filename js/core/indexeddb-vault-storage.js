@@ -35,6 +35,10 @@ function checkedSnapshot(value){
 }
 function checkedRecord(value){
   if(value===undefined)return null;
+  if(value?.state==='reset-tombstone'){
+    requireValue(exact(value,['version','state','revision','migrationId','resetId'])&&value.version===1&&[value.revision,value.migrationId,value.resetId].every(v=>typeof v==='string'&&uuid.test(v)));
+    return value;
+  }
   requireValue(exact(value,['version','revision','state','snapshot','migrationId','sourceKind'])&&value.version===1&&
     typeof value.revision==='string'&&uuid.test(value.revision)&&['active','staged'].includes(value.state)&&
     (value.migrationId===null||typeof value.migrationId==='string'&&uuid.test(value.migrationId))&&
@@ -120,7 +124,7 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     const saved=await transaction('readwrite',(current,store)=>{
       if((current?.revision??null)!==expectedRevision)throw new StorageRevisionConflictError();
       // Staged legacy copies are intentionally NOT usable as active storage.
-      if(current?.state==='staged'||state==='staged'&&current)throw new StorageRevisionConflictError();
+      if(current?.state==='reset-tombstone'||current?.state==='staged'||state==='staged'&&current)throw new StorageRevisionConflictError();
       if(state==='active'&&!current?.migrationId&&!allowIsolated)throw new IndexedVaultStorageError('MIGRATION_STAGE');
       if(current?.migrationId)assertMarker(storage,current.migrationId,hasSession,signal);
       if(state==='staged')assertSession(hasSession,signal);
@@ -183,6 +187,10 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
       if(emptySource(raw))return {state:'empty'};
       try{checkedSnapshot(raw);return {state:'legacy'};}catch{throw new IndexedVaultStorageError('MIGRATION_MARKER');}
     }
+    if(record.state==='reset-tombstone'){
+      if(raw.envelope!==resetMarker(record,record.resetId))throw new IndexedVaultStorageError('MIGRATION_MARKER');
+      return {state:'reset-tombstone',revision:record.revision,resetId:record.resetId};
+    }
     if(record.sourceKind==='isolated')throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(record.state==='active'){
       const resetId=resetIntent(raw.envelope,record);
@@ -201,7 +209,7 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     assertSession(hasSession,signal);
     if(!storage||typeof storage.getItem!=='function'||typeof storage.setItem!=='function'||typeof verify!=='function')throw new TypeError('Migratie vereist bron en verificatie.');
     const current=await read();
-    if(!current?.migrationId||current.sourceKind!==sourceKind)throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    if(!current?.migrationId||current.state==='reset-tombstone'||current.sourceKind!==sourceKind)throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(await verify(structuredClone(current.snapshot))!==true)throw new IndexedVaultStorageError('INVALID_SOURCE');
     assertSession(hasSession,signal);
     if(current.state==='active'){
@@ -276,5 +284,27 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     if(saved?.revision!==current.revision||saved.state!=='active'||saved.migrationId!==current.migrationId||!sameSnapshot(saved.snapshot,current.snapshot))throw new StorageRevisionConflictError();
     return Object.freeze({state:'active',revision:current.revision});
   }
-  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,activateLegacy,activateFresh,readMigrated,beginResetIntent,cancelResetIntent,close});
+  // Irreversible logical reset, only after the exact confirmed intent.
+  // Keep the marker and original revision as a permanent generation barrier.
+  // No localStorage cleanup or remote mutation occurs here.
+  async function commitResetTombstone({expectedRevision,resetId,confirmed,storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    if(confirmed!==true)throw new IndexedVaultStorageError('RESET_CONFIRMATION');
+    requireValue(typeof resetId==='string'&&uuid.test(resetId));
+    const saved=await transaction('readwrite',(current,store)=>{
+      assertSession(hasSession,signal);
+      if(!current?.migrationId||current.revision!==expectedRevision)throw new StorageRevisionConflictError();
+      if(current.state==='reset-tombstone'){
+        if(current.resetId!==resetId||storage.getItem(legacyKey)!==resetMarker(current,resetId))throw new StorageRevisionConflictError();
+        return current;
+      }
+      if(current.state!=='active'||resetIntent(storage.getItem(legacyKey),current)!==resetId)throw new StorageRevisionConflictError();
+      const tombstone={version:1,state:'reset-tombstone',revision:current.revision,migrationId:current.migrationId,resetId};
+      store.put(tombstone,KEY);return tombstone;
+    },signal);
+    assertSession(hasSession,signal);
+    if(storage.getItem(legacyKey)!==resetMarker(saved,resetId))throw new IndexedVaultStorageError('MIGRATION_MARKER');
+    return Object.freeze({state:saved.state,revision:saved.revision,resetId});
+  }
+  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,activateLegacy,activateFresh,readMigrated,beginResetIntent,cancelResetIntent,commitResetTombstone,close});
 }
