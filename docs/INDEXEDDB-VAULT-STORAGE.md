@@ -98,3 +98,11 @@ CI 47519679252 op 4b9cd9f49efc0ee2a35b7f128f2e2ddcdc370c21 / tree acd09befb8afb9
 CI 47519823304 op a0f94e1f1b709e480aabe3f538b43f416d9969b6 / tree 9561276d27f1a68cb0f1290fc6ca52b53cf85f42, job 145673432139: 246/246 Node, 0 fail/skip, Chromium groen; stress write/reopen 4294/3266 ms.
 
 Nieuwe kandidaat: createIndexedVaultExposureGate houdt de cover synchroon gesloten tijdens asynchrone hervatting, toetst de duurzame revisie via flush en weigert closed/busy/pending/blocked of een onzichtbare pagina. Hide/dispose trekt lopende reveal in; late voltooiing kan niet opnieuw onthullen. De browserproef combineert echte sessie/markercontrole, herstelversleuteling en deterministische late resolutie. Dit is een integratiebouwsteen, geen DOM- of shellacceptatie: de shell moet zelf alle lifecycle-events, instellingenvensters, externe requests, reeds gerenderde gegevens en sessiewissels afschermen en de gate aanroepen. Geen activering in apps. Nieuwe exacte CI vereist.
+
+## M3f.7 – expliciete browser-lifecyclebinding
+
+CI 47531994275 op 6b6e9b5c1fea4e7bb14316b3abe22353a39b1796 / tree 1e5940f3141769c402dd69290f6e00749b34950d, job 145711030239: 246/246 Node, 0 fail/skip, exposureGate true, stress durable 44.365.729 bytes, write/reopen 4480/3427 ms.
+
+Nieuwe kandidaat: bindIndexedVaultShellLifecycle koppelt één geauthenticeerde sessie aan pagehide/pageshow, visibilitychange en blur/focus; afscherming en externe abort synchroon, terugkeer uitsluitend via de gecontroleerde exposure gate. Geen auto-unlock; sessie-eigendom en afscherming van alle DOM/dialogen blijven verantwoordelijkheid van caller. Dispose verwijdert listeners. Chromium-proef met echte DOM, synthetisch afgevuurde lifecycle-events, werkelijke opslagmarkerconflict en heropening. Geen fysieke appwisselaarclaim.
+
+Integratiegrens: huidige shell.js importeert een eager legacy singleton (zelfde prefix kan niet tegelijk via createVault worden geopend), bezit zelf de Web Lock en heeft synchrone meta-/device- en raw-keyroutes. Volledige opt-in vereist één eigenaar, afzonderlijke startup/lock/selectie en vervanging van die routes door expliciete durable API's; geen onvolledige fallback, geen productieschema-activering. Deze binding wordt nog niet vanuit shell.js aangeroepen. Nieuwe exacte CI vereist.

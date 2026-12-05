@@ -18,7 +18,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
-  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultExposureGate}=await import('/js/core/indexeddb-vault-session.js');
+  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -287,6 +287,48 @@ try{
   const slow=lateGate.reveal();lateGate.hide();finish({durableRevision:'synthetic'});
   check(!await slow&&lateCovered,'late completion bypassed privacy barrier');
   lateGate.dispose();
+  // Exercise actual browser events, DOM visibility and session replacement.
+  const lifecycleApp=await openIndexedVaultSession(appOptions);
+  const surface=document.createElement('main'),shield=document.createElement('div');
+  surface.textContent=lifecycleApp.getData().text;
+  document.body.append(surface,shield);
+  let current=true,aborted=0,reported=[];
+  const lifecycle=bindIndexedVaultShellLifecycle({
+    session:lifecycleApp,
+    setCovered:covered=>{surface.hidden=covered;surface.inert=covered;shield.hidden=!covered;},
+    canReveal:()=>current,
+    abortRequests:()=>{aborted++;},
+    onError:error=>reported.push(error.code)
+  });
+  const assertCovered=()=>check(surface.hidden&&surface.inert&&!shield.hidden,'DOM not covered');
+  const assertVisible=()=>check(!surface.hidden&&!surface.inert&&shield.hidden,'DOM not visible');
+  const until=async condition=>{
+    for(let i=0;i<200;i++){if(condition())return;await new Promise(r=>setTimeout(r,5));}
+    throw Error('Lifecycle event timeout');
+  };
+  assertCovered();
+  check(await lifecycle.reveal(),'initial lifecycle reveal failed');assertVisible();
+  window.dispatchEvent(new Event('pagehide'));assertCovered();
+  window.dispatchEvent(new Event('focus'));assertCovered();
+  check(!await lifecycle.reveal(),'pagehide bypassed');assertCovered();
+  window.dispatchEvent(new Event('pageshow'));await until(()=>!surface.hidden);assertVisible();
+  window.dispatchEvent(new Event('blur'));assertCovered();
+  window.dispatchEvent(new Event('pageshow'));assertCovered();
+  check(!await lifecycle.reveal(),'blur bypassed');
+  window.dispatchEvent(new Event('focus'));await until(()=>!surface.hidden);assertVisible();
+  current=false;window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));assertCovered();
+  check(!await lifecycle.reveal(),'retired session revealed');
+  current=true;
+  const markerBefore=localStorage.getItem(fresh+':vault');
+  localStorage.removeItem(fresh+':vault');
+  window.dispatchEvent(new Event('focus'));
+  await until(()=>reported.includes('MIGRATION_MARKER'));assertCovered();
+  localStorage.setItem(fresh+':vault',markerBefore);
+  lifecycle.dispose();await lifecycleApp.close();
+  const abortCount=aborted;
+  window.dispatchEvent(new Event('focus'));assertCovered();
+  check(aborted===abortCount,'disposed lifecycle retained listeners');
+  surface.remove();shield.remove();
   // Actual guarded writes through the authenticated session, not only
   // raw-record staging. Byte-equivalent synthetic payloads, not app data.
   const capacityWrites=[];
@@ -767,7 +809,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

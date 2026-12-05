@@ -477,3 +477,39 @@ export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}
   hide();
   return Object.freeze({hide,reveal,dispose});
 }
+
+// Explicitly bind one authenticated session to browser lifecycle events.
+// The caller owns DOM hiding (including dialogs), idle policy and session
+// replacement. Never attach this alongside the legacy lock owner.
+export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abortRequests,onError,
+  document:doc=globalThis.document,window:win=globalThis.window}={}){
+  if(typeof setCovered!=='function'||typeof canReveal!=='function'||typeof abortRequests!=='function'||
+    typeof onError!=='function'||!doc||!win)throw new TypeError('Onvolledige shell-lifecyclebinding.');
+  let suspended=false,focusLost=false,disposed=false;
+  const gate=createIndexedVaultExposureGate({
+    session,
+    setCovered:covered=>{
+      if(covered){try{setCovered(true);}finally{abortRequests();}}
+      else setCovered(false);
+    },
+    canReveal:()=>!disposed&&!suspended&&!focusLost&&!doc.hidden&&canReveal()
+  });
+  const hide=()=>gate.hide();
+  const reveal=()=>gate.reveal();
+  const resume=()=>{void reveal().catch(error=>{if(!disposed)onError(error);});};
+  const pagehide=()=>{suspended=true;hide();};
+  const pageshow=()=>{suspended=false;resume();};
+  const visibility=()=>{if(doc.hidden)hide();else resume();};
+  const blur=()=>{focusLost=true;hide();};
+  const focus=()=>{focusLost=false;resume();};
+  const listeners=[[win,'pagehide',pagehide],[win,'pageshow',pageshow],
+    [doc,'visibilitychange',visibility],[win,'blur',blur],[win,'focus',focus]];
+  for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
+  function dispose(){
+    if(disposed)return;
+    disposed=true;
+    for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
+    gate.dispose();
+  }
+  return Object.freeze({hide,reveal,dispose});
+}
