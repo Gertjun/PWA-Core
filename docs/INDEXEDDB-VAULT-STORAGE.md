@@ -76,3 +76,9 @@ De eerste kandidaat voor cleanup, reset-sessie en nieuwe generatie is onafhankel
 
 ## M4 – gerichte aanvulling reset
 De vervolgkandidaat voegt een echte tweedetabproef toe. De tweede tab wordt geweigerd zolang de eerste de exclusieve sessie bezit. Met het browsernetwerk uitgeschakeld bevestigt de eerste tab de reset en hervat de tweede tab de cleanup, creëert expliciet een nieuwe generatie en heropent de inhoud. De pagina's zijn vooraf geladen. Een offline PWA cold start via de service worker vereist afzonderlijk bewijs. Quota en abort direct na een geslaagde put-request toetsen dat de transactie de oorspronkelijke generatie behoudt tot commit. Native tests, integrale shell/privacyroute, bredere migratie- en recoveryproeven en piekgeheugen blijven open.
+
+### Onafhankelijke validatie van de twee-tabproef
+
+[CI 47506082611](https://github.com/Gertjun/PWA-Core/actions/runs/47506082611), job 145630554133, op `49cb8bc11d5bd2f319f92ac141c74430c0b0c633` / tree `8b34e1c77c4ba615a9c781cec4bcb041d1f6c72e`: 246/246 Node, 23 manifestchecksums en beide Chromium-proeven geslaagd. De IndexedDB-proef rapporteerde `offlineTwoTabReset: true`. De stressproef schreef 44.365.729 plaintext bytes (59.154.632 versleutelde bytes) duurzaam in 3509 ms en heropende ze in 2747 ms.
+
+M3f.3a/b en het sessiedeel van c hebben technisch bewijs. Voor c/d en M4 staan shell- en privacygedrag, een offline koude PWA-start en integrale lifecycle- en platformproeven open. M5 volgt na die resultaten. De proeven gebruikten synthetische gegevens, vooraf geladen tabbladen voor de offline reset en gemockt transport. Deze registratie wijzigt uitsluitend documentatie.
