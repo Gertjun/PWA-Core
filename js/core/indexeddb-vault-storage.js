@@ -97,6 +97,14 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
   // A v1 reader rejects version 2 before trying to unwrap a key. This
   // marker is NOT a valid encrypted envelope and contains no payload.
   const marker=id=>JSON.stringify({format:'pwa-vault',version:2,kdf:{},wrappedKey:{},payload:{},backend:'indexeddb',migrationId:id});
+  // Reset intent is a fail-closed local marker, never an encrypted vault.
+  // M3f.1 intentionally does not delete a record or any credential.
+  const resetMarker=(record,resetId)=>JSON.stringify({format:'pwa-vault',version:2,kdf:{},wrappedKey:{},payload:{},backend:'indexeddb-reset',migrationId:record.migrationId,revision:record.revision,resetId});
+  function resetIntent(raw,record){
+    if(typeof raw!=='string'||record?.state!=='active'||!record.migrationId)return null;
+    let value;try{value=JSON.parse(raw);}catch{return null;}
+    return typeof value?.resetId==='string'&&uuid.test(value.resetId)&&raw===resetMarker(record,value.resetId)?value.resetId:null;
+  }
   function assertSession(hasSession,signal){
     if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
     if(typeof hasSession!=='function'||hasSession()!==true)throw new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -177,6 +185,8 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     }
     if(record.sourceKind==='isolated')throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(record.state==='active'){
+      const resetId=resetIntent(raw.envelope,record);
+      if(resetId)return {state:'reset-intent',revision:record.revision,sourceKind:record.sourceKind,resetId};
       assertMarker(storage,record.migrationId,hasSession,signal);
       return {state:'active',revision:record.revision,sourceKind:record.sourceKind};
     }
@@ -232,5 +242,39 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     assertMarker(storage,record.migrationId,hasSession,signal);
     return record;
   }
-  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,activateLegacy,activateFresh,readMigrated,close});
+  // Trusted integration boundary: the caller holds the actual exclusive
+  // Core lock and has checked pending/busy state and offered recovery.
+  // Never infer destructive confirmation from a missing record.
+  async function beginResetIntent({expectedRevision,confirmed,storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    if(confirmed!==true)throw new IndexedVaultStorageError('RESET_CONFIRMATION');
+    const current=await read();
+    if(!current?.migrationId||current.state!=='active'||current.revision!==expectedRevision)throw new StorageRevisionConflictError();
+    assertMarker(storage,current.migrationId,hasSession,signal);
+    const again=await read();
+    if(again?.revision!==current.revision||again.state!=='active'||again.migrationId!==current.migrationId||!sameSnapshot(again.snapshot,current.snapshot))throw new StorageRevisionConflictError();
+    assertMarker(storage,current.migrationId,hasSession,signal);
+    const resetId=crypto.randomUUID(),raw=resetMarker(current,resetId);
+    try{storage.setItem(legacyKey,raw);}catch(error){throw storageError(error,'RESET_MARKER');}
+    const saved=await read();
+    assertSession(hasSession,signal);
+    if(saved?.revision!==current.revision||saved.state!=='active'||saved.migrationId!==current.migrationId||!sameSnapshot(saved.snapshot,current.snapshot)||storage.getItem(legacyKey)!==raw)throw new StorageRevisionConflictError();
+    return Object.freeze({state:'reset-intent',revision:current.revision,resetId});
+  }
+  // An interrupted intent is explicitly cancellable before any tombstone
+  // exists. Cancellation cannot turn an unknown/missing record into empty.
+  async function cancelResetIntent({expectedRevision,resetId,storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    const current=await read();
+    if(!current?.migrationId||current.state!=='active'||current.revision!==expectedRevision||typeof resetId!=='string'||resetIntent(storage.getItem(legacyKey),current)!==resetId)throw new StorageRevisionConflictError();
+    const again=await read();
+    assertSession(hasSession,signal);
+    if(again?.revision!==current.revision||again.state!=='active'||again.migrationId!==current.migrationId||!sameSnapshot(again.snapshot,current.snapshot)||resetIntent(storage.getItem(legacyKey),again)!==resetId)throw new StorageRevisionConflictError();
+    try{storage.setItem(legacyKey,marker(current.migrationId));}catch(error){throw storageError(error,'RESET_MARKER');}
+    const saved=await read();
+    assertMarker(storage,current.migrationId,hasSession,signal);
+    if(saved?.revision!==current.revision||saved.state!=='active'||saved.migrationId!==current.migrationId||!sameSnapshot(saved.snapshot,current.snapshot))throw new StorageRevisionConflictError();
+    return Object.freeze({state:'active',revision:current.revision});
+  }
+  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,activateLegacy,activateFresh,readMigrated,beginResetIntent,cancelResetIntent,close});
 }

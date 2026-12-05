@@ -424,6 +424,55 @@ try{
       check(legacyPair.getData().text==='Paired historical content','v2 import lost payload');await legacyPair.close();
     }finally{globalThis.fetch=nativeFetch;await sourceVault.dispose();}
   }
+  // M3f.1: only the reversible reset-intent barrier, no erasure.
+  {
+    const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    const initialized=await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Preserve until explicit tombstone'}});
+    localStorage.setItem(sibling,'synthetic sibling');
+    const gate=createSessionLock({storagePrefix:prefix}),held=await gate.acquireSessionLock();
+    check(!!held,'reset intent lock missing');
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    const options={storage:localStorage,hasSession:gate.hasSessionLock,expectedRevision:initialized.revision};
+    try{
+      const before=await backend.read(),originalMarker=localStorage.getItem(key);
+      await rejects(backend.beginResetIntent({...options,confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      await rejects(backend.beginResetIntent({...options,confirmed:true,hasSession:()=>false}),'IndexedVaultStorageError','SESSION_REQUIRED');
+      await rejects(backend.beginResetIntent({...options,confirmed:true,expectedRevision:crypto.randomUUID()}),'StorageRevisionConflictError');
+      const aborted=new AbortController();aborted.abort();
+      await rejects(backend.beginResetIntent({...options,confirmed:true,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      const quota={getItem:k=>localStorage.getItem(k),setItem:()=>{throw new DOMException('synthetic quota','QuotaExceededError');}};
+      await rejects(backend.beginResetIntent({...options,confirmed:true,storage:quota}),'IndexedVaultStorageError','QUOTA');
+      check(localStorage.getItem(key)===originalMarker,'failed intent changed marker');
+      const intent=await backend.beginResetIntent({...options,confirmed:true});
+      const blockedMarker=localStorage.getItem(key);
+      check(intent.state==='reset-intent'&&intent.revision===initialized.revision,'intent not confirmed');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'intent changed encrypted record');
+      check((await backend.inspect(options)).resetId===intent.resetId,'intent not recoverable');
+      await rejects(backend.readMigrated(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.commit(before.revision,before.snapshot,options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.beginResetIntent({...options,confirmed:true}),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.cancelResetIntent({...options,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
+      localStorage.removeItem(key);
+      await rejects(backend.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      await rejects(backend.cancelResetIntent({...options,resetId:intent.resetId}),'StorageRevisionConflictError');
+      localStorage.setItem(key,blockedMarker);
+      await backend.cancelResetIntent({...options,resetId:intent.resetId});
+      check(localStorage.getItem(key)===originalMarker,'cancel did not restore exact marker');
+      check(JSON.stringify(await backend.readMigrated(options))===JSON.stringify(before),'cancel changed durable record');
+      // A failure after the marker write is not a successful acknowledgement.
+      const interrupted={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);throw new Error('synthetic interruption');}};
+      await rejects(backend.beginResetIntent({...options,confirmed:true,storage:interrupted}),'IndexedVaultStorageError','RESET_MARKER');
+      const recovery=await backend.inspect(options);
+      check(recovery.state==='reset-intent'&&recovery.revision===before.revision,'interrupted intent not recoverable');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'interrupted intent lost record');
+      await backend.cancelResetIntent({...options,resetId:recovery.resetId});
+      check(localStorage.getItem(sibling)==='synthetic sibling','reset crossed namespace');
+    }finally{backend.close();await held.release();}
+    const reopened=await openIndexedVaultSession({...opts,password:pw});
+    check(reopened.getData().text==='Preserve until explicit tombstone','cancelled intent lost history');
+    await reopened.close();
+  }
   // Two real IndexedDB sessions, same synthetic data key, mock network.
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
@@ -504,7 +553,7 @@ try{
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  assert.ok(result.envelopeBytes>result.plainBytes);
  console.log('D33_STORAGE_M3B '+JSON.stringify(result));
