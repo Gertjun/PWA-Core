@@ -3,12 +3,12 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 
 | Set | Codepoints | UTF-16 |
 |---|---:|---:|
-| [Governance](Governance.md) | 4295 | 4295 |
-| [PWA-Core](PWA-Core.md) | 4148 | 4148 |
-| [PWA-Template](PWA-Template.md) | 3886 | 3886 |
-| [Cryptotracker](Cryptotracker.md) | 3913 | 3913 |
-| [Energieverbruik](Energieverbruik.md) | 3879 | 3879 |
-| [Vaste-Lasten](Vaste-Lasten.md) | 3981 | 3981 |
+| [Governance](Governance.md) | 4382 | 4382 |
+| [PWA-Core](PWA-Core.md) | 4235 | 4235 |
+| [PWA-Template](PWA-Template.md) | 3973 | 3973 |
+| [Cryptotracker](Cryptotracker.md) | 4000 | 4000 |
+| [Energieverbruik](Energieverbruik.md) | 3966 | 3966 |
+| [Vaste-Lasten](Vaste-Lasten.md) | 4068 | 4068 |
 | [Games-Backlog](Games-Backlog.md) | 3855 | 3855 |
 | [MW4-CAMO](MW4-CAMO.md) | 3834 | 3834 |
 | [Films-Series-Backlog](Films-Series-Backlog.md) | 4153 | 4153 |
