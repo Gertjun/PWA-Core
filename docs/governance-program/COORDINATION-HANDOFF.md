@@ -77,3 +77,28 @@ CI herlezen op exacte heads:
 - Films f992e4e6a7cd1eea0d0fac4af32e33c9b7633edf: 47519219478 audit success; 47519219469 Tests failure. [Eigenaarcomment](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7437954047) testjob groen, momentopnamen geen piek, normal-audit +25,3% versus fase 7 ondanks identieke runtime; geen performance-PASS.
 - Toolbox 5c22cc628ea5c89b4f2c8899f6629cc6f123ceb9 / 2516a8af9a9918220151cd2c244186c2f2400527: 47519890252 success; S03 bron-/implementatiepoort open, geen menselijke wetenschappelijke PASS.
 Workflowaggregaten rechtstreeks, job-/testdetails volgens lokale commentaren, geen nieuwe jobaudit. PT en standalone laatste gecontroleerde heads ongewijzigd. [Uitvoerbare WP5b harmonisatiekaart](WP5B-INTEGRATIE.md#uitvoerbare-harmonisatiekaart--5-december-2026-chat-vervolg) opgesteld; geen appwrite. Geen nieuwe CI-dispatch of duplicerend overdrachtcommentaar. Oorspronkelijke WP-C review blijft open.
+
+## Tweede conflictstop en sessieoverdracht
+Bron [Toolbox voortzettingsmelding](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438218259) en [T08-review](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438247081). Head 45ec24b6c5f4fc970d9b4dc241c0f3089259dd8c, tree ce6d05bacd9c48ba0da4ef9371f92bf7680942a2, CI 47521043570 success volgens lokale melding (job 145677245742); Python-bronproeven niet als afzonderlijke CI-stappen claimen. Tweede gemelde conflictstop: head 5c22cc6 -> 45ec24b, overlap fixturegenerator/PROGRESS, afgebroken vóór tree/commit. T08-R01 inverse nabij tripelpunt blijft blokkerende lokale specificatiebevinding; geen wetenschappelijke of runtimeacceptatie. De twee conflictstops zijn bewijs van gemelde proceswaarnemingen, geen onafhankelijke technische mutexproef. Voortzettingsmelding vraagt afstemming, bevestigt niet exclusiviteit. [Governance-reactie 7439794992](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7439794992) geplaatst en via GET teruggelezen: WP5b 12-padenafbakening bevestigd, geen individuele writerlease of toepassingsakkoord. Geen nieuwe appwrite. Andere vijf actieve PR-heads bij peiling ongewijzigd.
+
+[Protocolverfijning](../governance/PARALLEL-DEVELOPMENT.md#praktische-sessieoverdracht-en-conflictstop--aanvullende-kandidaatuitwerking) definieert unieke sessielabels, voorgesteld/bevestigd/geschorst/vrijgegeven, reguliere voortzetting zonder akkoord per commit en expliciete herstelroute bij uitval. Geen nieuwe norm of wijziging geaccepteerde criteria; onafhankelijke review vereist.
+
+### Uitgevoerde auteursmodelproef (12 synthetische gevallen)
+Deterministische JS-beslisfunctie: READ bij uitsluitend lezen; anders ALLOW uitsluitend bij confirmed && holder==actor && head==expected && scope && auth && !otherSame && !shared && !ciCancellation. Overige gevallen STOP. Iedere conditie is synthetische input, geen werkelijk leasebewijs. Geen technische afdwingbaarheid, geen race-/API- of onafhankelijke reviewclaim.
+
+| ID | Scenario | Verwacht | Uitkomst |
+|---|---|---|---|
+| S01 | Onafhankelijke repo/branch, bevestigde schrijver | ALLOW | ALLOW |
+| S02 | Tweede schrijver, zelfde branch maar disjuncte paden | STOP | STOP |
+| S03 | Onbevestigde overdracht | STOP | STOP |
+| S04 | Onverwachte head | STOP | STOP |
+| S05 | Semantisch gedeeld contractconflict op andere branch | STOP | STOP |
+| S06 | Runtime buiten autorisatie | STOP | STOP |
+| S07 | Push annuleert lopende CI | STOP | STOP |
+| S08 | Buiten gereserveerde scope | STOP | STOP |
+| S09 | Bevestigde opvolger nadat oude schrijver stopte, actuele basis | ALLOW | ALLOW |
+| S10 | Oude schrijver na overdracht | STOP | STOP |
+| S11 | Oude bevestiging met inmiddels gewijzigde head | STOP | STOP |
+| S12 | Andere sessie uitsluitend leesreview | READ | READ |
+
+12/12 verwachte modeluitkomsten. Het model evalueert geen werkelijke concurrency of identiteit en is niet onafhankelijk. C2 echte overdracht en C4 onafhankelijke review blijven open. Geen herhaalde snapshotcorrecties zonder betekenisvolle verandering.
