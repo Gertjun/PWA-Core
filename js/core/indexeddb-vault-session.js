@@ -15,7 +15,7 @@ const cloneJson=value=>{assertJsonValue(value);return structuredClone(value);};
 function memoryStorage(){
   const m=new Map();
   return {get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,
-    setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+    setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};
 }
 async function withIndexedVaultLifecycle({storagePrefix,storage=globalThis.localStorage,
   indexedDB=globalThis.indexedDB,signal}={},operation){
@@ -273,7 +273,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       requireReady();
       const candidate=cloneJson(next);
       return await mutate(()=>core.commitDataUpdate(handle,candidate),signal);
-    }finally{core.cancelDataUpdate(handle);}
+    }finally{core?.cancelDataUpdate(handle);}
   }
   async function prepareRestorePreview(envelope,password,{signal}={}){
     const candidate=cloneJson(envelope);
@@ -283,7 +283,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   async function commitRestorePreview(preview,{signal}={}){
     try{return await mutate(()=>core.commitRestorePreview(preview),signal);}
-    finally{core.cancelRestorePreview(preview);}
+    finally{core?.cancelRestorePreview(preview);}
   }
   function updateDeviceSettings(mutator,{signal}={}){
     return mutate(()=>core.updateDeviceSettings(mutator),signal);
@@ -367,6 +367,14 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     return readOperation(()=>({durableRevision:durable.revision}),signal);
   }
   let resetOffer=null;
+  function retirePrivateState(){
+    // Only after successful disposal. Keep diagnostic revision, not the snapshot.
+    resetOffer=null;
+    memory.clear();
+    durable={revision:durable.revision};
+    core=null;
+    closed=true;
+  }
   async function prepareReset({signal}={}){
     return exclusive(async()=>{
       // A replacement attempt retires the previous offer even on failure.
@@ -403,9 +411,10 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       await checkCurrent(signal);
       // Retire the private vault and invalidate Core requests and handles
       // before writing the barrier. Its flush only touches in-memory Storage.
+      // If disposal fails, retain the session and its recovery path.
+      await core.dispose();
+      retirePrivateState();
       try{
-        await core.dispose();
-        closed=true;
         const args={...options,expectedRevision:revision,confirmed,signal};
         const intent=await backend.beginResetIntent(args);
         const resetArgs={...args,resetId:intent.resetId};
@@ -420,15 +429,15 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   async function close(){
     // An unconfirmed revision must not silently disappear on normal close.
-    return exclusive(async()=>{resetOffer=null;await core.dispose();closed=true;backend.close();await lock.release();},{allowBlocked:true});
+    return exclusive(async()=>{resetOffer=null;await core.dispose();retirePrivateState();backend.close();await lock.release();},{allowBlocked:true});
   }
   const getData=()=>{requireReady();return core.getData();};
   const getEnvelope=()=>{requireReady();return core.getEnvelope();};
-  const getStorageStatus=()=>({durableRevision:durable.revision,pending:pending||core.getStorageStatus().pending,busy,blocked,lastError:lastError&&{...lastError}});
+  const getStorageStatus=()=>({durableRevision:durable.revision,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
-  return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
-    prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
+  return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+    prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }

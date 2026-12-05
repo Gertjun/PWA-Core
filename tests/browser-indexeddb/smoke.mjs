@@ -223,6 +223,9 @@ try{
   const retiredUpdate=app.beginDataUpdate();
   const retiredReset=await app.prepareReset();
   await app.close();
+  check(app.getStorageStatus().durableRevision===beforeCancelReset&&!app.getStorageStatus().pending,'closed status lost diagnostic revision');
+  check(!app.cancelDataUpdate(retiredUpdate)&&!app.cancelRestorePreview({}),'retired session retained usable cancellation handles');
+  await rejects(Promise.resolve().then(()=>app.getEnvelope()),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(Promise.resolve().then(()=>app.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(app.createRecoveryEnvelope(),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(app.commitDataUpdate(retiredUpdate,{schema:1,text:'Retired session write'}),'IndexedVaultStorageError','SESSION_REQUIRED');
