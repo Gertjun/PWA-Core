@@ -209,6 +209,17 @@ try{
   check((await app.getDeviceSettings()).app.test==='Synthetic setting','restore lost settings');
   await backup.dispose();
   await app.flush();
+  const beforeCancelReset=app.getStorageStatus().durableRevision;
+  const cancelledReset=await app.prepareReset();
+  check(!app.cancelReset({}),'foreign reset cancellation accepted');
+  check(app.cancelReset(cancelledReset.confirmation),'reset cancellation failed');
+  check(!app.cancelReset(cancelledReset.confirmation),'cancelled offer reused');
+  await rejects(app.confirmReset(cancelledReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+  const replacedReset=await app.prepareReset();
+  const replacementAbort=new AbortController();replacementAbort.abort();
+  await rejects(app.prepareReset({signal:replacementAbort.signal}),'IndexedVaultStorageError','ABORTED');
+  await rejects(app.confirmReset(replacedReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+  check(app.getStorageStatus().durableRevision===beforeCancelReset&&app.getData().text==='Restored synthetic data','cancelled reset modified vault');
   const retiredUpdate=app.beginDataUpdate();
   const retiredReset=await app.prepareReset();
   await app.close();

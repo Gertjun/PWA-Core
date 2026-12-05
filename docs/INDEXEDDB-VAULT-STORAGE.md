@@ -82,3 +82,9 @@ De vervolgkandidaat voegt een echte tweedetabproef toe. De tweede tab wordt gewe
 [CI 47506082611](https://github.com/Gertjun/PWA-Core/actions/runs/47506082611), job 145630554133, op `49cb8bc11d5bd2f319f92ac141c74430c0b0c633` / tree `8b34e1c77c4ba615a9c781cec4bcb041d1f6c72e`: 246/246 Node, 23 manifestchecksums en beide Chromium-proeven geslaagd. De IndexedDB-proef rapporteerde `offlineTwoTabReset: true`. De stressproef schreef 44.365.729 plaintext bytes (59.154.632 versleutelde bytes) duurzaam in 3509 ms en heropende ze in 2747 ms.
 
 M3f.3a/b en het sessiedeel van c hebben technisch bewijs. Voor c/d en M4 staan shell- en privacygedrag, een offline koude PWA-start en integrale lifecycle- en platformproeven open. M5 volgt na die resultaten. De proeven gebruikten synthetische gegevens, vooraf geladen tabbladen voor de offline reset en gemockt transport. Deze registratie wijzigt uitsluitend documentatie.
+
+## M3f.4 – expliciete intrekking resetbevestiging
+
+CI 47519188318 op 26a6bf757f43d0b4dec41280f970d96e809c4771, tree dfa351b68a4b91a700c2f4df4b9656645e6b626f, job 145671465508: 246/246 Node, 0 fail/skip, Chromium groen. Gesloten sessie weigert data, recovery, oude mutatie- en resethandles; geannuleerde open geeft lock vrij. Stress 44.365.729 bytes duurzaam, write/reopen 4247/3288 ms.
+
+Nieuwe kandidaat: cancelReset trekt uitsluitend de exacte in-memory bevestiging in; nieuwe toegelaten prepareReset trekt het oude aanbod in vóór asynchrone voorbereiding en publiceert pas na hercontrole van de duurzame revisie en abort. Close trekt het aanbod in. Geen wijziging aan reset-intent/tombstone, geen wijziging aan duurzame gegevens bij annulering. Nieuwe exacte CI vereist. Shell en fysieke lifecycle blijven open.

@@ -368,13 +368,29 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   let resetOffer=null;
   async function prepareReset({signal}={}){
-    return readOperation(async()=>{
-      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
-      const recoveryEnvelope=await core.createRecoveryEnvelope();
-      const confirmation=Object.freeze({});
-      resetOffer={confirmation,revision:durable.revision};
-      return Object.freeze({confirmation,recoveryEnvelope,revision:durable.revision});
-    },signal);
+    return exclusive(async()=>{
+      // A replacement attempt retires the previous offer even on failure.
+      resetOffer=null;
+      try{
+        await checkCurrent(signal);
+        if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+        const recoveryEnvelope=await core.createRecoveryEnvelope();
+        await checkCurrent(signal);
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const confirmation=Object.freeze({});
+        resetOffer={confirmation,revision:durable.revision};
+        return Object.freeze({confirmation,recoveryEnvelope,revision:durable.revision});
+      }catch(error){
+        if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }
+    });
+  }
+  function cancelReset(confirmation){
+    requireOpen();
+    if(!resetOffer||resetOffer.confirmation!==confirmation)return false;
+    resetOffer=null;
+    return true;
   }
   async function confirmReset(confirmation,{confirmed,signal}={}){
     return exclusive(async()=>{
@@ -404,7 +420,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   async function close(){
     // An unconfirmed revision must not silently disappear on normal close.
-    return exclusive(async()=>{await core.dispose();closed=true;backend.close();await lock.release();},{allowBlocked:true});
+    return exclusive(async()=>{resetOffer=null;await core.dispose();closed=true;backend.close();await lock.release();},{allowBlocked:true});
   }
   const getData=()=>{requireReady();return core.getData();};
   const getEnvelope=()=>{requireReady();return core.getEnvelope();};
@@ -414,5 +430,5 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:core.cancelDataUpdate,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:core.cancelRestorePreview,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
