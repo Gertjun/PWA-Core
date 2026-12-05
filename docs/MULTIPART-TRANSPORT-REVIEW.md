@@ -36,3 +36,18 @@ Core docs-only head 687289e75fe8ea5d15bb80be79e4a9b034c01ec2 [CI #494](https://g
 | Herstel en D33 | Controleer op de officieel uitgebrachte backend dat intent, exact durable revision en target-anker samen overleven. Bij sessiewissel of reset houdt een reeds gestarte publicatie haar onbekende uitkomst tot exacte readback. Test geen nieuwe targetconfiguratie terwijl er een onopgeloste intent voor de vorige bestaat. |
 
 Onafhankelijke T0-review moet de voorgestelde doelgroep en writergrens afzonderlijk beoordelen en per AC1–AC7 vastleggen welk ontwerp volstaat en welk bewijs pas in T1–T5 kan ontstaan. AC4 heeft nog steeds tegenbewijs voor universele legacycompatibiliteit. F02–F04 hebben onafhankelijke beoordeling nodig. Er is geen uitvoeringsbesluit voor B, C of D. D33 PR #83 heeft op 09b00b78bcb4ac8922ea023d1378f95d1d8658b3 bewijs voor M3f.2, met cleanup, sessie-/shellintegratie, M4 en M5 nog open. De officiële Core-release is v1.11.0.
+
+## F03 – interface met reset en heropening van D33
+
+De [D33-sessie op 49cb8bc](https://github.com/Gertjun/PWA-Core/blob/49cb8bc11d5bd2f319f92ac141c74430c0b0c633/js/core/indexeddb-vault-session.js#L226-L248) gebruikt `pending` voor de lokale persiststatus. De [sync-adapter](https://github.com/Gertjun/PWA-Core/blob/49cb8bc11d5bd2f319f92ac141c74430c0b0c633/js/core/indexeddb-vault-session.js#L333-L358) bewaart een dirty snapshot tot de ack. De [resetroute](https://github.com/Gertjun/PWA-Core/blob/49cb8bc11d5bd2f319f92ac141c74430c0b0c633/js/core/indexeddb-vault-session.js#L369-L403) controleert pending en de duurzame revisie vóór vervanging door een tombstone. Die broncontrole bewijst de bestaande D33-grens, zonder multipart-publicatie-intent.
+
+**Voorstel voor onafhankelijke review:** behandel een onopgeloste multipart-publicatie als een afzonderlijke, duurzame blokkade voor destructieve reset, targetwijziging en vervanging van de kluisgeneratie. Heropenen moet die blokkade herstellen uit de intent, ook wanneer de lokale persiststatus schoon is of het oude tabblad verdwenen is. Controleer de intent onder de exclusieve lock bij elke destructieve ingang en vlak vóór de onomkeerbare transactie. Laat expliciete readback en versleutelde recovery beschikbaar. Geen extra resetvariant of tombstoneveld vastgesteld. Als de beoogde backend deze blokkade niet op alle ingangen kan afdwingen, blijft de multipart-capability gesloten op die backend.
+
+| Te beproeven | Vereiste uitkomst |
+|---|---|
+| Crash na schrijven van de publicatie-intent en vóór bevestiging van de PATCH | Heropenen herstelt durable pending. Reset en targetwissel weigeren voordat ze een nieuwe intent, tombstone of generatie schrijven. |
+| Reset al aangeboden, daarna publicatie met onbekende uitkomst | Een bestaande bevestiging kan de nieuwe blokkade niet omzeilen, ook als zij nog aan dezelfde duurzame payloadrevisie is gebonden. |
+| Lokale revisie gewijzigd terwijl de oude remote intent openstaat | Herstel verifieert de oorspronkelijke intent. Een geslaagde readback erkent hoogstens de oude revisie. De wijzigingen blijven beschikbaar voor een volgende sync. |
+| Geauthenticeerde readback en commit van de ack of opvolgeruitkomst, gevolgd door heropenen | De daadwerkelijke opgeloste intent bepaalt of de blokkade wegvalt. Een afgebroken of mislukte lokale transactie houdt de blokkade actief. |
+
+AC2 en AC3 blijven open. [D33 CI #503](https://github.com/Gertjun/PWA-Core/actions/runs/47506082611) beproeft de D33-kandidaat; [Core CI #504](https://github.com/Gertjun/PWA-Core/actions/runs/47506801911) beproeft de bestaande runtime onder de documentatiekandidaat van §9. Voor de koppeling is onafhankelijke ontwerptoetsing en latere integratie op een officiële D33-release vereist.
