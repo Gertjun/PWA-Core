@@ -126,3 +126,6 @@ Opdrachtgever autoriseert nieuw werkpakket, centraal register, gedeeltelijke WP6
 
 ### WP-C — eerste dossierbundel en technische scopecontrole
 [COORDINATION-VALIDATION.md](COORDINATION-VALIDATION.md) registreert eerste exacte kandidaat, volledige boomvergelijking, herlezing elf instructies en actuele WP5b-overlap. C1–C5 eerste documentatieversie; C6 onafhankelijke review en overige exitcriteria open. Geen formele acceptatie of herweging, 60% formeel blijft. Geen wijziging van actieve branches of runtime.
+
+### WP-C — actuele overdracht en contractblokkades
+[COORDINATION-HANDOFF.md](COORDINATION-HANDOFF.md) bevat zes actuele overdrachtskaarten, CI-job-/stappencontrole en synthetische protocolproef 6/6. D33 technisch tussenbewijs groen, eindpoorten open; multipart F01/AC4 blokkeert T0, geen implementatie. Toolbox ET-D21–25 en lokale herijking 189 formeel geaccepteerd op afzonderlijke PR #4; geen fase-10-implementatie of volledige WP10.1. Geen wijzigingen aan geaccepteerde Governance-gewichten (60% formeel). Onafhankelijke review, werkelijke schrijverbevestigingen, volledige brontrace en WP5b actieve overname blijven open.
