@@ -9,8 +9,8 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 | [Cryptotracker](Cryptotracker.md) | 4000 | 4000 |
 | [Energieverbruik](Energieverbruik.md) | 3966 | 3966 |
 | [Vaste-Lasten](Vaste-Lasten.md) | 4068 | 4068 |
-| [Games-Backlog](Games-Backlog.md) | 3855 | 3855 |
-| [MW4-CAMO](MW4-CAMO.md) | 3834 | 3834 |
-| [Films-Series-Backlog](Films-Series-Backlog.md) | 4153 | 4153 |
-| [Project-Tracker](Project-Tracker.md) | 3977 | 3977 |
-| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 4366 | 4366 |
+| [Games-Backlog](Games-Backlog.md) | 3942 | 3942 |
+| [MW4-CAMO](MW4-CAMO.md) | 3921 | 3921 |
+| [Films-Series-Backlog](Films-Series-Backlog.md) | 4240 | 4240 |
+| [Project-Tracker](Project-Tracker.md) | 4064 | 4064 |
+| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 4477 | 4477 |
