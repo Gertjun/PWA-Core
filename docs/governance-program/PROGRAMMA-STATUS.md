@@ -123,3 +123,6 @@ R03–R05 blokkeren snapshotacceptatie niet. WP5a 5/5 en WP5b 3/3 technisch geac
 
 ## Uitbreiding centrale ontwikkelcoördinatie — 5 december 2026
 Opdrachtgever autoriseert nieuw werkpakket, centraal register, gedeeltelijke WP6-voorbereiding, parallelprotocol en releaseplanning op afzonderlijke governancebranch. Zie [WP-C voorstel](COORDINATION-WORKPACKAGE.md), [nulmeting](COORDINATION-BASELINE.md) en [register](../governance/DEVELOPMENT-REGISTER.md). WP1–WP4 formeel 60%, WP5 8/8 doc-kandidaten technisch geaccepteerd, actuele overname/eindreview open. WP6 samenwerkingsvoorbereiding nu toegestaan; overige WP6 en WP7 niet afgerond. Oorspronkelijke gewichten ongewijzigd; geen formele herweging, geen nieuwe acceptatie, geen generieke runtime of merge/publicatie. Alle eerdere bewijzen en afwijkingen ongewijzigd. Onafhankelijke review en bronverdieping open.
+
+### WP-C — eerste dossierbundel en technische scopecontrole
+[COORDINATION-VALIDATION.md](COORDINATION-VALIDATION.md) registreert eerste exacte kandidaat, volledige boomvergelijking, herlezing elf instructies en actuele WP5b-overlap. C1–C5 eerste documentatieversie; C6 onafhankelijke review en overige exitcriteria open. Geen formele acceptatie of herweging, 60% formeel blijft. Geen wijziging van actieve branches of runtime.
