@@ -132,3 +132,6 @@ Opdrachtgever autoriseert nieuw werkpakket, centraal register, gedeeltelijke WP6
 
 ### WP-C — verzending, instructies en reviewpoort
 Zes coördinatieverzoeken op actieve PR's geplaatst en teruggelezen. Elf instructies aangescherpt en opnieuw gemeten (3834–4366 tekens, 11/11). [Overdrachtsbewijs](COORDINATION-HANDOFF.md), [validatie](COORDINATION-VALIDATION.md). Geen bevestigde schrijverovername, geen onafhankelijke inhoudelijke review, geen volledige WP6-aftekening. Formeel 60%; oorspronkelijke gewichten ongewijzigd. Geen merges/releases/publicaties, runtime-, workflow-, appbranch-, SyncData- of instellingenwijzigingen. Volgende poort: afzonderlijke leesreview, schrijverbevestigingen, resterende brontrace en correcties vóór acceptatie.
+
+### WP-C — brontrace en opvolgende peiling
+[Instructietrace](COORDINATION-INSTRUCTION-TRACE.md) en [overdrachtspeiling](COORDINATION-HANDOFF.md#opvolgende-peiling--5-december) bijgewerkt. Vijf actieve heads verschoven, geen expliciete nieuwe schrijverbevestigingen. F03-afstemming D33/multipart, voorafgaande ontwerp-/schema-/data-akkoordpoort en ET-D21–25 standalone-grenzen verwerkt. Bestaande acceptaties, gewichten, runtime en actieve branches ongewijzigd. Onafhankelijke beoordeling en echte eigenaarbevestigingen blijven exitpoorten. Geen formele WP-C/WP5/WP6-aftekening.

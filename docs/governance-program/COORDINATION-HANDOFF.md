@@ -36,3 +36,19 @@ Zes gerichte coördinatieberichten geplaatst en via GET issue-comment teruggelez
 | A-PT | [7435824154](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7435824154) |
 | A-ET9 | [7435824607](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7435824607) |
 | A-ET10 | [7435825103](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4#issuecomment-7435825103) |
+
+## Opvolgende peiling — 5 december
+Alle tien branchcollecties en open PR's opnieuw gelezen; alle main en geaccepteerde governanceheads ongewijzigd. Zes commentcollecties herlezen; geen comment na eigen coördinatiebericht aangetroffen. Geen bevestigde overdracht. Vijf actieve heads verschoven, ET10 ongewijzigd.
+
+| Traject | Head | Tree | Actuele CI op head |
+|---|---|---|---|
+| C-IDB | 1e4b6305ec5ecfe756112bf4778901cf903a6f25 | bc4efc205aa9a9322fa08c1858d3df1c46cd9d71 | 47507928119 success |
+| C-MULTI | b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65 | d1452c125759f166f1904343235f71d9ae0ee0d7 | 47507091993 success |
+| A-FILMS | 299177c9368d46a50fc2227d41e7ac635bda5ad9 | 978ca4339b7963dc8ffe79176fbaf72c63ce5b8f | 47506998690 audit success; 47506998397 Tests failure |
+| A-PT | b8ca250afef63cbec8c7cf5a7b34b92cc756a42c | ce3aea1ae2acffed5505d40b14fdc96d9d07cc5a | 47507926860 in_progress |
+| A-ET9 | faf22f9511175bf1fb86d881a85b0ef69249040e | fa0a811faeeb71468a5097e9af7155f45573b1b6 | 47506735687 success |
+| A-ET10 | 5833d066d43738756b0711315a5c8209a8f011e4 | 002660813aa77db789611dc87f48b9d7a5787d91 | eerder gelezen 47504072686 success, ontwerpbron bevroren |
+
+Nieuwste CI-status is workflowaggregaat, geen nieuwe job-/stepaudit. D33 contract registreert op eerdere 49cb8bc11d5bd2f319f92ac141c74430c0b0c633 CI 47506082611/job 145630554133: 246/246 Node, 23 manifestchecksums, beide Chromium-proeven, offlineTwoTabReset; vooraf geladen tabbladen, geen cold-start/native bewijs. M3f.3a/b en sessiedeel c technisch, shell/privacy, integrale lifecycle, platform en M5 open. Multipart §F03 aanvullende reset-/publicatie-intentgrens, F01/AC4 blijft blokkerend. Films README noemt 0.38.0 ongepubliceerd; nieuwste Tests failure; geen fase-eindacceptatie. PT fase 2 in uitvoering, D33 niet activeren. Toolbox PROGRESS: 112/189 (59,3%), fase9 3/45; IF97 PDF-hash vastgelegd volgens lokale bron (niet zelfstandig PDF gecontroleerd), coëfficiënten-/domeinpoort open, F08 opgenomen binnen deelacceptatie; menselijke wetenschappelijke beoordeling en volledige WP9.2b open. WP5b veilig moment na F08-mijlpaal lokaal genoemd, geen exclusiviteit bevestigd. Geen nieuwe CI of branchwrites.
+
+WP5b compare vanaf oorspronkelijke basis opnieuw: Films 1 docpad/38 actief, overlap 0; PT 10/9, overlap 0; Toolbox 12/69, overlap README/NOTES/DECISIONS. R01/R02 blijven open; niet blind overnemen. Historische peilingen hierboven behouden. Gebruik de oude berichten als ingang, geen herhaalde comment-spam op elke headwijziging. Herpeil pas bij daadwerkelijke overname/acceptatie.
