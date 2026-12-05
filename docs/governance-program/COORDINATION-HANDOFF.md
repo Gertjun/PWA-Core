@@ -25,3 +25,14 @@ Uitgevoerd via deterministische JavaScript-vergelijking van project/repo, branch
 | S6 | Geen expliciete bevestiging | STOP | STOP |
 
 6/6 verwachte uitkomsten in auteursproef. ALLOW betekent alleen geen conflict in deze vereenvoudigde simulatie, geen implementatie- of mergeautorisatie. C2 echte overdracht en eigenaarbevestiging en C4 onafhankelijke herbeoordeling open. Een GitHub-comment is geen schrijverlease. Alle test- en acceptatiepoorten blijven gelden.
+
+## Werkelijke verzending en terugleescontrole
+Zes gerichte coördinatieberichten geplaatst en via GET issue-comment teruggelezen. Alle zes bevatten de exacte overdrachtskaart op e357fb6f447a6854d7bcd5f2c4789bf0d278c95c en verzoek om exclusieve schrijverbevestiging. Geen bevestigde reservering of overname afgeleid, geen wijziging aan actieve ontwikkelbranches.
+| Traject | PR-comment |
+|---|---|
+| C-IDB | [7435822747](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7435822747) |
+| C-MULTI | [7435823189](https://github.com/Gertjun/PWA-Core/pull/84#issuecomment-7435823189) |
+| A-FILMS | [7435823649](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7435823649) |
+| A-PT | [7435824154](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7435824154) |
+| A-ET9 | [7435824607](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7435824607) |
+| A-ET10 | [7435825103](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4#issuecomment-7435825103) |
