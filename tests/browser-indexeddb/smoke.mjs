@@ -546,7 +546,10 @@ try{
       await rejects(pairIndexedVault({...opts,input:code.payload,storage:cutoverStorage,signal:controller.signal}),'IndexedVaultStorageError','ABORTED');
       const count=gets;
       await rejects(pairIndexedVault({...opts,input:code.payload,mode:'resume'}),'Error');
-      const newCode=await make(),done=await pairIndexedVault({...opts,input:newCode.payload,mode:'resume'});
+      const pairStartup=createIndexedVaultStartup(opts),resumeOffer=await pairStartup.inspect();
+      check(resumeOffer.state==='staged-marked'&&resumeOffer.sourceKind==='fresh'&&resumeOffer.actions.includes('pairResume'),'missing explicit staged pairing route');
+      const newCode=await make(),done=await pairStartup.execute(resumeOffer,'pairResume',{input:newCode.payload});
+      await rejects(pairStartup.execute(resumeOffer,'pairResume',{input:newCode.payload}),'StorageRevisionConflictError');
       check(gets===count&&done.state==='active','resume refetched or failed');
       const paired=await openIndexedVaultSession({...opts,password:pw});
       check(paired.getData().text==='Paired historical content','pair lost payload');
@@ -569,7 +572,8 @@ try{
       const reset=await resetSession.confirmReset(offer.confirmation,{confirmed:true});
       await rejects(pairIndexedVault({...opts,input:newCode.payload}),'Error');
       check(gets===fetchesBeforeReset,'reset or replay attempt touched remote');
-      const rePair=await pairIndexedVault({...opts,input:(await make()).payload});
+      const resetPairOffer=await pairStartup.inspect();check(resetPairOffer.state==='reset-tombstone'&&resetPairOffer.actions.includes('pair'),'new pairing generation not offered');
+      const rePair=await pairStartup.execute(resetPairOffer,'pair',{input:(await make()).payload});
       check(rePair.revision!==reset.revision&&gets===fetchesBeforeReset+1,'new generation did not use one explicit pairing GET');
       const afterReset=await openIndexedVaultSession({...opts,password:pw});
       check(afterReset.getData().text==='Paired historical content'&&(await afterReset.getDeviceSettings()).github.path===previousPath,'explicit pairing failed after reset');
@@ -628,7 +632,10 @@ try{
       await held.release();
       const interruptedState=await inspectIndexedVaultLifecycle({storagePrefix:prefix});
       check(interruptedState.resetId===recovery.resetId,'startup lost interrupted reset identity');
-      await cancelIndexedVaultResetIntent({storagePrefix:prefix,expectedRevision:recovery.revision,resetId:recovery.resetId});
+      const startup=createIndexedVaultStartup(opts),offer=await startup.inspect();
+      check(offer.state==='reset-intent'&&offer.resetId===recovery.resetId&&offer.actions.join(',')==='cancelReset','invalid reset-intent offer');
+      await startup.execute(offer,'cancelReset');
+      await rejects(startup.execute(offer,'cancelReset'),'StorageRevisionConflictError');
       check(localStorage.getItem(sibling)==='synthetic sibling','reset crossed namespace');
     }finally{backend.close();await held.release();}
     const reopened=await openIndexedVaultSession({...opts,password:pw});
@@ -713,7 +720,10 @@ try{
       }
       check(protectedKeys.every(k=>localStorage.getItem(k)==='preserve'),'cleanup removed unrelated metadata or replay reservation');
       await held.release();
-      check(JSON.stringify(await resumeIndexedVaultResetCleanup(resumeArgs))===JSON.stringify(done),'explicit cleanup retry differs');
+      const startup=createIndexedVaultStartup(opts),offer=await startup.inspect();
+      check(offer.state==='reset-tombstone'&&offer.resetId===done.resetId&&offer.actions.includes('cleanupReset'),'missing cleanup route');
+      check(JSON.stringify(await startup.execute(offer,'cleanupReset'))===JSON.stringify(done),'explicit cleanup retry differs');
+      await rejects(startup.execute(offer,'cleanupReset'),'StorageRevisionConflictError');
       await rejects(openIndexedVaultSession({...opts,password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
     }finally{backend.close();await held.release();}
   }
@@ -773,7 +783,9 @@ try{
     localStorage.removeItem(key);
     await rejects(initializeIndexedVault({...opts,mode:'resume',password:pw}),'StorageRevisionConflictError');
     localStorage.setItem(key,resetMarker);
-    const next=await initializeIndexedVault({...opts,mode:'resume',password:pw});
+    const startup=createIndexedVaultStartup(opts),offer=await startup.inspect();
+    check(offer.state==='staged'&&offer.actions.includes('resume')&&!offer.actions.includes('create'),'interrupted new-generation route mismatch');
+    const next=await startup.execute(offer,'resume',{password:pw});
     check(next.revision!==reset.revision,'new generation reused reset revision');
     const current=await openIndexedVaultSession({...opts,password:pw});
     check(current.getData().text===nextData.text,'new generation reopened old data');
