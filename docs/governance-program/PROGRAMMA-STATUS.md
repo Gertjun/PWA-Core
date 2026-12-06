@@ -135,3 +135,7 @@ Zes coördinatieverzoeken op actieve PR's geplaatst en teruggelezen. Elf instruc
 
 ### WP-C — brontrace en opvolgende peiling
 [Instructietrace](COORDINATION-INSTRUCTION-TRACE.md) en [overdrachtspeiling](COORDINATION-HANDOFF.md#opvolgende-peiling--5-december) bijgewerkt. Vijf actieve heads verschoven, geen expliciete nieuwe schrijverbevestigingen. F03-afstemming D33/multipart, voorafgaande ontwerp-/schema-/data-akkoordpoort en ET-D21–25 standalone-grenzen verwerkt. Bestaande acceptaties, gewichten, runtime en actieve branches ongewijzigd. Onafhankelijke beoordeling en echte eigenaarbevestigingen blijven exitpoorten. Geen formele WP-C/WP5/WP6-aftekening.
+
+### WP-C — verificatie en opvolging op 6 december
+
+De elf instructies op kandidaat `e1ebbd9bf926e39ffbdefdc6652e4a19f4b709d3` tellen 3.921–4.477 tekens inclusief regeleinden. De eerdere meting hoort bij een oudere revisie. Het register gebruikt nu de actieve Films-branch. Zie de [PR-herpeiling](COORDINATION-HANDOFF.md#pr-herpeiling--6-december) en [verificatie](COORDINATION-VALIDATION.md#verificatie-van-de-kandidaat--6-december). WP5b actieve overname 0/3 bewezen. Formele voortgang 60%. De oorspronkelijke gewichten blijven gelden. Schrijversbevestigingen, overdrachtsproef vanuit aparte context, lokale eigenaarsreview en formele aanwijzing staan open.

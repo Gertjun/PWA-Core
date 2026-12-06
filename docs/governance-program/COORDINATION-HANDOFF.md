@@ -52,3 +52,18 @@ Alle tien branchcollecties en open PR's opnieuw gelezen; alle main en geacceptee
 Nieuwste CI-status is workflowaggregaat, geen nieuwe job-/stepaudit. D33 contract registreert op eerdere 49cb8bc11d5bd2f319f92ac141c74430c0b0c633 CI 47506082611/job 145630554133: 246/246 Node, 23 manifestchecksums, beide Chromium-proeven, offlineTwoTabReset; vooraf geladen tabbladen, geen cold-start/native bewijs. M3f.3a/b en sessiedeel c technisch, shell/privacy, integrale lifecycle, platform en M5 open. Multipart §F03 aanvullende reset-/publicatie-intentgrens, F01/AC4 blijft blokkerend. Films README noemt 0.38.0 ongepubliceerd; nieuwste Tests failure; geen fase-eindacceptatie. PT fase 2 in uitvoering, D33 niet activeren. Toolbox PROGRESS: 112/189 (59,3%), fase9 3/45; IF97 PDF-hash vastgelegd volgens lokale bron (niet zelfstandig PDF gecontroleerd), coëfficiënten-/domeinpoort open, F08 opgenomen binnen deelacceptatie; menselijke wetenschappelijke beoordeling en volledige WP9.2b open. WP5b veilig moment na F08-mijlpaal lokaal genoemd, geen exclusiviteit bevestigd. Geen nieuwe CI of branchwrites.
 
 WP5b compare vanaf oorspronkelijke basis opnieuw: Films 1 docpad/38 actief, overlap 0; PT 10/9, overlap 0; Toolbox 12/69, overlap README/NOTES/DECISIONS. R01/R02 blijven open; niet blind overnemen. Historische peilingen hierboven behouden. Gebruik de oude berichten als ingang, geen herhaalde comment-spam op elke headwijziging. Herpeil pas bij daadwerkelijke overname/acceptatie.
+
+## PR-herpeiling — 6 december
+
+| Traject | Gelezen branchhead | PR-workflow op deze head |
+|---|---|---|
+| C-IDB | [`78e0d9b83e387addd45c5c0bb8eb64675c977045`](https://github.com/Gertjun/PWA-Core/commit/78e0d9b83e387addd45c5c0bb8eb64675c977045) | 47533010084 geslaagd |
+| C-MULTI | [`b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65`](https://github.com/Gertjun/PWA-Core/commit/b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65) | 47507091993 geslaagd (Core-baseline) |
+| A-FILMS | [`b63de228ca1cce99bc71919fa2517862cec32038`](https://github.com/Gertjun/Films-Series-Backlog/commit/b63de228ca1cce99bc71919fa2517862cec32038) | geen PR-run op deze documentatiecommit |
+| A-PT | [`369079ecf9d808178f24199db76afc7bce7dc187`](https://github.com/Gertjun/Project-Tracker/commit/369079ecf9d808178f24199db76afc7bce7dc187) | 47533295203 geslaagd |
+| A-ET9 | [`45ec24b6c5f4fc970d9b4dc241c0f3089259dd8c`](https://github.com/Gertjun/Chemical-Engineering-Toolbox/commit/45ec24b6c5f4fc970d9b4dc241c0f3089259dd8c) | 47521043570 geslaagd |
+| A-ET10 | [`5833d066d43738756b0711315a5c8209a8f011e4`](https://github.com/Gertjun/Chemical-Engineering-Toolbox/commit/5833d066d43738756b0711315a5c8209a8f011e4) | 47504072686 geslaagd (ontwerpbasis) |
+
+De zes PR-commentcollecties zijn opnieuw gelezen. De Films-reactie [7436398126](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7436398126) corrigeert de branch en vraagt afstemming. De Toolbox-reactie [7439794992](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7439794992) bevestigt de WP5b-afbakening en registreert twee conflictstops. Beide laten de exclusieve schrijfperiode open. Voor WP5b is geen actieve overname bewezen.
+
+[D33 M3f.7/M4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7439990274) rapporteert 246/246 Node-tests en een Chromium-proef met offline koude start via de service worker, heropening van duurzame opslag en een privacycontrole. Native platformbewijs en definitieve releaseacceptatie staan open. De [multipart-ontwerptoets](https://github.com/Gertjun/PWA-Core/pull/84#issuecomment-7436398326) is apart uitgevoerd vanuit Films; menselijke cryptografische beoordeling blijft open en F01/AC4 blokkeert T0. Toolbox fase 10 blijft bij het geaccepteerde offline ontwerp.
