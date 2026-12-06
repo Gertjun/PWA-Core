@@ -124,3 +124,9 @@ Nieuwe afzonderlijke Chromium-proef gebruikt een echte lokale HTTP-origin, servi
 | M5 eindbeoordeling | Open | Geïntegreerde M3f/M4-kandidaat met exacte CI en onafhankelijke beoordeling |
 
 De eerstvolgende shellproef moet aantonen dat de backendkeuze vóór lockacquisitie en vóór toegang tot persistente opslag vaststaat. Test beide selectiepaden vanuit de normale entry en toets herstart na reset, sessiewisseling en externe revisiewijziging. Bij iedere overgang blijft afscherming actief tot de nieuwe sessie en duurzame revisie bevestigd zijn.
+
+### M4 – exclusieve sessie bij offline heropening
+
+[CI 47625673821](https://github.com/Gertjun/PWA-Core/actions/runs/47625673821) op `4017b59f6e0f38413d6c87da7b1b0b159b5944d6`: 246/246 Node, manifest en Chromium geslaagd. Twee offline documenten van dezelfde origin delen de sessielock. De tweede ontgrendeling krijgt een expliciete bezetmelding, slaagt na vrijgave en leest dezelfde duurzame revisie en inhoud. De proef bleef op nul netwerkrequests. De browserproef draait op de geïsoleerde fixture.
+
+Voor M3f moet de normale entry eerst één sessie-eigenaar kiezen. De bestaande shell verwerft zelf de Web Lock, terwijl de IndexedDB-sessie die al bezit. De shell leest daarnaast synchronisatiemetadata synchroon voor de status en lifecycle en vraagt de ruwe datasleutel op voor passkeyregistratie en uitgaande koppeling. Sluit die routes aan op de sessieoperaties en bind de privacygate vóór de eerste render. Toets vervolgens heropenen, lock, sessiewisseling en reset via de normale entry. M3f, integrale M4 en M5 staan open.
