@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: verbindingsbestemmingswijziging en intrekken van oude synchronisatiebevestiging in één duurzame IndexedDB-transactie, inclusief pending/retry.
+
 - D33: expliciete synchronisatie en revisiegebonden statuscontrole in DOM-deelhost; geen polling of automatische bevestiging na onzekere upload.
 
 - D33: DOM-host schermt pending/blocked opslagfouten af; expliciete retry en versleutelde herstelkopieën, zonder pending-discard of automatische hervatting.

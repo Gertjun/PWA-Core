@@ -298,7 +298,21 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     finally{core?.cancelRestorePreview(preview);}
   }
   function updateDeviceSettings(mutator,{signal}={}){
-    return mutate(()=>core.updateDeviceSettings(mutator),signal);
+    // Device settings and target-specific sync acknowledgement share one
+    // durable IDB record. Never retain the previous destination's SHA after
+    // a destination change, including the legacy full-replacement ctx route.
+    // The mutator remains synchronous, executed once by the private vault.
+    return mutate(async()=>{
+      let moved=false;
+      const result=await core.updateDeviceSettings(previous=>{
+        const target=['owner','repo','branch','path'].map(key=>previous?.github?.[key]);
+        const next=mutator(previous);
+        moved=['owner','repo','branch','path'].some((key,index)=>target[index]!==next?.github?.[key]);
+        return next;
+      });
+      if(moved)core.updateSyncMeta({sha:null,dirty:true,lastSyncAt:null});
+      return result;
+    },signal);
   }
   function changePassword(current,next,{signal}={}){
     return mutate(()=>core.changePassword(current,next),signal);

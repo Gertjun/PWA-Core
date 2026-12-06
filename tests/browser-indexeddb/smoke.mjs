@@ -1055,9 +1055,42 @@ try{
     await host.lock();
     const reopenedHost=await openIndexedVaultSession(hostOptions);
     check(reopenedHost.getData().entries.includes('host-private-change')&&!(await reopenedHost.readSyncStatus()).dirty,'host retry lost change or ack');
-    await reopenedHost.close();await host.dispose();root.remove();
+    // Changing only the token retains the target acknowledgement; moving
+    // owner/repo/branch/path or disconnecting retires it atomically.
+    const originalStatus=await reopenedHost.readSyncStatus();
+    const originalSettings=await reopenedHost.getDeviceSettings();
+    await reopenedHost.updateDeviceSettings(d=>({...d,github:{...d.github,token:'synthetic-rotated'}}));
+    const rotatedStatus=await reopenedHost.readSyncStatus();
+    check(!rotatedStatus.dirty&&rotatedStatus.lastSyncAt===originalStatus.lastSyncAt,'same target lost acknowledgement');
+    const beforeMove=reopenedHost.getStorageStatus().durableRevision;
+    const readSnapshot=async()=>{
+      const store=await openIndexedVaultStorage({storagePrefix:hostOptions.storagePrefix});
+      try{return await store.read();}finally{store.close();}
+    };
+    const priorSnapshot=await readSnapshot(),originalPut=IDBObjectStore.prototype.put;
+    let mutations=0;
+    try{
+      IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+      await rejects(reopenedHost.updateDeviceSettings(d=>{mutations++;return {...d,github:{...d.github,path:'other-synthetic.json'}};}),'IndexedVaultStorageError','QUOTA');
+    }finally{IDBObjectStore.prototype.put=originalPut;}
+    check(reopenedHost.getStorageStatus().pending&&reopenedHost.getStorageStatus().durableRevision===beforeMove,'failed connection switch acknowledged');
+    const failedSnapshot=await readSnapshot();
+    check(JSON.stringify(failedSnapshot)===JSON.stringify(priorSnapshot),'connection settings and sync metadata split across durable records');
+    await rejects(reopenedHost.syncNow({settings:syncSettings,merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33'}),'IndexedVaultStorageError','PENDING');
+    await reopenedHost.retryFlush();
+    const moved=await reopenedHost.getDeviceSettings(),movedStatus=await reopenedHost.readSyncStatus(),movedSnapshot=await readSnapshot();
+    check(mutations===1&&moved.github.path==='other-synthetic.json'&&moved.github.token==='synthetic-rotated','retry lost or reran connection mutation');
+    check(movedStatus.dirty&&movedStatus.lastSyncAt===null&&JSON.parse(movedSnapshot.snapshot.sync).sha===null,'old target acknowledgement survived');
+    check(JSON.stringify(moved.__pwaAppSettingsV1)===JSON.stringify(originalSettings.__pwaAppSettingsV1),'connection switch lost app settings');
+    await reopenedHost.close();
+    const movedReopen=await openIndexedVaultSession(hostOptions);
+    check((await movedReopen.getDeviceSettings()).github.path==='other-synthetic.json'&&(await movedReopen.readSyncStatus()).dirty,'moved connection not durable');
+    await movedReopen.updateDeviceSettings(d=>({...d,github:null}));
+    const removed=await movedReopen.getDeviceSettings(),removedStatus=await movedReopen.readSyncStatus();
+    check(removed.github===null&&removedStatus.dirty&&removedStatus.lastSyncAt===null,'disconnect retained old target');
+    await movedReopen.close();await host.dispose();root.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
