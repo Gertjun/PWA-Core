@@ -1004,8 +1004,55 @@ try{
       check(reopenedA.getStorageStatus().blocked,'status read did not block on missing marker');}
     finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
+    // Exercise the same remote adapter through explicit DOM controls. A
+    // privacy transition after PUT must not publish a clean UI or durable ack.
+    const hostOptions={...sessionOptions,storagePrefix:'d33-sync-host'};
+    await initializeIndexedVault({...hostOptions,mode:'create',initialData:{schema:1,entries:['host-base']}});
+    const configuredHost=await openIndexedVaultSession(hostOptions);
+    await configuredHost.updateDeviceSettings(d=>({...d,github:syncSettings}));await configuredHost.close();
+    client=hostOptions.storagePrefix;remote=null;
+    const root=document.createElement('main');document.body.append(root);
+    let ctx,rendered=0;
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(hostOptions),
+      initialData:()=>({schema:1,entries:[]}),
+      sync:{merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33'},
+      render(node,current){ctx=current;rendered++;node.textContent=current.data.entries.join(',');}});
+    const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Sync DOM timeout');};
+    await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();
+    await waitFor(()=>rendered===1);
+    const beforeStatus={gets,puts};root.querySelector('[data-action=sync-status]').click();
+    await waitFor(()=>rendered===2&&root.textContent.includes('wachten op synchronisatie'));
+    check(gets===beforeStatus.gets&&puts===beforeStatus.puts,'status read used network');
+    const beforeSyncCtx=ctx;
+    root.querySelector('[data-action=sync-now]').click();
+    await waitFor(()=>root.textContent.includes('Synchronisatie bevestigd.'));
+    check(puts===beforeStatus.puts+1,'manual sync did not upload once');
+    await rejects(Promise.resolve().then(()=>beforeSyncCtx.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await ctx.update(d=>{d.entries.push('host-private-change');});
+    const oldFetch=globalThis.fetch;
+    globalThis.fetch=async(url,opt)=>{
+      const response=await oldFetch(url,opt);
+      if(opt.method==='PUT')window.dispatchEvent(new Event('pagehide'));
+      return response;
+    };
+    const priorPuts=puts;
+    try{
+      root.querySelector('[data-action=sync-now]').click();
+      await waitFor(()=>puts===priorPuts+1);
+      const observer=await openIndexedVaultStorage({storagePrefix:client});
+      try{await waitFor(()=>root.textContent.includes('Kluis afgeschermd.'));check(JSON.parse((await observer.read()).snapshot.sync).dirty===true,'cancelled host PUT marked clean');}finally{observer.close();}
+      check(!root.textContent.includes('host-private-change')&&!root.textContent.includes('Synchronisatie bevestigd.'),'late sync exposed private or acknowledged state');
+    }finally{globalThis.fetch=oldFetch;}
+    window.dispatchEvent(new Event('pageshow'));
+    await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    root.querySelector('[data-action=sync-now]').click();
+    await waitFor(()=>root.textContent.includes('Synchronisatie bevestigd.'));
+    await host.lock();
+    const reopenedHost=await openIndexedVaultSession(hostOptions);
+    check(reopenedHost.getData().entries.includes('host-private-change')&&!(await reopenedHost.readSyncStatus()).dirty,'host retry lost change or ack');
+    await reopenedHost.close();await host.dispose();root.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

@@ -4,6 +4,7 @@ import {h,saveFile} from './dom.js';
 import {extractPairCode,isFullPairCode} from './pairing-ui.js';
 import {bindIndexedVaultShellLifecycle} from './indexeddb-vault-session.js';
 import {createIndexedVaultAppContext} from './indexeddb-app-context.js';
+import {describeSync} from './sync-factory.js';
 
 const descriptions={
   empty:'Er is nog geen kluis. Maak een kluis aan of koppel een bestaand apparaat.',
@@ -30,11 +31,16 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,render,saveRecovery=saveFile}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,render,saveRecovery=saveFile,sync}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
+  if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
+    !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()))
+    throw new TypeError('Onvolledige synchronisatieconfiguratie.');
+  const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
+  let updateRequired=false;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
@@ -50,6 +56,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function hidePrivate(){
     covered=true;privateRoot.hidden=true;retireContext();
+    notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
     privateRoot.replaceChildren();
   }
@@ -69,7 +76,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(status.pending&&!status.blocked)auth.append(button('Opslag opnieuw proberen','retry-storage',()=>void recover('retry')));
       auth.append(button('Versleutelde kluisherstelkopie','export-vault',()=>void recover('vault')),
         button('Versleutelde instellingenherstelkopie','export-device',()=>void recover('device')));
-    }else if(covered&&!closing)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
+    }else if(updateRequired){
+      auth.append(h('p',{role:'alert'},'Werk de app bij voordat je de kluis opnieuw toont of synchroniseert.'));
+    }else if(!closing){
+      if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
+      if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
+        button('Nu synchroniseren','sync-now',()=>void syncAction(true)));
+    }
   }
   function fail(error){
     notice.textContent=errorText(error);
@@ -99,13 +112,62 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;busy=false;showSessionControls('Kluis afgeschermd.');}
   }
+  // No polling or render-time durable reads. Each explicit status/sync action
+  // retires app writes first and captures settings from the current session.
+  async function syncAction(run){
+    if(!syncOptions||!session||busy||closing||updateRequired||!canShow())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls(run?'Synchronisatie wordt uitgevoerd.':'Synchronisatiestatus controleren.');
+    let observation=null,message='',failed=false;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
+    try{
+      await Promise.all([...draining]);
+      if(!live())return;
+      const settings=await current.getDeviceSettings({signal:controller.signal});
+      if(!live())return;
+      const configured=!!settings?.github?.token;
+      if(run&&configured&&navigator.onLine){
+        await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
+      }
+      if(!live())return;
+      const meta=await current.readSyncStatus({signal:controller.signal});
+      if(!live()||meta.durableRevision!==current.getStorageStatus().durableRevision)return;
+      observation={revision:meta.durableRevision,status:describeSync({configured,online:navigator.onLine,meta,storage:current.getStorageStatus()})};
+    }catch(error){
+      failed=true;
+      if(error?.name==='UpdateRequiredError')updateRequired=true;
+      if(live())message=updateRequired?'Synchronisatie vereist een nieuwere appversie.':
+        'Synchronisatie of statuscontrole niet bevestigd. Controleer de verbinding en opslag.';
+    }finally{
+      if(attempt===controller)attempt=null;
+      busy=false;
+      if(session===current)showSessionControls('Kluis afgeschermd.');
+    }
+    if(!live()||updateRequired)return;
+    const storage=current.getStorageStatus();
+    if(storage.pending||storage.blocked){if(message)notice.textContent=message;return;}
+    // An uncertain or cancelled upload is not an acknowledgement. On an
+    // ordinary error leave covered; user may explicitly reveal or retry.
+    if(failed){notice.textContent=message;return;}
+    await reveal();
+    if(!live()||covered||!observation||current.getStorageStatus().durableRevision!==observation.revision)return;
+    const labels={off:'Synchronisatie niet ingesteld.',offline:'Offline; synchronisatie niet uitgevoerd.',
+      pending:'Lokale wijzigingen wachten op synchronisatie.',unconfirmed:'Nog geen bevestigde synchronisatie.',
+      ok:'Synchronisatie bevestigd.'};
+    const observed=observation.status;
+    notice.textContent=(labels[observed.state]??'Synchronisatiestatus onbekend.')+
+      (observed.lastSyncAt!==null?' Laatst bevestigd: '+new Date(observed.lastSyncAt).toLocaleString('nl-NL')+'.':'');
+  }
   function setCovered(value){
     if(value){
       hidePrivate();
       if(session)showSessionControls(closing?'De kluis blijft afgeschermd.':'Kluis afgeschermd.');
       return;
     }
-    if(!session||closing||!canShow())throw new Error('Geen actuele sessie.');
+    if(!session||closing||updateRequired||!canShow())throw new Error('Geen actuele sessie.');
     // First retire the old app capability. Render while the DOM is hidden.
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
@@ -124,13 +186,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
-    if(!binding||closing||busy||!canShow())return;
+    if(!binding||closing||busy||updateRequired||!canShow())return;
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
     session=opened;
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!closing&&!busy&&canShow(),
+      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow(),
       abortRequests:()=>retireContext(),onError:fail});
   }
   async function lock(){
