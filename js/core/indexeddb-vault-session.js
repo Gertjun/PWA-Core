@@ -28,6 +28,12 @@ async function withIndexedVaultLifecycle({storagePrefix,storage=globalThis.local
   }finally{backend?.close();await lock.release();}
 }
 
+function assertExpectedLifecycle(expected,actual){
+  if(expected===undefined)return;
+  if(!expected||['state','revision','sourceKind','resetId'].some(key=>expected[key]!==actual[key]))
+    throw new StorageRevisionConflictError();
+}
+
 // Startup only observes state. It never completes an intent or creates a vault.
 export function inspectIndexedVaultLifecycle(options){
   return withIndexedVaultLifecycle(options,(backend,context)=>backend.inspect(context));
@@ -46,7 +52,8 @@ export function resumeIndexedVaultResetCleanup({expectedRevision,resetId,...opti
 // Explicit startup operation. No automatic migration or fallback; a staged
 // candidate can only be resumed by its own authenticated recovery route.
 export async function initializeIndexedVault({storagePrefix,kdfIterations,password,validatePayload,
-  mode,initialData,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  mode,initialData,expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  const expected=expectedLifecycle===undefined?undefined:Object.freeze({...expectedLifecycle});
   if(typeof validatePayload!=='function'||typeof password!=='string'||!['create','migrate','resume'].includes(mode))
     throw new TypeError('Expliciete kluisoperatie, wachtwoord en app-validatie vereist.');
   if(mode==='create')assertJsonValue(initialData);
@@ -74,6 +81,7 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
+    assertExpectedLifecycle(expected,status);
     if(mode==='create'&&['empty','reset-tombstone'].includes(status.state)){
       const snapshot=await withPrivateVault(null,async(vault,memory)=>{
         await vault.create(password,seed);vault.getDeviceId();await vault.flush();
@@ -96,7 +104,8 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
 // rules. The incoming envelope and all settings enter one durable snapshot.
 // A local replay reservation is separate, never a global revocation claim.
 export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayload,input,pin,password,
-  mode='import',storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  mode='import',expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  const expected=expectedLifecycle===undefined?undefined:Object.freeze({...expectedLifecycle});
   if(typeof validatePayload!=='function'||!['import','resume'].includes(mode))throw new TypeError('Ongeldige koppeloperatie.');
   const code=extractPairCode(input),full=isFullPairCode(code);
   if(!code||(!full&&typeof password!=='string')||(full&&password!==undefined))throw new TypeError('Ongeldige koppelcode of ontgrendelmethode.');
@@ -114,6 +123,7 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
+    assertExpectedLifecycle(expected,status);
     if(mode==='import'?!['empty','reset-tombstone'].includes(status.state):!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
       throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
@@ -170,7 +180,8 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
   }finally{backend?.close();await lock.release();}
 }
 export async function openIndexedVaultSession({storagePrefix,kdfIterations,password,authentication='password',appName,signal:openSignal,validatePayload,reconcilePayload,restoreMode='replace',summarizeRestore,
-  storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
+  expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB}={}){
+  const expected=expectedLifecycle===undefined?undefined:Object.freeze({...expectedLifecycle});
   if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');
   if(!['password','passkey'].includes(authentication)||(authentication==='password'?typeof password!=='string':password!==undefined))
     throw new TypeError('Kies precies één ontgrendelmethode.');
@@ -193,6 +204,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   try{
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     durable=await backend.readMigrated({...options,signal:openSignal});
+    assertExpectedLifecycle(expected,{state:'active',revision:durable.revision,sourceKind:durable.sourceKind});
     for(const [field,suffix] of Object.entries(fields))if(durable.snapshot[field]!==null)memory.setItem(storagePrefix+':'+suffix,durable.snapshot[field]);
     core=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload,reconcilePayload,restoreMode,summarizeRestore});
     const biometricRaw=authentication==='passkey'?readBiometric():null;
@@ -449,6 +461,64 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+}
+
+
+// Shell startup offers are one-shot, scoped to this controller, and never
+// hold a second Web Lock. Each selected operation rechecks under its own lock.
+// Legacy has no durable revision yet: authentication and source-byte checks
+// in the migration primitive remain authoritative.
+const actions=Object.freeze({"empty":["create","pair"],"legacy":["migrate"],"staged":["resume","pairResume"],"staged-marked":["resume","pairResume"],"active":["open"],"reset-intent":["cancelReset"],"reset-tombstone":["cleanupReset","create","pair"]});
+function createStartupCoordinator(operations){
+  let observation=null,busy=false;
+  async function exclusive(operation){
+    if(busy)throw new IndexedVaultStorageError('BUSY');
+    busy=true;
+    try{return await operation();}finally{busy=false;}
+  }
+  function inspect({signal}={}){
+    return exclusive(async()=>{
+      observation=null;
+      const status=await operations.inspect(signal);
+      if(!Object.hasOwn(actions,status.state))throw new IndexedVaultStorageError('MIGRATION_STAGE');
+      const available=actions[status.state].filter(action=>action!=='pairResume'||status.sourceKind==='fresh');
+      const offer=Object.freeze({...status,actions:Object.freeze(available)});
+      observation=offer;
+      return offer;
+    });
+  }
+  function execute(offer,action,parameters={}){
+    return exclusive(async()=>{
+      if(!observation||offer!==observation)throw new StorageRevisionConflictError();
+      observation=null;
+      if(!offer.actions.includes(action))throw new IndexedVaultStorageError('MIGRATION_STAGE');
+      const {actions:ignored,...expected}=offer;
+      return operations.execute(action,parameters,Object.freeze(expected));
+    });
+  }
+  const invalidate=()=>{observation=null;};
+  return Object.freeze({inspect,execute,invalidate});
+}
+
+export function createIndexedVaultStartup({storagePrefix,kdfIterations,validatePayload,
+  reconcilePayload,restoreMode,summarizeRestore,appName,storage,indexedDB}={}){
+  if(typeof validatePayload!=='function')throw new TypeError('IndexedDB vereist app-validatie.');
+  const options=Object.freeze({storagePrefix,kdfIterations,validatePayload,reconcilePayload,
+    restoreMode,summarizeRestore,appName,storage,indexedDB});
+  return createStartupCoordinator({
+    inspect:signal=>inspectIndexedVaultLifecycle({...options,signal}),
+    execute(action,{password,authentication,initialData,input,pin,signal},expectedLifecycle){
+      const base={...options,signal,expectedLifecycle};
+      if(action==='open')return openIndexedVaultSession({...base,password,authentication});
+      if(action==='create')return initializeIndexedVault({...base,password,initialData,mode:'create'});
+      if(action==='migrate'||action==='resume')return initializeIndexedVault({...base,password,mode:action});
+      if(action==='pair'||action==='pairResume')return pairIndexedVault({...base,password,input,pin,mode:action==='pair'?'import':'resume'});
+      const reset={...base,expectedRevision:expectedLifecycle.revision,resetId:expectedLifecycle.resetId};
+      if(action==='cancelReset')return cancelIndexedVaultResetIntent(reset);
+      if(action==='cleanupReset')return resumeIndexedVaultResetCleanup(reset);
+      throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    }
+  });
 }
 
 // D33 shell integration boundary. The shell must synchronously hide its

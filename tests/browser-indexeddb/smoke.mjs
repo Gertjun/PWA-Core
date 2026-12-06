@@ -18,7 +18,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
-  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
+  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultStartup,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -399,6 +399,43 @@ try{
   const migratedBackend=await openIndexedVaultStorage({storagePrefix:initLegacy.storagePrefix});
   try{const saved=await migratedBackend.read();check(saved.snapshot.envelope===legacyRaw&&saved.snapshot.deviceId===deviceId,'migration changed original envelope or actor');}finally{migratedBackend.close();}
   await migrated.close();
+  }
+  {
+    // Startup offers must bind explicit UI actions to the observed generation.
+    const opts={storagePrefix:'d33-startup-offer',kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const startup=createIndexedVaultStartup(opts),otherStartup=createIndexedVaultStartup(opts);
+    const empty=await startup.inspect(),foreign=await otherStartup.inspect();
+    check(Object.isFrozen(empty)&&Object.isFrozen(empty.actions)&&empty.state==='empty'&&empty.actions.join(',')==='create,pair','empty startup offer mismatch');
+    await rejects(startup.execute(foreign,'create',{password:pw,initialData:{schema:1,text:'Foreign'}}),'StorageRevisionConflictError');
+    const invalid=await startup.inspect();
+    await rejects(startup.execute(invalid,'open',{password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
+    await rejects(startup.execute(invalid,'create',{password:pw,initialData:{schema:1,text:'Reused'}}),'StorageRevisionConflictError');
+    const beforeCreate=await startup.inspect(),createOffer=await otherStartup.inspect();
+    const create=otherStartup.execute(createOffer,'create',{password:pw,initialData:{schema:1,text:'New generation'}});
+    await rejects(otherStartup.inspect(),'IndexedVaultStorageError','BUSY');
+    await create;
+    await rejects(startup.execute(beforeCreate,'create',{password:pw,initialData:{schema:1,text:'Stale overwrite'}}),'StorageRevisionConflictError');
+    const beforeOpen=await startup.inspect();
+    check(beforeOpen.state==='active'&&beforeOpen.actions.join(',')==='open','active startup offer mismatch');
+    const writer=await openIndexedVaultSession({...opts,password:pw});
+    await writer.commitDataUpdate(writer.beginDataUpdate(),{schema:1,text:'Changed revision'});await writer.close();
+    await rejects(startup.execute(beforeOpen,'open',{password:pw}),'StorageRevisionConflictError');
+    const current=await startup.inspect();const session=await startup.execute(current,'open',{password:pw});
+    check(session.getData().text==='Changed revision','startup opened wrong generation');
+    await rejects(otherStartup.inspect(),'SessionLockBusyError');
+    await session.close();
+    const cancelled=await startup.inspect();startup.invalidate();
+    await rejects(startup.execute(cancelled,'open',{password:pw}),'StorageRevisionConflictError');
+    const legacyOpts={...opts,storagePrefix:'d33-startup-legacy'};
+    const legacy=createVault(legacyOpts);await legacy.create(pw,{schema:1,text:'Original legacy'});await legacy.dispose();
+    const legacyStartup=createIndexedVaultStartup(legacyOpts),legacyOffer=await legacyStartup.inspect();
+    check(legacyOffer.state==='legacy'&&legacyOffer.actions.join(',')==='migrate','legacy startup offer mismatch');
+    const original=localStorage.getItem(legacyOpts.storagePrefix+':vault');
+    await rejects(legacyStartup.execute(legacyOffer,'migrate',{password:'wrong'}),'WrongPasswordError');
+    check(localStorage.getItem(legacyOpts.storagePrefix+':vault')===original,'wrong password modified source');
+    const retry=await legacyStartup.inspect();await legacyStartup.execute(retry,'migrate',{password:pw});
+    const migrated=await legacyStartup.execute(await legacyStartup.inspect(),'open',{password:pw});
+    check(migrated.getData().text==='Original legacy','startup migration lost history');await migrated.close();
   }
   {
     // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
@@ -830,7 +867,7 @@ try{
     finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
