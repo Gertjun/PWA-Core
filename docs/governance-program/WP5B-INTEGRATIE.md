@@ -157,3 +157,77 @@ Negen niet-afgeknotte recursieve bomen (oorspronkelijke basis, leesbasis, docbro
 Films: behoud WP8.3, D11–17 en latere lokale besluiten, opslag-/transport-/recordgrenzen, provider- en performancepoorten; geen integratie tijdens actieve herstelcyclus. PT: M2.6t groene CI, voorstel veilig schrijfmoment na bevestiging eigenaar, behoud late-write/conflict/fail-closed regels, schema 1/Core 1.11.0 en D33 apart. Toolbox: fase-8.5-releaseafsluiting uit [7416754223](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/2#issuecomment-7416754223); rechtstreeks bevestigd tag V0.9.2 wijst op ba78eace4fe488ad3537d8947943110421de7215 en specifiek releaseobject gepubliceerd 4 december 15:59:16 UTC, draft=false, prerelease=false, immutable=false. Releasecollectie met per_page=1 gaf v0.8.2, specifieke tagcontrole leidend; geen eigen live-byte/browser-smoke. Naamconventieafwijking blijft open, geen wijziging. Actieve #3 fase 9: ET-D16–20 en WP9.0 geaccepteerd op d957739d68bd71da4828732515bb711ff6b49328; 112/154 formeel bij gelezen acceptatie; F08 ter deelacceptatie volgens [7424911209](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7424911209), nog geen vrijgegeven methoderegistratie. README/DECISIONS/NOTES gelezen; historische voorstellen niet terugzetten als actuele status. R01 harmoniseren met actuele besluiten en bronpoorten; ET-D15 geen automatisch uitstel nieuwe tests. R04 beide oorspronkelijke regels letterlijk behouden. R03 14 bodies bewaren.
 
 **Conflictstop daadwerkelijk geactiveerd:** bij opvolgende PR-headcontrole PT 44f200d1404f8844219ded39562201c0ee676825 en Toolbox 636148eb16a1bd2e754fd837eaffd2bbc0295b33; geen toepassing of nieuwe voorblobclaim op deze heads. Geen bevestigde exclusieve schrijfmomenten uit gelezen PR-conversaties. Nieuwe overdracht aan actieve Toolbox PR #3 [7434690672](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7434690672), PT #1 [7434693015](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7434693015), API bevestigd; nadrukkelijk herpeilen op door eigenaar gekozen stabiele head. Films bestaande overdracht blijft van kracht; geen duplicerend commentaar tijdens herstel. Geen appbranches gewijzigd. R01/R02 open; 0/3 actieve integraties aangetoond, WP5a 5/5 en WP5b 3/3 technische snapshots bevroren, formeel 60%. WP6 niet gestart. VL-REL-01/WP5-AF01/AF02, IR01–08, T-W02 en overige restrisico's ongewijzigd. Geen merge, tag/release, publicatie, instellingenwijziging, runtime-CI of productie/SyncData-toegang. Volgende poort: exclusief schrijfmoment actieve eigenaar, actuele integratie, afzonderlijk onafhankelijk bewijs en formele WP5-acceptatie.
+
+## Uitvoerbare harmonisatiekaart — 5 december 2026, Chat-vervolg
+
+Deze kaart is uitsluitend voorbereiding op de centrale correctiebranch; geen geïntegreerde appkandidaat, geen schrijverlease, geen nieuwe acceptatie. Negen volledige recursieve bomen opnieuw gelezen, truncated=false, vergelijking op pad/type/mode/blob. Zie bestaande kaart voor alle geaccepteerde bronblobs en oorspronkelijke voorblobs; die zijn opnieuw bevestigd. Alle Core-locks/manifests gelijk aan oorspronkelijke basis.
+
+| App | Gelezen head | Exacte tree (commitmetadata) | Aantal bestanden basis/doc/actief | Gelijke voorblobs | Te behouden niet-Markdown op actieve basis |
+|---|---|---|---|---|---:|
+| Films | f992e4e6a7cd1eea0d0fac4af32e33c9b7633edf | 9098f171ea6bc2884db8c89ea9612de065c4952e | 154/154/165 | 1/1 | 127 |
+| PT | 1cc5cb6dbb9cffb36c8f46fd3876f6979d723483 | 87e4a84a8c56f858a7afc502ca9c29129c6befa6 | 118/118/118 | 10/10 | 87 |
+| Toolbox | 5c22cc628ea5c89b4f2c8899f6629cc6f123ceb9 | 2516a8af9a9918220151cd2c244186c2f2400527 | 139/140/185 | 9/12 | 125 |
+
+Totaal 20/23 voorblobs gelijk; 339 niet-Markdownbestanden op de drie leesbases te behouden bij eventuele overname, geen voor/na bewijs van integratie. Films en PT alle voorblobs exact gelijk aan eerdere overnamekaart. Toolbox negen niet-conflicterende paden exact gelijk (AGENTS nog afwezig), gewijzigde voorblobs hieronder. Herpeil vóór iedere write, ook als vorige CI groen is.
+
+| Toolbox-pad | Actieve voorblob | Bevroren WP5b bronblob | Verwerking |
+|---|---|---|---|
+| README.md | 1b63b2afc9416339002968ed7e82a9e9198acf68 | 86279dac74325c1efed928778904f57d18325661 | Historische releasegegevens met bronlink behouden; actuele status boven oude momentopnamen; AGENTS-verwijzing na toepassing |
+| DECISIONS.md | 71d2bb9faa9368c45ce8f8b88b4eef4c93a0bf61 | 1c57ccc4f8ba5e421fe11304c571518c8181385e | Append unieke historische ET-D13-bewijsdetails en latere expliciete acceptaties; geen oude besluittekst vervangen |
+| NOTES.md | 86652621d4ddb84dbceae8a5616f6a505db4a961 | d01135a6fc41976926610b086d212191023c6aa8 | Append exacte WP5b-herkomst en werkelijk uitgevoerd scopebewijs; bestaande body integraal bewaren |
+
+Alle drie bron-/basis-/actieve documenten gelezen. De WP5b-delta is per document toevoegend (geen oorspronkelijke niet-lege regels verwijderd in de vergelijking). De actuele README bevat al een latere release-, F08- en 189-eenhedenstatus; de DECISIONS-body eindigt nog bij ET-D16–20 als voorstel, terwijl acceptatie aantoonbaar is. NOTES bevat latere S03-referenties. Geen van de drie historische kandidaatblobs blind kopiëren.
+
+### Concrete invoegteksten (concept; actieve eigenaar actualiseert vóór toepassing)
+
+**README** — voeg na titel en vóór oudere statusmomentopnamen een sectie toe; laat bestaande body intact. Voorstel:
+
+> ## Actuele status en leeswijzer
+>
+> Officieel gepubliceerd: [v0.9.2](https://github.com/Gertjun/Chemical-Engineering-Toolbox/releases/tag/V0.9.2), main ba78eace4fe488ad3537d8947943110421de7215; tagnaam V0.9.2, naamafwijking blijft geregistreerd. [Releaseafsluiting](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/2#issuecomment-7416754223). ET-D15 restpraktijkproeven uitgesteld, niet PASS. Directe onafhankelijke live-bytecontrole en menselijke wetenschappelijke/juridische beoordelingen niet als uitgevoerd claimen.
+>
+> Ontwikkeling: fase 9 volgens [ET-D16–20](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7419814888), [F08-deelacceptatie](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7434707006) en [actuele voortgang](docs/phase-9/PROGRESS.md). Formele stand 112/189 (59,3%), fase 9 3/45, fase 10 0/35 op gelezen basis. F08 uitsluitend binnen begrensde deelacceptatie; menselijke wetenschappelijke beoordeling en volledige WP9.2b blijven open. [ET-D21–25](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4#issuecomment-7435664465) voorbereidend standalone-ontwerp: volledig onafhankelijk van GitHub, internet, persoonlijke accounts en installatie; geen technologiekeuze of implementatie toegestaan.
+>
+> Oudere statuspassages hieronder zijn historische momentopnamen, geen actuele versie- of acceptatieclaim. Het [geaccepteerde WP5b-releasebewijs voor v0.8.2](https://github.com/Gertjun/Chemical-Engineering-Toolbox/blob/d8c38da3241d85bf0f769d48b15dc14d1d6d5944/README.md) blijft beschikbaar inclusief 71/71 runtimeverpakking, 4/4 gebruikers-live-smoke, 94/100 en beperkingen; deze cijfers niet toepassen op latere releases. Lees [AGENTS.md](AGENTS.md) na daadwerkelijke governanceovername.
+
+**DECISIONS** — append eerst de letterlijke historische ET-D13-aanvulling uit [geaccepteerde bron](https://github.com/Gertjun/Chemical-Engineering-Toolbox/blob/d8c38da3241d85bf0f769d48b15dc14d1d6d5944/DECISIONS.md), inclusief expliciete scope app/Core/Template-runtime, private repo, CI 47348641305, Pages 47349554018, smoke en releasebewijs; label historisch, geen nieuw besluit. Daarna append de volgende statuscorrectie:
+
+> ## ET-D16–20 en WP9.0 — geaccepteerd
+>
+> [Acceptatie en uitvoeringsmachtiging](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7419814888) op d957739d68bd71da4828732515bb711ff6b49328 / tree 48d8be98b942bdcb875f87390072d171a05143cd; CI 47384768011 success. Herijking naar 154, 112/154 formeel op dat moment. Gefaseerde uitvoering WP9.1a–9.5 binnen alle bronpoorten, wetenschappelijke validatie, beveiliging en afzonderlijke acceptatiemijlpalen. ET-D15 geen automatisch uitstel van nieuwe tests. Geen merge, release, publicatie of versoepeling.
+>
+> ## F08 — begrensde deelacceptatie
+>
+> [Opdrachtgeversbesluit](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7434707006) op ecb40f4a6769b0f7ee2e6b83d706d79935c71055 / tree 2896e5c88171907b20142ccb3323c1badbd59b14, CI 47403733256. Opname in ontwikkelkandidaat en onafhankelijke integrale validatie toegestaan; onafhankelijke menselijke wetenschappelijke beoordeling en volledige WP9.2b open. Geen nieuw deelgewicht, versoepeling, merge, release of publicatie.
+>
+> ## ET-D21–25 — voorbereidend standalone-ontwerp
+>
+> [Acceptatie](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4#issuecomment-7435664465) op 5833d066d43738756b0711315a5c8209a8f011e4 / tree 002660813aa77db789611dc87f48b9d7a5787d91, CI 47504072686 success, geen desktopbewijs. Uitbreiding met 35 eenheden naar 189; formeel 112/189, fase 9 3/45, fase 10 0/35. Volledige onafhankelijkheid van installatie, GitHub, internet en persoonlijke accounts; fase 9 behoudt pure lokale rekenkern en bronrechten. Geen fase-10-implementatie, definitieve techniekkeuze, POC, nieuwe repo, merge, release of publicatie zonder apart akkoord. Geen volledige WP10.1-aftekening.
+
+Controleer bij toepassing nieuwere besluiten; deze passages mogen geen latere geaccepteerde status terugzetten. Historische voorstellen blijven herkenbaar als voorstellen op hun oorspronkelijke peildatum.
+
+**NOTES** — append bij werkelijke overname (plaatsaanduidingen invullen door actieve schrijver, geen fictieve commit):
+> ## WP5b — governanceovername
+>
+> Geaccepteerde bron d8c38da3241d85bf0f769d48b15dc14d1d6d5944 / tree 0d8d05f1c4779e1e1a7f67dd6c850047ca2fa73b. Exacte actieve basis: [in te vullen head/tree]. Alleen twaalf vooraf gecontroleerde Markdownpaden; drie overlappende documenten per sectie geharmoniseerd, overige negen gecontroleerd. Behoud alle voorgaande lokale notities, historische Template-bodies, ET-D11–25, bron-/validatiepoorten en restbeperkingen. Werkelijke voor/na-boomcontrole, bewijsrefs en beperkingen: [in te vullen]. Geen nieuw runtime-/CI-/praktijkbewijs op grond van documentatieovername. Geen merge, release of publicatie.
+
+**AGENTS / R04** — PT en Toolbox beide letterlijk toevoegen aan de relevante paragrafen:
+- Bij datamodelwijzigingen: verhoog `schemaVersion`, schrijf een migratie en behoud onbekende velden en compatibiliteit.
+- Een formele releasepin bestaat uit `core-manifest.json` en `pwa-core.lock.json`, inclusief versie, tag, volledige commit-SHA en manifestchecksum. Als pinbestanden ontbreken, meld dat als integratiegat.
+
+Films/PT: eerdere kaart blijft inhoudelijk van toepassing; vervang kandidaatkop alleen bij feitelijke toepassing. Alle 14 historische Template-bodies fysiek behouden. Geen automatische aanwijzing van WP-C-normen of D33-activatie.
+
+### Aftekenvolgorde
+1. Actieve eigenaar stopt concurrerende writes en bevestigt exclusieve scope en exacte basis; controleer afgeronde CI, geen lopende cancel-in-progress run.
+2. Herbereken volledige bomen/voorblobs; bij mismatch terug naar inhoudelijke harmonisatie. In Toolbox in het bijzonder nooit overlappende S03/IF97 SPEC/PROGRESS-bestanden meenemen (geen WP5b-paden).
+3. Pas de kaart inhoudelijk toe, behoud alle actieve tekst en unieke brondetails, controleer R04, 29 criteria, 14 historische bodies en alle pin/manifest/distributieblobs. Leg werkelijke doelblobs en trace vast.
+4. Afzonderlijke leesreview op exacte nieuwe head/tree; bewijsstatus en CI/skips eerlijk registreren. R01/R02 niet gesloten vóór feitelijke toepassing en review.
+
+**Blokkade bevestigd:** [Toolbox PR #3 comment 7438004664](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438004664) meldt daadwerkelijke concurrerende branchwijziging en afgebroken geplande write vóór tree/commit; geen bevestigd exclusief schrijvervenster. Dit bevestigt noodzaak van protocol, geen bewijs van volledige overdracht. Geen actieve appbranch gewijzigd; 0/3 actieve WP5b-overname bewezen. Geen nieuwe CI, formele acceptatie, herweging of publicatie.
+
+## Opvolgende integratiepeiling — 6 december 2026
+De eerdere 0/3 is een historische momentopname. Twee actieve integratiekandidaten aangetroffen; 0/3 definitieve centrale integratieacceptaties vastgesteld.
+- Films: actieve branch feature/phase-0-design, WP5b toepassing d7f3320b044ac2a9707b3479e99f9f61f97123d9 (AGENTS.md); actuele gelezen head 9fd4cea9b60f553b1443b4ba6a151da0d72beeb2. Volledige recursieve bomen (niet afgekapt) vanaf a82d0640eedab698d72a3e91b2901250fe2e80d5 vergelijken: AGENTS.md en docs/phase-8/d33-integration.md verschillend; 127 niet-Markdownpaden identiek. AGENTS-blob wijkt af van geaccepteerde snapshot 9883e6f59b8b3dd444b580900291802007cd2882; inhoudelijke trace en eindbeoordeling open, geen automatische PASS. [Overdracht](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7455998317).
+- Toolbox: kandidaat 74b7d3b9530866c4ba1b5ad6b82fc8066e4aedad vanaf e41a3e39f0c4d4b75bcf835a390139fd77bd2d5e; volledige recursieve bomen: exact twaalf Markdownpaden gewijzigd, 130 niet-Markdownpaden identiek. Zeven gewijzigde bestanden exact gelijk aan geaccepteerde snapshot d8c38da3241d85bf0f769d48b15dc14d1d6d5944; lokale melding noemt acht bronblobs (mogelijk inclusief ongewijzigd bestand), verschil in teldefinitie expliciet onafhankelijk vaststellen. Actieve head inmiddels c48d683485bac494213db37904f06e305516d018; opvolgende wijzigingen in dossier afzonderlijk controleren. [Kandidaat](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7454229709) en [overdracht](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7455968451). R01/R02/R04 inhoudelijke eindreview open.
+- PT: actieve head 8ecf85153f729dce5b6ee4e5edc46afc795ec7ea; AGENTS.md identiek aan oude basis b467fb652cbd9f25ef66b41241be58b5f29e7e82 en niet aan geaccepteerde WP5b 4558ce1869caea5980c51630bae10f76f70d3ff4. Actieve runtimeontwikkeling (9 niet-Markdownpaden gewijzigd), geen concurrerende write. Nieuwe scopevergelijking en bevestigde schrijver nodig; lokale eigenaar past documentatie toe.
+Boomvergelijking op pad/type/mode/blob; connector tree-query op commitref retourneert in deze respons het commitref als top-level sha, dus geen tree-ID daaruit afgeleid. Exacte tree voor review via commitmetadata bevestigen. Geen integratieacceptatie op basis van uitsluitend bestandsvergelijking; geen appwrites, geen nieuwe CI.

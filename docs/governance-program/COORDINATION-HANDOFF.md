@@ -53,6 +53,56 @@ Nieuwste CI-status is workflowaggregaat, geen nieuwe job-/stepaudit. D33 contrac
 
 WP5b compare vanaf oorspronkelijke basis opnieuw: Films 1 docpad/38 actief, overlap 0; PT 10/9, overlap 0; Toolbox 12/69, overlap README/NOTES/DECISIONS. R01/R02 blijven open; niet blind overnemen. Historische peilingen hierboven behouden. Gebruik de oude berichten als ingang, geen herhaalde comment-spam op elke headwijziging. Herpeil pas bij daadwerkelijke overname/acceptatie.
 
+## Chat vervolgpeiling — 5 december 2026
+Niet-atomair gelezen rond 13:21 CET. De oorspronkelijke snapshot e1ebbd9bf926e39ffbdefdc6652e4a19f4b709d3 / a48d02b83c182095b28d538929fc3062ce49b2d9 blijft bevroren voor de lopende review. Onderstaande waarden vervangen geen historisch bewijs. Alle zes oorspronkelijke commentreeksen teruggelezen. Films en D33/PT melden vervolgwerk; geen expliciete reservering/overdracht met overeengekomen scope, base/head/tree en exclusieve schrijver. Geen afgeronde WP-C-review ontvangen.
+
+| ID | Actuele gelezen head | Tree | CI op head tijdens peiling |
+|---|---|---|---|
+| C-IDB | 26a6bf757f43d0b4dec41280f970d96e809c4771 | dfa351b68a4b91a700c2f4df4b9656645e6b626f | 47519188318 in_progress |
+| C-MULTI | b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65 | d1452c125759f166f1904343235f71d9ae0ee0d7 | eerder gecontroleerde 47507091993 success; Core-baseline, geen transportbewijs |
+| A-FILMS | f992e4e6a7cd1eea0d0fac4af32e33c9b7633edf | 9098f171ea6bc2884db8c89ea9612de065c4952e | 47519219478 in_progress; 47519219469 queued |
+| A-PT | 1cc5cb6dbb9cffb36c8f46fd3876f6979d723483 | 87e4a84a8c56f858a7afc502ca9c29129c6befa6 | 47509647103 success |
+| A-ET9 | d0bc918b633bb18ec5bc5fa72bf16fb562c04c7b | d51b75713daf45cb6ba98bc956264b95c17e4d3c | 47510080414 success |
+| A-ET10 | 5833d066d43738756b0711315a5c8209a8f011e4 | 002660813aa77db789611dc87f48b9d7a5787d91 | eerder gecontroleerde 47504072686 success, ontwerpbron |
+
+D33 laatste wijziging test-only (retired session/cancelled open/lock). [Resetregressie op voorganger](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7436495379), CI 47509575504 volgens eigenaar 246/246 Node, browserprobe groen; geen onafhankelijke jobaudit in deze peiling, geen shell/cold-start/native PASS. Films laatste wijziging tests/performance-worker.mjs; eerdere performancefailure blijft historisch, geen nieuwe PASS. PT R08/R09 docs-only matrix en groene workflow; [eigenaarbewijs](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7436495680) betreft runtimevoorganger en geen piekheapmeting. Toolbox IF97-bron-/referentiewerk op gelezen head, formeel 112/189 en F08 menselijke review open volgens lokale PROGRESS; geen volledige wetenschappelijke acceptatie. Fase 10 niet implementeren.
+
+WP5b compare vanaf oorspronkelijke basis op bovenstaande heads: Films 1 docpad/39 actieve paden, overlap 0; PT 10/10, overlap 0; Toolbox 12/73, overlap README/NOTES/DECISIONS. Alle compares ahead; geen semantische onafhankelijkheid of bevestigde overname. Herbereken bij toepassingsmoment. R01/R02 en R04 blijven open. Geen appwrites. Gezamenlijke performanceafstemming via Core #83 comment 7436481075, nog geen bevestiging van basis/eigenaar. Geen herhaalde verzoeken zonder nieuwe mijlpaal.
+
+## Praktijkbevinding: conflictstop en afgeronde CI
+[Toolbox #3 comment 7438004664](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438004664) meldt echte headverschuiving tijdens voorbereide samengestelde write (810b3a6f408ed7b8e0801c951239638c49b7dc1b naar 5c22cc628ea5c89b4f2c8899f6629cc6f123ceb9), overlappende S03 SPEC/PROGRESS; write afgebroken vóór tree/commit. Geen force push of overschrijven gemeld. Classificeer als C4 praktijkwaarneming van conflictstop, niet als C2 bevestigde overdracht, technische mutex of onafhankelijke protocol-PASS. Eerst één exclusieve schrijver bevestigen; verdere onafhankelijke leesproeven mogen binnen bestaande autorisatie. S03-R01 nulrangbevinding blijft lokale wetenschappelijke/implementatiepoort, geen nieuwe centrale runtimevraag.
+
+CI herlezen op exacte heads:
+- D33 a0f94e1f1b709e480aabe3f538b43f416d9969b6 / 9561276d27f1a68cb0f1290fc6ca52b53cf85f42: 47519823304 success; dispose geeft private referenties vrij, geen piekheap-, shell- of native PASS. [Eigenaarcomment](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7437975929) geen C-PERF scope/eigenaarbevestiging.
+- Films f992e4e6a7cd1eea0d0fac4af32e33c9b7633edf: 47519219478 audit success; 47519219469 Tests failure. [Eigenaarcomment](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7437954047) testjob groen, momentopnamen geen piek, normal-audit +25,3% versus fase 7 ondanks identieke runtime; geen performance-PASS.
+- Toolbox 5c22cc628ea5c89b4f2c8899f6629cc6f123ceb9 / 2516a8af9a9918220151cd2c244186c2f2400527: 47519890252 success; S03 bron-/implementatiepoort open, geen menselijke wetenschappelijke PASS.
+Workflowaggregaten rechtstreeks, job-/testdetails volgens lokale commentaren, geen nieuwe jobaudit. PT en standalone laatste gecontroleerde heads ongewijzigd. [Uitvoerbare WP5b harmonisatiekaart](WP5B-INTEGRATIE.md#uitvoerbare-harmonisatiekaart--5-december-2026-chat-vervolg) opgesteld; geen appwrite. Geen nieuwe CI-dispatch of duplicerend overdrachtcommentaar. Oorspronkelijke WP-C review blijft open.
+
+## Tweede conflictstop en sessieoverdracht
+Bron [Toolbox voortzettingsmelding](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438218259) en [T08-review](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7438247081). Head 45ec24b6c5f4fc970d9b4dc241c0f3089259dd8c, tree ce6d05bacd9c48ba0da4ef9371f92bf7680942a2, CI 47521043570 success volgens lokale melding (job 145677245742); Python-bronproeven niet als afzonderlijke CI-stappen claimen. Tweede gemelde conflictstop: head 5c22cc6 -> 45ec24b, overlap fixturegenerator/PROGRESS, afgebroken vóór tree/commit. T08-R01 inverse nabij tripelpunt blijft blokkerende lokale specificatiebevinding; geen wetenschappelijke of runtimeacceptatie. De twee conflictstops zijn bewijs van gemelde proceswaarnemingen, geen onafhankelijke technische mutexproef. Voortzettingsmelding vraagt afstemming, bevestigt niet exclusiviteit. [Governance-reactie 7439794992](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7439794992) geplaatst en via GET teruggelezen: WP5b 12-padenafbakening bevestigd, geen individuele writerlease of toepassingsakkoord. Geen nieuwe appwrite. Andere vijf actieve PR-heads bij peiling ongewijzigd.
+
+[Protocolverfijning](../governance/PARALLEL-DEVELOPMENT.md#praktische-sessieoverdracht-en-conflictstop--aanvullende-kandidaatuitwerking) definieert unieke sessielabels, voorgesteld/bevestigd/geschorst/vrijgegeven, reguliere voortzetting zonder akkoord per commit en expliciete herstelroute bij uitval. Geen nieuwe norm of wijziging geaccepteerde criteria; onafhankelijke review vereist.
+
+### Uitgevoerde auteursmodelproef (12 synthetische gevallen)
+Deterministische JS-beslisfunctie: READ bij uitsluitend lezen; anders ALLOW uitsluitend bij confirmed && holder==actor && head==expected && scope && auth && !otherSame && !shared && !ciCancellation. Overige gevallen STOP. Iedere conditie is synthetische input, geen werkelijk leasebewijs. Geen technische afdwingbaarheid, geen race-/API- of onafhankelijke reviewclaim.
+
+| ID | Scenario | Verwacht | Uitkomst |
+|---|---|---|---|
+| S01 | Onafhankelijke repo/branch, bevestigde schrijver | ALLOW | ALLOW |
+| S02 | Tweede schrijver, zelfde branch maar disjuncte paden | STOP | STOP |
+| S03 | Onbevestigde overdracht | STOP | STOP |
+| S04 | Onverwachte head | STOP | STOP |
+| S05 | Semantisch gedeeld contractconflict op andere branch | STOP | STOP |
+| S06 | Runtime buiten autorisatie | STOP | STOP |
+| S07 | Push annuleert lopende CI | STOP | STOP |
+| S08 | Buiten gereserveerde scope | STOP | STOP |
+| S09 | Bevestigde opvolger nadat oude schrijver stopte, actuele basis | ALLOW | ALLOW |
+| S10 | Oude schrijver na overdracht | STOP | STOP |
+| S11 | Oude bevestiging met inmiddels gewijzigde head | STOP | STOP |
+| S12 | Andere sessie uitsluitend leesreview | READ | READ |
+
+12/12 verwachte modeluitkomsten. Het model evalueert geen werkelijke concurrency of identiteit en is niet onafhankelijk. C2 echte overdracht en C4 onafhankelijke review blijven open. Geen herhaalde snapshotcorrecties zonder betekenisvolle verandering.
+
 ## PR-herpeiling — 6 december
 
 | Traject | Gelezen branchhead | PR-workflow op deze head |
@@ -67,3 +117,19 @@ WP5b compare vanaf oorspronkelijke basis opnieuw: Films 1 docpad/38 actief, over
 De zes PR-commentcollecties zijn opnieuw gelezen. De Films-reactie [7436398126](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7436398126) corrigeert de branch en vraagt afstemming. De Toolbox-reactie [7439794992](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7439794992) bevestigt de WP5b-afbakening en registreert twee conflictstops. Beide laten de exclusieve schrijfperiode open. Voor WP5b is geen actieve overname bewezen.
 
 [D33 M3f.7/M4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7439990274) rapporteert 246/246 Node-tests en een Chromium-proef met offline koude start via de service worker, heropening van duurzame opslag en een privacycontrole. Native platformbewijs en definitieve releaseacceptatie staan open. De [multipart-ontwerptoets](https://github.com/Gertjun/PWA-Core/pull/84#issuecomment-7436398326) is apart uitgevoerd vanuit Films; menselijke cryptografische beoordeling blijft open en F01/AC4 blokkeert T0. Toolbox fase 10 blijft bij het geaccepteerde offline ontwerp.
+
+## Consolidatiepeiling — 6 december 2026
+Niet-atomair gelezen; bronnen op exacte refs, geen claim van huidige lock. Nieuwe kandidaatbranch governance/development-coordination-consolidated, basis 79cf18da754584cd854ddbf7c4acd219b329c1e0. De drie divergerende correctiecommits tot 535e103acf9da922df1158c41b75d947f7c091a3 worden inhoudelijk overgenomen zonder mergecommit of wijziging van beide bronbranches. Gemeenschappelijke reviewbasis e1ebbd9bf926e39ffbdefdc6652e4a19f4b709d3. Appenddelen van beide dossiers chronologisch behouden; gelijke Films-branchcorrectie eenmaal toegepast.
+
+| Traject | Gelezen HEAD | CI op HEAD / beperking |
+|---|---|---|
+| C-IDB | c530c91c9898a323faa0e94f7796294448096ee2 | 47625961387 success; eindacceptatie open |
+| C-MULTI | b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65 | 47507091993 success, bestaande Core-baseline |
+| A-FILMS | 9fd4cea9b60f553b1443b4ba6a151da0d72beeb2 | geen PR-run op docs-head; voorganger a1dbb03732c3fa1ea6bb9c73d85cf025e8c0d009 CI 47626834815 test groen, performance rood 19/21 volgens lokale bron |
+| A-PT | 8ecf85153f729dce5b6ee4e5edc46afc795ec7ea | 47625958288 success; R08/R09 niet automatisch geaccepteerd |
+| A-ET9 | c48d683485bac494213db37904f06e305516d018 | 47639691780 success; geen wetenschappelijke vrijgave |
+| A-ET10 | 5833d066d43738756b0711315a5c8209a8f011e4 | 47504072686 success, ontwerp bevroren |
+
+Nieuwe overdrachten: [Films Work → Chat](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7455998317), [Toolbox Work → Chat](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7455968451), inclusief opdrachtgeverbevestiging volgens lokale registratie; ET9 sessielabel A-ET9-CHAT-20261206. De ET9 Work-reservering A-ET9-20261206 is beëindigd. Films scope uitsluitend appdomein/WP5b/leesgerichte centrale afstemming, ET9 uitsluitend geautoriseerde fase 9 en WP5b. Geen claim rechtstreeks zicht op andere sessies of technisch mutexbewijs; herpeil bij nieuwe write. C-IDB en A-PT: geen nieuwe exclusieve overdracht bevestigd in geraadpleegde recente commentaren. C-MULTI blijft design-only en A-ET10 bevroren. C-PERF actuele [Films-aanvraag](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7456023944) vraagt bevestiging D33-eigenaar; geen nieuwe runtimeautorisatie. C2 bewijs van daadwerkelijke overdracht vanuit aparte projectcontext nu aanwezig voor twee trajecten; volledige onafhankelijke toets en ontbrekende eigenaarbevestigingen open.
+
+Governance-sessie G-COORD-CHAT-20261206: afzonderlijke nieuwe kandidaatbranch, scope uitsluitend Markdown-dossier en bewijscontrole, geen writes naar bronbranches, appbranches of main. Opdrachtgever heeft uitvoering spoor A en veilige WP5b-voorbereiding geautoriseerd; geen formele normaanwijzing. Preflight bij ref-update met verwachte SHA, geen force. Geen CI-dispatch.

@@ -32,6 +32,23 @@ Veiligheid/data-integriteit en bestaande releaseblokkades eerst; daarna gedeelde
 ## Opvolgende peiling
 Zie [actuele bronrefs en CI](../governance-program/COORDINATION-HANDOFF.md#opvolgende-peiling--5-december). Vijf actieve heads verschoven sinds verzending; ET10 bevroren. Geen expliciete bevestiging na de zes coördinatieberichten aangetroffen. Toolbox lokale PROGRESS plant WP5b na F08-mijlpaal, niet als overdrachtbevestiging. C-MULTI F03 omvat ook onopgeloste publicatie-intent versus D33 destructieve reset, targetwijziging en generatievervanging. Zie het releaseplan; geen nieuwe implementatieautorisatie.
 
+## Correctie en vervolgpeiling — 5 december 2026 (13:21 CET)
+Correctie A-FILMS: actieve branch is `feature/phase-0-design`, bevestigd via PR #1 en [verzoek actieve eigenaar](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7436398126). De oude quota-regressiebranch is niet de actuele ontwikkelbranch. Zie de [nieuwe peiling](../governance-program/COORDINATION-HANDOFF.md#chat-vervolgpeiling--5-december-2026). Dit dossier is een afzonderlijke correctiekandidaat, niet een formele aanwijzing; oorspronkelijke reviewref blijft bevroren.
+
+| ID | Afbakening en afhankelijkheid | Status / exitpoort |
+|---|---|---|
+| C-PERF (voorstel; C-IDB/C-AUDIT/A-FILMS, PT belanghebbend) | Gezamenlijke synthetische profilering van clone-eigendom, callback-/validatorgrenzen, serialisatie, buffers en piekheap/RSS. Officiële basis en door D33-eigenaar bevestigde kandidaat; geen nieuwe runtimewijziging. | [Films-aanvraag](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7436398513), [Governance-reactie](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7436481075). Eigenaar, basis en eventuele exclusieve schrijfperiode nog onbevestigd. Eerst vergelijkbare metingen en semantische gelijkheid, dan afzonderlijke implementatieautorisatie indien nodig. D33 niet ophouden; geen parallelle Core-fork. |
+
+C-MULTI: [aanvullende T0 review](https://github.com/Gertjun/PWA-Core/pull/84#issuecomment-7436398326) en [herstelmodel](https://github.com/Gertjun/PWA-Core/pull/84#issuecomment-7436490996) ontvangen; F01/AC4 FAIL, AC2/3 en overige AC OPEN. Geen T0 acceptatie. C-IDB: laatste tests op nieuwe head in progress; geen shell/privacy- of native-acceptatie afleiden. A-PT R08/R09 voorbereidingsmatrix, geen D33-activering. G-WP5 actieve overnames blijven 0/3 bewezen. Geen schrijverlease afgeleid uit voortzettingscommentaar.
+
 ## PR-herpeiling op 6 december
 
 De [overdrachtspeiling](../governance-program/COORDINATION-HANDOFF.md#pr-herpeiling--6-december) volgt de zes actuele trajecten. De Films-branch is gecorrigeerd op basis van PR #1. De D33-proef op de huidige head omvat een offline koude start in Chromium. Native platformbewijs en de integrale eindpoorten blijven open.
+
+## Actuele opvolging — 6 december 2026
+Deze sectie gaat voor oudere peilingen; historische bronnen blijven herkenbaar. Zie [consolidatiepeiling](../governance-program/COORDINATION-HANDOFF.md#consolidatiepeiling--6-december-2026).
+- A-FILMS en A-ET9: opdrachtgeverbevestigde overdrachten naar Chat lokaal geregistreerd; geen technische mutex. WP5b twee actieve kandidaten, eindbeoordeling open. A-FILMS v0.39.0 performance 19/21 op kandidaat, grote sync 0/3; formele voortgang uit lokale bron 37/48 en 78,5% gerapporteerd (rekenkundige verhouding 77,1%, lokale weging verifiëren; geen nieuw percentage vaststellen).
+- A-PT: actieve WP5b-overname nog niet vastgesteld; C-IDB officiële release en R08/R09 open. Geen schrijverovername door Governance.
+- C-IDB: actuele CI groen, geen officiële release; C-MULTI replay/continuïteit toegevoegd aan ontwerptoets, F01/AC4 FAIL. C-PERF bevestiging door actieve eigenaar open.
+- A-ET10: geaccepteerde ontwerpbron bevroren; geen implementatie. G-COORD: geconsolideerde kandidaat in afzonderlijke governancebranch, bronbranches bevroren; nog geen formele aanwijzing. Officiële Core blijft v1.11.0 volgens vorige gecontroleerde releasepeiling. Geen wijziging van productiepins.
+- G-WP5: 8/8 historische snapshots technisch geaccepteerd; 2/3 actieve integratiekandidaten aangetroffen, 0/3 centrale eindacceptaties; zie [integratiebewijs](../governance-program/WP5B-INTEGRATIE.md#opvolgende-integratiepeiling--6-december-2026).
