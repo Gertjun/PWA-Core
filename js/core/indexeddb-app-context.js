@@ -7,8 +7,8 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess}={}){
-  if(typeof canAccess!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{}}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve();
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -36,8 +36,14 @@ export function createIndexedVaultAppContext({session,canAccess}={}){
     let owner;
     try{owner=scope();}catch(error){return Promise.reject(error);}
     const run=chain.catch(()=>{}).then(async()=>{
-      check(owner);
-      return operation(owner);
+      try{check(owner);return await operation(owner);}
+      catch(error){
+        const status=session.getStorageStatus();
+        if(!status.closed&&(status.pending||status.blocked)){
+          try{onStorageFault(error);}finally{throw error;}
+        }
+        throw error;
+      }
     });
     chain=run;
     return run;

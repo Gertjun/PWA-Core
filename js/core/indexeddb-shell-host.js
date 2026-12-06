@@ -1,6 +1,6 @@
 // D33 development component: actual startup DOM and one authenticated
 // session host. Not the complete shared application shell or a public route.
-import {h} from './dom.js';
+import {h,saveFile} from './dom.js';
 import {extractPairCode,isFullPairCode} from './pairing-ui.js';
 import {bindIndexedVaultShellLifecycle} from './indexeddb-vault-session.js';
 import {createIndexedVaultAppContext} from './indexeddb-app-context.js';
@@ -30,9 +30,9 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,render}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,render,saveRecovery=saveFile}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
-    typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||
+    typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
@@ -63,10 +63,41 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function showSessionControls(message=''){
     auth.hidden=false;auth.replaceChildren(h('p',{},message||'Kluis geopend.'),
       button('Vergrendelen','lock',()=>void lock()));
-    if(covered&&!closing)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
+    const status=session?.getStorageStatus();
+    if(status?.pending||status?.blocked){
+      auth.append(h('p',{role:'alert'},'Opslag is niet bevestigd of geblokkeerd. Laat dit tabblad open.'));
+      if(status.pending&&!status.blocked)auth.append(button('Opslag opnieuw proberen','retry-storage',()=>void recover('retry')));
+      auth.append(button('Versleutelde kluisherstelkopie','export-vault',()=>void recover('vault')),
+        button('Versleutelde instellingenherstelkopie','export-device',()=>void recover('device')));
+    }else if(covered&&!closing)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
   }
   function fail(error){
     notice.textContent=errorText(error);
+  }
+  function storageFault(error,current){
+    if(session!==current)return;
+    binding?.hide();hidePrivate();showSessionControls('Opslag vereist je aandacht.');fail(error);
+  }
+  async function recover(kind){
+    if(busy||!session||!canShow())return;
+    const current=session,status=current.getStorageStatus();
+    if(!(status.pending||status.blocked)||(kind==='retry'&&(!status.pending||status.blocked)))return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Herstelhandeling wordt uitgevoerd.');
+    try{
+      if(kind==='retry'){
+        await current.retryFlush({signal:controller.signal});
+        if(!controller.signal.aborted&&canShow())notice.textContent='Opslag bevestigd. Je kunt bewust verdergaan of vergrendelen.';
+      }else{
+        const envelope=await (kind==='vault'?current.createRecoveryEnvelope():current.createDeviceSettingsRecovery());
+        if(!controller.signal.aborted&&session===current&&canShow()){
+          await saveRecovery(kind==='vault'?'kluis-herstel.json':'apparaatinstellingen-herstel.json',JSON.stringify(envelope,null,2));
+          if(canShow()&&!controller.signal.aborted)notice.textContent='Controleer of je de versleutelde herstelkopie hebt opgeslagen.';
+        }
+      }
+    }catch(error){if(!controller.signal.aborted)fail(error);}
+    finally{if(attempt===controller)attempt=null;busy=false;showSessionControls('Kluis afgeschermd.');}
   }
   function setCovered(value){
     if(value){
@@ -79,7 +110,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
     const current=session;
-    owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow()});
+    owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow(),
+      onStorageFault:error=>storageFault(error,current)});
     try{
       owner.activate();
       const result=render(privateRoot,owner.ctx);
@@ -98,7 +130,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function attach(opened){
     session=opened;
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!closing&&canShow(),
+      canReveal:()=>session===opened&&!closing&&!busy&&canShow(),
       abortRequests:()=>retireContext(),onError:fail});
   }
   async function lock(){
@@ -107,6 +139,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     showSessionControls('Kluis wordt vergrendeld.');
     try{
       await Promise.all([...draining]);
+      if(session.getStorageStatus().blocked){
+        showSessionControls('De opslag is geblokkeerd. Bewaar eerst versleutelde herstelkopieën.');return;
+      }
       if(!session.getStorageStatus().closed)await session.close();
       session=null;closing=false;notice.textContent='';idleMessage('Kluis vergrendeld.');
     }catch(error){
@@ -194,7 +229,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else if(inspectAgain)await refresh();
   }
   function pauseStartup(){
-    if(session)return;invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
+    if(session){attempt?.abort();return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
   const pageshow=()=>{pageSuspended=false;};

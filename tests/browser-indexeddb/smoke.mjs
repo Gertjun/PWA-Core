@@ -502,10 +502,11 @@ try{
     const options={storagePrefix:'d33-dom-host',kdfIterations:100000,validatePayload:appOptions.validatePayload};
     const startup=createIndexedVaultStartup(options);
     const hostRoot=document.createElement('main');document.body.append(hostRoot);
-    let initialCalls=0,renderCalls=0,latestContext;
+    let initialCalls=0,renderCalls=0,latestContext;const exports=[];
     const host=createIndexedVaultShellHost({root:hostRoot,startup,minPasswordLength:12,
       initialData:()=>{initialCalls++;return {schema:1,text:'Private DOM fixture'};},
-      render(root,ctx){renderCalls++;latestContext=ctx;root.textContent=ctx.data.text;}});
+      render(root,ctx){renderCalls++;latestContext=ctx;root.textContent=ctx.data.text;},
+      saveRecovery:async(name,text)=>{exports.push({name,text});}});
     const waitFor=async(fn)=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('DOM host timeout');};
     const choose=action=>hostRoot.querySelector('form[data-action="'+action+'"]');
     const submit=(action,values)=>{
@@ -535,10 +536,30 @@ try{
     check(latestContext!==priorContext&&hostRoot.textContent.includes('Private DOM fixture'),'resume reused retired app context');
     await rejects(Promise.resolve().then(()=>priorContext.data),'IndexedVaultStorageError','SESSION_REQUIRED');
     await latestContext.update(d=>{d.text='Durable DOM update';});
+    const put=IDBObjectStore.prototype.put;
+    try{
+      IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+      await rejects(latestContext.update(d=>{d.text='Pending DOM mutation';}),'IndexedVaultStorageError','QUOTA');
+    }finally{IDBObjectStore.prototype.put=put;}
+    check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Pending DOM mutation'),'failed write left private DOM');
+    check(!!hostRoot.querySelector('[data-action=retry-storage]'),'pending retry missing');
+    await host.lock();
+    await rejects(openIndexedVaultSession({...options,password:pw}),'SessionLockBusyError');
+    hostRoot.querySelector('[data-action=export-vault]').click();await waitFor(()=>exports.length===1);
+    await waitFor(()=>hostRoot.textContent.includes('Controleer of je'));
+    hostRoot.querySelector('[data-action=export-device]').click();await waitFor(()=>exports.length===2);
+    await waitFor(()=>hostRoot.textContent.includes('Controleer of je'));
+    check(exports.every(x=>!x.text.includes('Pending DOM mutation')),'plaintext recovery export');
+    const recoveryVault=createVault({...options,storagePrefix:'d33-dom-host-recovery',storage:memory()});
+    try{await recoveryVault.importEnvelope(JSON.parse(exports[0].text),pw);check(recoveryVault.getData().text==='Pending DOM mutation','recovery omitted unconfirmed mutation');}
+    finally{await recoveryVault.dispose();}
+    hostRoot.querySelector('[data-action=retry-storage]').click();
+    await waitFor(()=>!hostRoot.querySelector('[data-action=retry-storage]'));
+    check(!hostRoot.textContent.includes('Pending DOM mutation'),'retry exposed data automatically');
     await host.lock();
     check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Durable DOM update'),'lock left plaintext DOM');
     const reopened=await openIndexedVaultSession({...options,password:pw});
-    check(reopened.getData().text==='Durable DOM update','lock lost durable mutation');await reopened.close();
+    check(reopened.getData().text==='Pending DOM mutation','lock lost durable mutation');await reopened.close();
     await host.start();check(!!choose('open'),'locked startup unavailable');
     await host.dispose();check(hostRoot.childNodes.length===0,'dispose retained DOM');hostRoot.remove();
   }
@@ -984,7 +1005,7 @@ try{
     finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
