@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: publieke shell-entry kiest vóór import van de legacy-schil; legacy-code byte-identiek verplaatst. De opt-in IndexedDB-schil is nog niet beschikbaar en faalt gesloten, zonder fallback.
+
 - D33: gecontroleerde asynchrone synchronisatiestatus (`readSyncStatus`), uitsluitend bevestigde revisie, dirty en laatst bevestigde tijd. Geen raw sync metadata, geen automatische shellactivering.
 
 - D33: idempotente resetopruiming onder Web Lock, eenmalige bevestiging na versleutelde recovery en staging van een nieuwe generatie na expliciete create/pair.
