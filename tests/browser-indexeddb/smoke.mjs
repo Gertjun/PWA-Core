@@ -16,6 +16,7 @@ try{
  const result=await page.evaluate(async()=>{
   const {createVault}=await import('/js/core/vault-factory.js');
   const {createIndexedVaultAppContext}=await import('/js/core/indexeddb-app-context.js');
+  const {createIndexedVaultShellHost}=await import('/js/core/indexeddb-shell-host.js');
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
@@ -497,6 +498,51 @@ try{
     await reopened.close();
   }
   {
+    // Real DOM, actual D33 lifecycle/IDB/Web Lock, no production entry or app.
+    const options={storagePrefix:'d33-dom-host',kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    const startup=createIndexedVaultStartup(options);
+    const hostRoot=document.createElement('main');document.body.append(hostRoot);
+    let initialCalls=0,renderCalls=0,latestContext;
+    const host=createIndexedVaultShellHost({root:hostRoot,startup,minPasswordLength:12,
+      initialData:()=>{initialCalls++;return {schema:1,text:'Private DOM fixture'};},
+      render(root,ctx){renderCalls++;latestContext=ctx;root.textContent=ctx.data.text;}});
+    const waitFor=async(fn)=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('DOM host timeout');};
+    const choose=action=>hostRoot.querySelector('form[data-action="'+action+'"]');
+    const submit=(action,values)=>{
+      const form=choose(action);check(!!form,'expected action missing: '+action);
+      for(const [name,value] of Object.entries(values))form.elements.namedItem(name).value=value;
+      form.requestSubmit();
+    };
+    await host.start();check(!!choose('create')&&!!choose('pair')&&initialCalls===0&&renderCalls===0,'startup side effect');
+    submit('create',{password:pw,confirm:'Different password'});
+    check(initialCalls===0&&!!choose('create'),'mismatched password created vault');
+    submit('create',{password:pw,confirm:pw});
+    await waitFor(()=>!!choose('open'));
+    check(initialCalls===1&&renderCalls===0&&!hostRoot.textContent.includes('Private DOM fixture'),'create revealed data automatically');
+    submit('open',{password:'Synthetic wrong password'});
+    await waitFor(()=>hostRoot.textContent.includes('Het wachtwoord is onjuist.'));
+    hostRoot.querySelector('button[data-action="inspect"]').click();
+    await waitFor(()=>!!choose('open'));
+    submit('open',{password:pw});
+    await waitFor(()=>hostRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    check(renderCalls===1&&hostRoot.textContent.includes('Private DOM fixture'),'authenticated render missing');
+    const priorContext=latestContext,signal=priorContext.getExternalRequestSignal();
+    window.dispatchEvent(new Event('pagehide'));
+    check(signal.aborted&&!hostRoot.textContent.includes('Private DOM fixture'),'pagehide left plaintext DOM or live signal');
+    await rejects(Promise.resolve().then(()=>priorContext.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    window.dispatchEvent(new Event('pageshow'));
+    await waitFor(()=>renderCalls===2);
+    check(latestContext!==priorContext&&hostRoot.textContent.includes('Private DOM fixture'),'resume reused retired app context');
+    await rejects(Promise.resolve().then(()=>priorContext.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await latestContext.update(d=>{d.text='Durable DOM update';});
+    await host.lock();
+    check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Durable DOM update'),'lock left plaintext DOM');
+    const reopened=await openIndexedVaultSession({...options,password:pw});
+    check(reopened.getData().text==='Durable DOM update','lock lost durable mutation');await reopened.close();
+    await host.start();check(!!choose('open'),'locked startup unavailable');
+    await host.dispose();check(hostRoot.childNodes.length===0,'dispose retained DOM');hostRoot.remove();
+  }
+  {
     // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
     const {createBiometric,createUserHandle}=await import('/js/core/biometric-factory.js');
     const storagePrefix='d33-passkey',appName='Synthetic D33 passkey';
@@ -938,7 +984,7 @@ try{
     finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
