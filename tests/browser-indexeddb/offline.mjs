@@ -85,7 +85,27 @@ try{
  assert.equal(reopened.online,false);assert.equal(reopened.controlled,true);assert.equal(reopened.state,'active');
  assert.equal(reopened.revision,saved.revision);assert.equal(reopened.marker,saved.marker);
  assert.equal(reopened.text,'Synthetic offline committed');assert.equal(reopened.settings.synthetic,'Offline private settings');
+ // A fresh offline document competes for the same namespace. The
+ // second document can reopen only after the current owner closes.
+ await cold.evaluate(async()=>{
+  const {api,options}=globalThis.fixture;
+  globalThis.activeSession=await api.openIndexedVaultSession(options);
+ });
+ const competing=await context.newPage();await competing.goto(origin+'/');
+ await competing.waitForFunction(()=>!!globalThis.fixture);
+ const tryOpen=async()=>competing.evaluate(async()=>{
+  const {api,options}=globalThis.fixture;
+  let session;
+  try{
+   session=await api.openIndexedVaultSession(options);
+   return {revision:session.getStorageStatus().durableRevision,text:session.getData().text};
+  }catch(error){return {error:error.name};}
+  finally{await session?.close();}
+ });
+ assert.deepEqual(await tryOpen(),{error:'SessionLockBusyError'});
+ await cold.evaluate(()=>globalThis.activeSession.close());
+ assert.deepEqual(await tryOpen(),{revision:saved.revision,text:'Synthetic offline committed'});
  assert.equal(requests,before,'Unexpected network request during cold start');
- console.log('D33_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:saved.cacheEntries,networkRequests:requests-before,durableReopen:true,privacyGate:true}));
+ console.log('D33_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:saved.cacheEntries,networkRequests:requests-before,durableReopen:true,privacyGate:true,exclusiveOfflineSession:true}));
  await context.close();
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
