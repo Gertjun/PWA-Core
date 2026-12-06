@@ -544,12 +544,13 @@ export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}
   if(typeof session?.flush!=='function'||typeof session?.getStorageStatus!=='function'||
     typeof setCovered!=='function'||typeof canReveal!=='function')throw new TypeError('Privacygrens vereist sessie, afscherming en zichtbaarheid.');
   let attempt=null,disposed=false;
+  const inFlight=new Set();
   function hide(){
     const previous=attempt;
     attempt=null;
     try{setCovered(true);}finally{previous?.abort();}
   }
-  async function reveal(){
+  async function performReveal(){
     hide();
     if(disposed||!canReveal())return false;
     const controller=new AbortController();
@@ -568,9 +569,16 @@ export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}
       if(attempt===controller)attempt=null;
     }
   }
+  function reveal(){
+    const operation=performReveal();inFlight.add(operation);
+    const retire=()=>inFlight.delete(operation);
+    void operation.then(retire,retire);
+    return operation;
+  }
+  const drain=()=>Promise.allSettled([...inFlight]).then(()=>undefined);
   function dispose(){disposed=true;hide();}
   hide();
-  return Object.freeze({hide,reveal,dispose});
+  return Object.freeze({hide,reveal,dispose,drain});
 }
 
 // Explicitly bind one authenticated session to browser lifecycle events.
@@ -606,5 +614,5 @@ export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abo
     for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
     gate.dispose();
   }
-  return Object.freeze({hide,reveal,dispose});
+  return Object.freeze({hide,reveal,dispose,drain:gate.drain});
 }

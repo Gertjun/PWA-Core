@@ -289,9 +289,12 @@ try{
     session:{flush:()=>new Promise(resolve=>{finish=resolve;}),getStorageStatus:()=>({durableRevision:'synthetic'})},
     setCovered:value=>{lateCovered=value;},canReveal:()=>true
   });
-  const slow=lateGate.reveal();lateGate.hide();finish({durableRevision:'synthetic'});
+  const slow=lateGate.reveal();lateGate.dispose();let drained=false;
+  const pendingDrain=lateGate.drain().then(()=>{drained=true;});
+  await Promise.resolve();check(!drained,'gate drain acknowledged before ignored abort completed');
+  finish({durableRevision:'synthetic'});
   check(!await slow&&lateCovered,'late completion bypassed privacy barrier');
-  lateGate.dispose();
+  await pendingDrain;check(drained,'gate did not drain');
   // Exercise actual browser events, DOM visibility and session replacement.
   {
   const lifecycleApp=await openIndexedVaultSession(appOptions);
@@ -1052,7 +1055,29 @@ try{
     const settingsChange=ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
     check(!root.textContent.includes('Synchronisatie bevestigd.'),'settings mutation retained stale confirmation');
     await settingsChange;
-    await host.lock();
+    // Lock must synchronously revoke exposure and cancel an active sync,
+    // without releasing the Web Lock while a request ignores abort.
+    let releaseGet,enteredGet;
+    const heldGet=new Promise(r=>releaseGet=r),reachedGet=new Promise(r=>enteredGet=r);
+    const ordinaryFetch=globalThis.fetch;
+    globalThis.fetch=async(url,opt)=>{
+      if(opt.method==='GET'){enteredGet(opt.signal);await heldGet;}
+      return ordinaryFetch(url,opt);
+    };
+    const previousCtx=ctx,previousSignal=ctx.getExternalRequestSignal(),beforeLockPuts=puts;
+    let locking,finished=false;
+    try{
+      root.querySelector('[data-action=sync-now]').click();
+      const signal=await reachedGet;
+      locking=host.lock();check(host.lock()===locking,'duplicate lock request');
+      void locking.then(()=>{finished=true;});
+      check(signal.aborted&&previousSignal.aborted&&!root.textContent.includes('host-private-change'),'lock intent did not revoke active operation');
+      await rejects(Promise.resolve().then(()=>previousCtx.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      await rejects(openIndexedVaultSession(hostOptions),'SessionLockBusyError');
+      check(!finished,'lock released before ignored abort settled');
+    }finally{releaseGet();globalThis.fetch=ordinaryFetch;}
+    await locking;
+    check(finished&&puts===beforeLockPuts&&root.textContent.includes('Kluis vergrendeld.'),'lock completed with unexpected PUT or wrong state');
     const reopenedHost=await openIndexedVaultSession(hostOptions);
     check(reopenedHost.getData().entries.includes('host-private-change')&&!(await reopenedHost.readSyncStatus()).dirty,'host retry lost change or ack');
     // Changing only the token retains the target acknowledgement; moving
@@ -1120,6 +1145,7 @@ try{
       check(repoChecks===1&&form.elements.token.value===''&&!root.textContent.includes('synthetic-new-token'),'token remained visible');
       form=await openForm();check(form.elements.owner.value==='','unconfirmed public connection saved');
       fill(form);window.dispatchEvent(new Event('pagehide'));
+      check(form.elements.token.value===''&&form.elements.owner.value==='','retired form retained credentials or destination');
       form.requestSubmit();check(repoChecks===1,'retired connection form performed network request');
       window.dispatchEvent(new Event('pageshow'));
       await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
@@ -1141,7 +1167,7 @@ try{
     }finally{globalThis.fetch=originalFetch;}
     await host.dispose();root.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

@@ -48,6 +48,20 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,connectionOffer=null;
   const draining=new Set();
+  let lockRequest=null;
+  function replaceAuth(...children){
+    // Retire actual DOM values as well as action identities. This is not a
+    // claim that JavaScript strings or browser password managers are erased.
+    for(const input of auth.querySelectorAll('input,textarea')){
+      if(input.type==='checkbox'||input.type==='radio')input.checked=false;
+      else input.value='';
+    }
+    auth.replaceChildren(...children);
+  }
+  function finishBusy(){
+    busy=false;
+    if(lockRequest)void finishLock();
+  }
   const canShow=()=>!disposed&&root.isConnected&&!pageSuspended&&!focusLost&&!document.hidden;
   function retireContext(){
     if(!owner)return;
@@ -66,11 +80,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     epoch++;offer=null;startup.invalidate();attempt?.abort();attempt=null;
   }
   function idleMessage(message='Controleer de actuele kluisstatus.'){
-    auth.hidden=false;auth.replaceChildren(h('p',{},message),
+    auth.hidden=false;replaceAuth(h('p',{},message),
       button('Status controleren','inspect',()=>void refresh()));
   }
   function showSessionControls(message=''){
-    auth.hidden=false;auth.replaceChildren(h('p',{},message||'Kluis geopend.'),
+    auth.hidden=false;replaceAuth(h('p',{},message||'Kluis geopend.'),
       button('Vergrendelen','lock',()=>void lock()));
     const status=session?.getStorageStatus();
     if(status?.pending||status?.blocked){
@@ -113,7 +127,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
-    finally{if(attempt===controller)attempt=null;busy=false;showSessionControls('Kluis afgeschermd.');}
+    finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
   }
   // Configuration is a separate, one-shot operation. No automatic PUT,
   // credential display, or reuse of a detached/retired form.
@@ -153,7 +167,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
         void saveConnection(captured,github,publicOkay.checked);
       });
-      auth.replaceChildren(h('p',{},'Verbinding instellen. Opslaan synchroniseert nog niet.'),form);
+      replaceAuth(h('p',{},'Verbinding instellen. Opslaan synchroniseert nog niet.'),form);
       if(previous?.token){
         const confirm=h('input',{type:'checkbox'});
         auth.append(h('label',{},confirm,' Synchronisatie op dit apparaat uitschakelen; het externe bestand blijft bestaan.'),
@@ -166,7 +180,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         connectionOffer=null;showSessionControls('Kluis afgeschermd.');
       }));
     }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
-    finally{if(attempt===controller)attempt=null;busy=false;}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function saveConnection(captured,github,publicOkay){
     if(connectionOffer!==captured||busy||closing||updateRequired||!canShow()||session!==captured.session)return;
@@ -199,8 +213,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(live())message='Verbinding niet bevestigd. Controleer de instellingen en opslag.';
     }finally{
       if(attempt===controller)attempt=null;
-      busy=false;
-      if(session===current){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
+      finishBusy();
+      if(session===current&&!lockRequest){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
     }
   }
   // No polling or render-time durable reads. Each explicit status/sync action
@@ -234,8 +248,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         'Synchronisatie of statuscontrole niet bevestigd. Controleer de verbinding en opslag.';
     }finally{
       if(attempt===controller)attempt=null;
-      busy=false;
-      if(session===current)showSessionControls('Kluis afgeschermd.');
+      finishBusy();
+      if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');
     }
     if(!live()||updateRequired)return;
     const storage=current.getStorageStatus();
@@ -287,12 +301,32 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow(),
       abortRequests:()=>retireContext(),onError:fail});
   }
-  async function lock(){
-    if(busy||!session)return;
-    busy=true;closing=true;hidePrivate();binding?.dispose();binding=null;
+  function lock(){
+    if(lockRequest)return lockRequest.promise;
+    if(!session)return Promise.resolve();
+    let resolve;
+    const promise=new Promise(done=>{resolve=done;});
+    lockRequest={promise,resolve,session};
+    // The intent takes effect immediately, even during a host operation.
+    // The operation may already have committed; wait for its outcome.
+    closing=true;attempt?.abort();hidePrivate();
+    const previous=binding;binding=null;
+    if(previous){
+      previous.dispose();
+      const drain=previous.drain();draining.add(drain);
+      void drain.then(()=>draining.delete(drain));
+    }
     showSessionControls('Kluis wordt vergrendeld.');
+    if(!busy)void finishLock();
+    return promise;
+  }
+  async function finishLock(){
+    const request=lockRequest;
+    if(!request||busy)return;
+    busy=true;
     try{
       await Promise.all([...draining]);
+      if(session!==request.session)throw new Error('Kluis is intussen gewijzigd.');
       if(session.getStorageStatus().blocked){
         showSessionControls('De opslag is geblokkeerd. Bewaar eerst versleutelde herstelkopieën.');return;
       }
@@ -300,14 +334,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       session=null;closing=false;notice.textContent='';idleMessage('Kluis vergrendeld.');
     }catch(error){
       fail(error);showSessionControls('Kluis blijft afgeschermd. Laat dit tabblad open en probeer opnieuw te vergrendelen.');
-    }finally{busy=false;}
+    }finally{busy=false;lockRequest=null;request.resolve();}
   }
   function field(label,name,type='password',attributes={}){
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
     return {input,element:h('label',{class:'field'},h('span',{},label),input)};
   }
   function showOffer(current){
-    auth.hidden=false;auth.replaceChildren(h('p',{},descriptions[current.state]));
+    auth.hidden=false;replaceAuth(h('p',{},descriptions[current.state]));
     for(const action of current.actions){
       const form=h('form',{class:'stack',dataset:{action}});
       const fields=[];
@@ -350,18 +384,18 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   async function refresh(){
     if(busy||session||!canShow())return;
     invalidate();const started=epoch,controller=new AbortController();attempt=controller;busy=true;
-    auth.replaceChildren(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
+    replaceAuth(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
     try{
       const current=await startup.inspect({signal:controller.signal});
       if(started!==epoch||controller.signal.aborted||!canShow())return;
       offer=current;showOffer(current);
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
-    finally{if(attempt===controller)attempt=null;busy=false;}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function execute(current,action,params){
     if(busy||session||!canShow()||offer!==current)return;
     offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
-    auth.replaceChildren(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
+    replaceAuth(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
     let inspectAgain=false;
     try{
       const input={...params,signal:controller.signal};
@@ -378,7 +412,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }else inspectAgain=false;
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
-    finally{if(attempt===controller)attempt=null;busy=false;}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
     if(session&&!closing&&started===epoch&&canShow())await reveal();
     else if(inspectAgain)await refresh();
   }

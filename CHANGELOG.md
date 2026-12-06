@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: directe lock-intent ook bij lopende hosthandeling, gecontroleerde drain vóór sessievrijgave; formulierwaarden ingetrokken bij afscherming.
+
 - D33: expliciete verbindingsinstellingen in deelhost, repositorycontrole zonder bestandsschrijfactie, bevestigde disconnect en geen automatische synchronisatie.
 
 - D33: verbindingsbestemmingswijziging en intrekken van oude synchronisatiebevestiging in één duurzame IndexedDB-transactie, inclusief pending/retry.
@@ -21,7 +23,7 @@
 - D33: gecontroleerde asynchrone synchronisatiestatus (`readSyncStatus`), uitsluitend bevestigde revisie, dirty en laatst bevestigde tijd. Geen raw sync metadata, geen automatische shellactivering.
 
 - D33: idempotente resetopruiming onder Web Lock, eenmalige bevestiging na versleutelde recovery en staging van een nieuwe generatie na expliciete create/pair.
-- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Expliciete passkey-ontgrendeling en guarded lokale enrollment/disable. Geauthenticeerde nieuwe-apparaatkoppeling v2/v3 met transactionele staging, expliciete hervatting en guarded codegeneratie. Geïsoleerde omkeerbare revisiegebonden reset-intentbarrière zonder enige gegevensverwijdering. Nog geen actieve shell-adapter of reset-tombstone.
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Expliciete passkey-ontgrendeling en guarded lokale enrollment/disable. Geauthenticeerde nieuwe-apparaatkoppeling v2/v3 met transactionele staging, expliciete hervatting en guarded codegeneratie. Geïsoleerde omkeerbare revisiegebonden reset-intentbarrière zonder enige gegevensverwijdering. De latere D33-deelhost en reset-tombstone zijn hierboven vermeld; geen volledige publieke IndexedDB-shell.
 - Correcte quotadiagnose in bestaande vault storage-status.
 
 ## 1.11.0 – gepubliceerd op 4 december 2026
