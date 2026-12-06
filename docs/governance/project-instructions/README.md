@@ -3,14 +3,16 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 
 | Set | Codepoints | UTF-16 |
 |---|---:|---:|
-| [Governance](Governance.md) | 4382 | 4382 |
-| [PWA-Core](PWA-Core.md) | 4235 | 4235 |
-| [PWA-Template](PWA-Template.md) | 3973 | 3973 |
-| [Cryptotracker](Cryptotracker.md) | 4000 | 4000 |
-| [Energieverbruik](Energieverbruik.md) | 3966 | 3966 |
-| [Vaste-Lasten](Vaste-Lasten.md) | 4068 | 4068 |
-| [Games-Backlog](Games-Backlog.md) | 3942 | 3942 |
-| [MW4-CAMO](MW4-CAMO.md) | 3921 | 3921 |
-| [Films-Series-Backlog](Films-Series-Backlog.md) | 4240 | 4240 |
-| [Project-Tracker](Project-Tracker.md) | 4064 | 4064 |
-| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 4477 | 4477 |
+| [Governance](Governance.md) | 4395 | 4395 |
+| [PWA-Core](PWA-Core.md) | 4248 | 4248 |
+| [PWA-Template](PWA-Template.md) | 3986 | 3986 |
+| [Cryptotracker](Cryptotracker.md) | 4013 | 4013 |
+| [Energieverbruik](Energieverbruik.md) | 3979 | 3979 |
+| [Vaste-Lasten](Vaste-Lasten.md) | 4081 | 4081 |
+| [Games-Backlog](Games-Backlog.md) | 3955 | 3955 |
+| [MW4-CAMO](MW4-CAMO.md) | 3934 | 3934 |
+| [Films-Series-Backlog](Films-Series-Backlog.md) | 4253 | 4253 |
+| [Project-Tracker](Project-Tracker.md) | 4077 | 4077 |
+| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 4490 | 4490 |
+
+Correctie na onafhankelijke beoordeling 6 december: alle elf navigatieverwijzingen wijzen naar `governance/development-coordination-consolidated`, niet naar een formeel aangewezen norm. Oorspronkelijke lengtegegevens blijven in historische commits. Volledige lokale eigenaarreview en actuele oude ChatGPT-instructies blijven afzonderlijke acceptatiepoorten; geen installatie of vervanging uitgevoerd.

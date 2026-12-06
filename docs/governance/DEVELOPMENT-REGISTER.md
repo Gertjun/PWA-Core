@@ -52,3 +52,19 @@ Deze sectie gaat voor oudere peilingen; historische bronnen blijven herkenbaar. 
 - C-IDB: actuele CI groen, geen officiële release; C-MULTI replay/continuïteit toegevoegd aan ontwerptoets, F01/AC4 FAIL. C-PERF bevestiging door actieve eigenaar open.
 - A-ET10: geaccepteerde ontwerpbron bevroren; geen implementatie. G-COORD: geconsolideerde kandidaat in afzonderlijke governancebranch, bronbranches bevroren; nog geen formele aanwijzing. Officiële Core blijft v1.11.0 volgens vorige gecontroleerde releasepeiling. Geen wijziging van productiepins.
 - G-WP5: 8/8 historische snapshots technisch geaccepteerd; 2/3 actieve integratiekandidaten aangetroffen, 0/3 centrale eindacceptaties; zie [integratiebewijs](../governance-program/WP5B-INTEGRATIE.md#opvolgende-integratiepeiling--6-december-2026).
+
+## Actuele stand na onafhankelijke beoordeling — 6 december (leidend voor deze peiling)
+[Geconsolideerd correctiedossier](../governance-program/COORDINATION-AUDIT-CORRECTIONS.md) bevat exacte actuele hoofdrefs/tree, pin, CI/job, overdracht, lokale bronnen, beperkingen en volgende poort. Oudere tabellen zijn historische peilingen. G-COORD navigatie: governance/development-coordination-consolidated, geen formele normaanwijzing.
+| ID | Actuele schrijver / status | Volgende poort |
+|---|---|---|
+| C-IDB | PT-D33-20261206-01, [bevestigd](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7457992560), e8b174246bacff84a151b812a0037ccc76afc3f0 | echte shell wiring, M3f/M4/M5, geen actieve backend/nieuwe release |
+| A-PT | PT-D33-20261206-01, [bevestigd](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7457992143), a003c67ce7aba132b7d5d06df3c995bdd8c77c5d | R08/R09, fase2, geen schema-activering |
+| A-ET9 | A-ET9-CHAT-20261206, [bevestigd](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7455968451), 807b92d1ea3d8f1353994945480b55e8f9fa7d18 | alle wetenschappelijke bron-/reviewpoorten, geen fase10 |
+| A-FILMS | Overdracht gemeld maar uniek sessielabel en actuele scopebevestiging OPEN; 33713dc1ce58cda89af21946392e7a5571f486eb | [aanvulverzoek](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7460451221), WP8.3/fase5; 37/48 versus 78,5% gewogen lokaal verduidelijken |
+| C-MULTI | design-only #84, b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65, geen nieuwe schrijfovername | F01/AC4 FAIL, F02–F04 OPEN, F03 forward replay, onafhankelijke securityreview |
+| C-PERF | PT/D33 eigenaar bekend, aparte onderzoekseigenaar en basis OPEN | begrensde geïsoleerde vergelijking, geen nieuwe runtimeautorisatie, D33 niet vertragen |
+| A-ET10 | 5833d066d43738756b0711315a5c8209a8f011e4, bevroren ontwerp | geen implementatie, volledig offline zonder installatie/GitHub/internet/accounts |
+| G-WP5 | 8/8 historische snapshots technisch, 3/3 daadwerkelijke WP5b-toepassingen, 0/3 nieuwe formele integratieacceptaties | R01–R04 positief onafhankelijk advies, R05 actualisatie ter herreview |
+| C-HIST / C-SET | #78/#80 nog open/draft; officiële functies via #77/#81 | geen dubbele integratie; administratieve sluiting alleen met bewijs en toestemming |
+| T / A-STABLE / C-AUDIT | alle stabiele main en kandidaatrefs gelijk; issue #68 open | T-W02, bestaande afwijkingen en platformpoorten behouden, geen massaupgrade |
+Geen technisch afdwingbare mutex, geen nieuwe scopes of formele acceptaties.
