@@ -228,6 +228,7 @@ try{
   await rejects(Promise.resolve().then(()=>app.getEnvelope()),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(Promise.resolve().then(()=>app.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(app.createRecoveryEnvelope(),'IndexedVaultStorageError','SESSION_REQUIRED');
+  await rejects(app.readSyncStatus(),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(app.commitDataUpdate(retiredUpdate,{schema:1,text:'Retired session write'}),'IndexedVaultStorageError','SESSION_REQUIRED');
   await rejects(app.confirmReset(retiredReset.confirmation,{confirmed:true}),'IndexedVaultStorageError','SESSION_REQUIRED');
   const cancelledOpen=new AbortController();
@@ -249,6 +250,7 @@ try{
   check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'failed write acknowledged');
   await rejects(pendingApp.close(),'IndexedVaultStorageError','PENDING');
   await rejects(pendingApp.flush(),'IndexedVaultStorageError','PENDING');
+  await rejects(pendingApp.readSyncStatus(),'IndexedVaultStorageError','PENDING');
   await rejects(pendingApp.prepareReset(),'IndexedVaultStorageError','PENDING');
   check(pendingApp.getStorageStatus().pending&&pendingApp.getStorageStatus().durableRevision===beforeWrite,'reset preparation acknowledged pending write');
   const recovery=await pendingApp.createRecoveryEnvelope();
@@ -271,6 +273,7 @@ try{
   localStorage.removeItem(fresh+':vault');
   await rejects(gate.reveal(),'IndexedVaultStorageError','MIGRATION_MARKER');
   check(covered&&finalApp.getStorageStatus().blocked,'marker loss did not block exposure');
+  await rejects(finalApp.readSyncStatus(),'StorageRevisionConflictError');
   const blockedRecovery=await finalApp.createRecoveryEnvelope();
   check(!JSON.stringify(blockedRecovery).includes('Pending synthetic data'),'blocked recovery leaked plaintext');
   localStorage.setItem(fresh+':vault',savedMarker);
@@ -779,9 +782,19 @@ try{
   const sync=async(v,prefix,signal)=>{client=prefix;return v.syncNow({settings:syncSettings,merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',signal});};
   try{
     await sync(sa,'d33-sync-a');await sync(sb,'d33-sync-b');
+    const confirmedStatus=await sa.readSyncStatus();
+    check(Object.isFrozen(confirmedStatus)&&Object.keys(confirmedStatus).sort().join(',')==='dirty,durableRevision,lastSyncAt','status leaks internal metadata');
+    check(confirmedStatus.durableRevision===sa.getStorageStatus().durableRevision&&confirmedStatus.dirty===false&&Number.isSafeInteger(confirmedStatus.lastSyncAt)&&confirmedStatus.lastSyncAt>0,'sync acknowledgement status mismatch');
+    const simultaneous=sa.readSyncStatus();
+    await rejects(sa.readSyncStatus(),'IndexedVaultStorageError','BUSY');
+    check((await simultaneous).durableRevision===confirmedStatus.durableRevision,'status read changed revision');
+    const cancelledStatus=new AbortController();cancelledStatus.abort();
+    await rejects(sa.readSyncStatus({signal:cancelledStatus.signal}),'IndexedVaultStorageError','ABORTED');
     const beforeSync=sa.beginDataUpdate();
     const update=(v,entries)=>v.commitDataUpdate(v.beginDataUpdate(),{schema:1,entries});
     await update(sa,['base','A']);await update(sb,['base','B']);
+    const dirtyStatus=await sa.readSyncStatus();
+    check(dirtyStatus.dirty&&dirtyStatus.durableRevision!==confirmedStatus.durableRevision&&dirtyStatus.lastSyncAt===confirmedStatus.lastSyncAt,'durable dirty status mismatch');
     await sync(sa,'d33-sync-a');failPut=true;await sync(sb,'d33-sync-b');await sync(sa,'d33-sync-a');
     check(JSON.stringify(sa.getData().entries)==='["A","B","base"]','merged data mismatch');
     check(JSON.stringify(sb.getData().entries)===JSON.stringify(sa.getData().entries),'clients diverged');
@@ -809,9 +822,15 @@ try{
     const reopenedB=await openIndexedVaultSession({...bOptions,password:'Synthetic new password'});
     check(JSON.stringify(reopenedA.getData().entries)===JSON.stringify(reopenedB.getData().entries),'durable reopen mismatch');
     check(!JSON.stringify(remote.envelope).includes('"entries"'),'plaintext remote');
+    const statusBeforeLoss=await reopenedA.readSyncStatus(),statusMarkerKey=aOptions.storagePrefix+':vault',statusMarker=localStorage.getItem(statusMarkerKey);
+    check(statusBeforeLoss.dirty===false,'reopened status not acknowledged');
+    localStorage.removeItem(statusMarkerKey);
+    try{await rejects(reopenedA.readSyncStatus(),'IndexedVaultStorageError','MIGRATION_MARKER');
+      check(reopenedA.getStorageStatus().blocked,'status read did not block on missing marker');}
+    finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

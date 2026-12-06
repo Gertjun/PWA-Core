@@ -366,6 +366,15 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   function flush({signal}={}){
     return readOperation(()=>({durableRevision:durable.revision}),signal);
   }
+  // UI status only; no raw sync SHA, key flags, credentials or mutable metadata.
+  // Use at controlled lifecycle boundaries, not in every synchronous render.
+  function readSyncStatus({signal}={}){
+    return readOperation(()=>{
+      const meta=core.getSyncMeta(),time=meta.lastSyncAt;
+      return Object.freeze({durableRevision:durable.revision,dirty:meta.dirty===true,
+        lastSyncAt:Number.isSafeInteger(time)&&time>0&&time<=8.64e15?time:null});
+    },signal);
+  }
   let resetOffer=null;
   function retirePrivateState(){
     // Only after successful disposal. Keep diagnostic revision, not the snapshot.
@@ -439,7 +448,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:()=>readOperation(()=>core.getDeviceSettings({strict:true})),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
 
 // D33 shell integration boundary. The shell must synchronously hide its
