@@ -15,6 +15,7 @@ try{
  const page=await context.newPage();await page.goto(origin);
  const result=await page.evaluate(async()=>{
   const {createVault}=await import('/js/core/vault-factory.js');
+  const {createIndexedVaultAppContext}=await import('/js/core/indexeddb-app-context.js');
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
@@ -445,6 +446,55 @@ try{
     const retry=await legacyStartup.inspect();await legacyStartup.execute(retry,'migrate',{password:pw});
     const migrated=await legacyStartup.execute(await legacyStartup.inspect(),'open',{password:pw});
     check(migrated.getData().text==='Original legacy','startup migration lost history');await migrated.close();
+  }
+  {
+    // Real D33 session, no app code receives session or owner controls.
+    const opts={storagePrefix:'d33-app-context',kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Initial'}});
+    const session=await openIndexedVaultSession({...opts,password:pw});
+    let visible=true;
+    const owner=createIndexedVaultAppContext({session,canAccess:()=>visible}),ctx=owner.ctx;
+    await rejects(Promise.resolve().then(()=>ctx.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    check(ctx.getExternalRequestSignal().aborted,'inactive context exposed request signal');
+    owner.activate();
+    check(Object.isFrozen(ctx)&&!Object.hasOwn(ctx,'session')&&!Object.hasOwn(ctx,'activate'),'app context leaks owner capability');
+    const before=ctx.data;before.text='Caller tampered';
+    check(ctx.data.text==='Initial','context getter aliases private data');
+    const first=ctx.update(d=>{d.text+=' / A';}),second=ctx.update(d=>{d.text+=' / B';});
+    await Promise.all([first,second]);check(ctx.data.text==='Initial / A / B','queued updates lost a write');
+    await ctx.setDeviceSettings({autoLockMinutes:5});
+    await ctx.updateAppDeviceSettings(()=>({region:'NL'}));
+    await Promise.all([ctx.updateAppDeviceSettings(d=>({...d,enabled:true})),ctx.updateAppDeviceSettings(d=>({...d,region:'BE'}))]);
+    await ctx.setDeviceSettings({autoLockMinutes:10,__pwaAppSettingsV1:{region:'forged'}});
+    check((await ctx.getAppDeviceSettings()).region==='BE'&&(await ctx.getAppDeviceSettings()).enabled===true,'reserved settings overwritten');
+    await rejects(ctx.updateAppDeviceSettings(async()=>({region:'async'})),'Error');
+    const status=ctx.getStorageStatus();
+    let release,entered,invocations=0;
+    const ready=new Promise(r=>entered=r),wait=new Promise(r=>release=r);
+    const stale=ctx.update(async d=>{invocations++;entered();await wait;d.text='Stale update';});
+    await ready;
+    await session.commitDataUpdate(session.beginDataUpdate(),{schema:1,text:'Concurrent durable update'});
+    release();await rejects(stale,'StaleDataUpdateError');
+    check(invocations===1&&ctx.data.text==='Concurrent durable update'&&ctx.getStorageStatus().durableRevision!==status.durableRevision,'stale mutator retried or overwrote data');
+    let unlock,started;
+    const waiting=new Promise(r=>unlock=r),begun=new Promise(r=>started=r);
+    const signal=ctx.getExternalRequestSignal();
+    const cancelled=ctx.update(async d=>{started();await waiting;d.text='Cancelled update';});
+    await begun;
+    const queued=ctx.update(d=>{d.text='Queued stale update';});
+    visible=false;owner.suspend();check(signal.aborted&&ctx.getExternalRequestSignal().aborted,'privacy did not revoke signal');
+    unlock();await rejects(cancelled,'IndexedVaultStorageError','SESSION_REQUIRED');await rejects(queued,'IndexedVaultStorageError','SESSION_REQUIRED');
+    await owner.drain();
+    visible=true;await session.flush();owner.activate();
+    check(ctx.data.text==='Concurrent durable update'&&ctx.getExternalRequestSignal()!==signal,'resume reused stale epoch or installed cancelled mutation');
+    await ctx.update(d=>{d.text+=' / resumed';});await ctx.flush();
+    owner.retire();await owner.drain();
+    await rejects(ctx.update(d=>{d.text='Retired';}),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await rejects(Promise.resolve().then(()=>owner.activate()),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await session.close();
+    const reopened=await openIndexedVaultSession({...opts,password:pw});
+    check(reopened.getData().text==='Concurrent durable update / resumed'&&(await reopened.getDeviceSettings()).__pwaAppSettingsV1.region==='BE','reopen lost context data/settings');
+    await reopened.close();
   }
   {
     // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
@@ -888,7 +938,7 @@ try{
     finally{localStorage.setItem(statusMarkerKey,statusMarker);}
     await reopenedA.close();await reopenedB.close();
   }finally{globalThis.fetch=nativeFetch;}
-  return {startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

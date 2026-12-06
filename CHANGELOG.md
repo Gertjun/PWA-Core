@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: afgebakende sessiegebonden appcontext voor D32 mutaties, D31 apparaatinstellingen en annuleerbare externe requests; nog niet aangesloten op de normale shell.
+
 - D33: eenmalige, toestand-/revisiegebonden startup-aanbiedingen voor expliciete create, migratie, hervatting, koppeling, unlock en resetherstel; geen automatische actie of nieuwe lock-eigenaar.
 
 - D33: publieke shell-entry kiest vóór import van de legacy-schil; legacy-code byte-identiek verplaatst. De opt-in IndexedDB-schil is nog niet beschikbaar en faalt gesloten, zonder fallback.

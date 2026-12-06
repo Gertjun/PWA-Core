@@ -1,0 +1,117 @@
+// D33 M3f: trusted shell-owned, session-bound subset of the application ctx.
+// Never hand the owner controls or authenticated vault session to app code.
+import {assertJsonValue} from './vault-factory.js';
+import {IndexedVaultStorageError} from './indexeddb-vault-storage.js';
+
+const APP_SETTINGS_KEY='__pwaAppSettingsV1';
+const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const detached=value=>{assertJsonValue(value);return structuredClone(value);};
+
+export function createIndexedVaultAppContext({session,canAccess}={}){
+  if(typeof canAccess!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+    throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
+  let controller=null,retired=false,chain=Promise.resolve();
+  const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
+  function scope(){
+    if(retired||!controller||controller.signal.aborted||!canAccess())throw denied();
+    return controller;
+  }
+  function check(owner){
+    if(scope()!==owner)throw denied();
+  }
+  function suspend(){
+    const previous=controller;controller=null;previous?.abort();
+  }
+  // Trusted shell only: call after its exposure gate has confirmed durable
+  // revision and visible/current session. This is not a storage acknowledgement.
+  function activate(){
+    suspend();
+    const status=session.getStorageStatus();
+    if(retired||!canAccess()||status.closed||status.blocked||status.pending||status.busy)throw denied();
+    controller=new AbortController();
+  }
+  function retire(){retired=true;suspend();}
+  const drain=()=>chain.catch(()=>{});
+  function enqueue(operation){
+    let owner;
+    try{owner=scope();}catch(error){return Promise.reject(error);}
+    const run=chain.catch(()=>{}).then(async()=>{
+      check(owner);
+      return operation(owner);
+    });
+    chain=run;
+    return run;
+  }
+  function update(mutator){
+    if(typeof mutator!=='function')return Promise.reject(new TypeError('Gegevensmutator ontbreekt.'));
+    return enqueue(async owner=>{
+      let handle;
+      try{
+        handle=session.beginDataUpdate();
+        const draft=handle.data;
+        const result=(await mutator(draft))??draft;
+        check(owner);
+        await session.commitDataUpdate(handle,result,{signal:owner.signal});
+        // A late suspension cannot acknowledge a result to a retired context.
+        // Durable commit may already have succeeded; no automatic retry.
+        check(owner);
+        return result;
+      }finally{if(handle)session.cancelDataUpdate(handle);}
+    });
+  }
+  function readSettings(){
+    return enqueue(async owner=>{
+      const value=await session.getDeviceSettings({signal:owner.signal});
+      check(owner);return value;
+    });
+  }
+  function patchSettings(mutator){
+    return enqueue(async owner=>{
+      const result=await session.updateDeviceSettings(previous=>{check(owner);return mutator(previous);},{signal:owner.signal});
+      check(owner);return result;
+    });
+  }
+  function setDeviceSettings(value){
+    let snapshot;try{snapshot=detached(value);}catch(error){return Promise.reject(error);}
+    return patchSettings(previous=>{
+      if(previous&&Object.hasOwn(previous,APP_SETTINGS_KEY)){
+        if(!isRecord(snapshot))throw new Error('Ongeldige apparaatinstellingen.');
+        return {...snapshot,[APP_SETTINGS_KEY]:previous[APP_SETTINGS_KEY]};
+      }
+      if(snapshot&&Object.hasOwn(snapshot,APP_SETTINGS_KEY))throw new Error('Gebruik de app-instellingenmutator.');
+      return snapshot;
+    }).then(()=>undefined);
+  }
+  async function getAppDeviceSettings(){
+    const value=await readSettings(),own=value?.[APP_SETTINGS_KEY]??{};
+    if(!isRecord(own))throw new Error('Ongeldige app-instellingen.');
+    return detached(own);
+  }
+  function updateAppDeviceSettings(mutator){
+    if(typeof mutator!=='function')return Promise.reject(new TypeError('App-instellingenmutator ontbreekt.'));
+    return patchSettings(previous=>{
+      const current=previous??{};
+      if(!isRecord(current))throw new Error('Ongeldige apparaatinstellingen.');
+      const own=current[APP_SETTINGS_KEY]??{};
+      if(!isRecord(own))throw new Error('Ongeldige app-instellingen.');
+      const next=mutator(detached(own));
+      if(next&&typeof next.then==='function'){
+        Promise.resolve(next).catch(()=>{});
+        throw new Error('App-instellingenmutatie moet synchroon zijn.');
+      }
+      if(!isRecord(next))throw new Error('App-instellingen moeten een JSON-object zijn.');
+      return {...current,[APP_SETTINGS_KEY]:detached(next)};
+    }).then(next=>detached(next[APP_SETTINGS_KEY]));
+  }
+  const getExternalRequestSignal=()=>{
+    try{return scope().signal;}catch{const unavailable=new AbortController();unavailable.abort();return unavailable.signal;}
+  };
+  const ctx=Object.freeze({
+    get data(){scope();return session.getData();},
+    update,
+    flush:()=>enqueue(async owner=>{const result=await session.flush({signal:owner.signal});check(owner);return result;}),
+    getStorageStatus:()=>{scope();return session.getStorageStatus();},
+    getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal
+  });
+  return Object.freeze({ctx,activate,suspend,retire,drain});
+}
