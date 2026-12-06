@@ -5,6 +5,7 @@ import {extractPairCode,isFullPairCode} from './pairing-ui.js';
 import {bindIndexedVaultShellLifecycle} from './indexeddb-vault-session.js';
 import {createIndexedVaultAppContext} from './indexeddb-app-context.js';
 import {describeSync} from './sync-factory.js';
+import {createClient} from './github.js';
 
 const descriptions={
   empty:'Er is nog geen kluis. Maak een kluis aan of koppel een bestaand apparaat.',
@@ -45,7 +46,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
-  let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true;
+  let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,connectionOffer=null;
   const draining=new Set();
   const canShow=()=>!disposed&&root.isConnected&&!pageSuspended&&!focusLost&&!document.hidden;
   function retireContext(){
@@ -55,6 +56,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
+    connectionOffer=null;
     covered=true;privateRoot.hidden=true;retireContext();
     notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
@@ -81,7 +83,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }else if(!closing){
       if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
-        button('Nu synchroniseren','sync-now',()=>void syncAction(true)));
+        button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
+        button('Verbinding instellen','connection',()=>void openConnection()));
     }
   }
   function fail(error){
@@ -111,6 +114,94 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;busy=false;showSessionControls('Kluis afgeschermd.');}
+  }
+  // Configuration is a separate, one-shot operation. No automatic PUT,
+  // credential display, or reuse of a detached/retired form.
+  async function openConnection(){
+    if(!syncOptions||!session||busy||closing||updateRequired||!canShow())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Verbindingsinstellingen controleren.');
+    try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||!canShow())return;
+      const settings=await current.getDeviceSettings({signal:controller.signal});
+      if(controller.signal.aborted||session!==current||!canShow())return;
+      const revision=current.getStorageStatus().durableRevision;
+      const previous=settings?.github;
+      const form=h('form',{class:'stack',dataset:{action:'connection-settings'}});
+      const fields=['owner','repo','branch','path'].map((name,i)=>field(
+        ['Eigenaar','Repository','Branch','Bestandspad'][i],name,'text',{required:true,autocomplete:'off',value:previous?.[name]??''}));
+      const token=field('Nieuw toegangstoken (leeg laat bestaand token staan)','token','password',{autocomplete:'new-password'});
+      const publicOkay=h('input',{type:'checkbox',name:'publicOkay'});
+      for(const entry of [...fields,token])form.append(entry.element);
+      form.append(h('label',{},publicOkay,' Ik accepteer een openbare repository (gegevens blijven versleuteld).'),
+        h('button',{type:'submit',class:'btn btn-primary'},'Verbinding controleren en opslaan'));
+      const captured=Object.freeze({session:current,revision});
+      connectionOffer=captured;
+      form.addEventListener('submit',event=>{
+        event.preventDefault();
+        if(connectionOffer!==captured||busy||!canShow())return;
+        const github=Object.fromEntries(fields.map(({input})=>[input.name,input.value.trim()]));
+        github.path=github.path.replace(/^\/+/, '');
+        github.token=token.input.value.trim();
+        token.input.value='';
+        if(!['owner','repo','branch','path'].every(key=>github[key])){
+          notice.textContent='Vul alle bestemmingsvelden in.';return;
+        }
+        void saveConnection(captured,github,publicOkay.checked);
+      });
+      auth.replaceChildren(h('p',{},'Verbinding instellen. Opslaan synchroniseert nog niet.'),form);
+      if(previous?.token){
+        const confirm=h('input',{type:'checkbox'});
+        auth.append(h('label',{},confirm,' Synchronisatie op dit apparaat uitschakelen; het externe bestand blijft bestaan.'),
+          button('Verbinding verwijderen','disconnect',()=>{
+            if(connectionOffer===captured&&confirm.checked)void saveConnection(captured,null,false);
+          }));
+      }
+      auth.append(button('Annuleren','cancel-connection',()=>{
+        if(connectionOffer!==captured)return;
+        connectionOffer=null;showSessionControls('Kluis afgeschermd.');
+      }));
+    }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;busy=false;}
+  }
+  async function saveConnection(captured,github,publicOkay){
+    if(connectionOffer!==captured||busy||closing||updateRequired||!canShow()||session!==captured.session)return;
+    connectionOffer=null;
+    const current=session;
+    busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
+    showSessionControls('Verbinding controleren.');
+    let message='';
+    try{
+      if(current.getStorageStatus().durableRevision!==captured.revision)
+        throw new Error('Verouderde verbindingsinstellingen.');
+      const previous=await current.getDeviceSettings({signal:controller.signal});
+      if(!live())return;
+      if(github){
+        github={...github,token:github.token||previous?.github?.token||''};
+        if(!github.token)throw new Error('Toegangstoken ontbreekt.');
+        const repo=await createClient({...github,signal:controller.signal}).checkRepo();
+        if(!live())return;
+        if(repo.private!==true&&!publicOkay){
+          message='Openbare of onbevestigde repository. Geef eerst expliciet toestemming.';return;
+        }
+      }
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      await current.updateDeviceSettings(settings=>({...settings,github}),{signal:controller.signal});
+      if(live())message=github?'Verbinding opgeslagen. Synchroniseer bewust via Nu synchroniseren.':
+        'Verbinding verwijderd. Het externe bestand is niet gewijzigd.';
+    }catch(error){
+      if(live())message='Verbinding niet bevestigd. Controleer de instellingen en opslag.';
+    }finally{
+      if(attempt===controller)attempt=null;
+      busy=false;
+      if(session===current){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
+    }
   }
   // No polling or render-time durable reads. Each explicit status/sync action
   // retires app writes first and captures settings from the current session.
@@ -292,7 +383,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else if(inspectAgain)await refresh();
   }
   function pauseStartup(){
-    if(session){attempt?.abort();return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
+    if(session){attempt?.abort();if(connectionOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
   const pageshow=()=>{pageSuspended=false;};

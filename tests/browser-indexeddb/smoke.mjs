@@ -1088,9 +1088,60 @@ try{
     await movedReopen.updateDeviceSettings(d=>({...d,github:null}));
     const removed=await movedReopen.getDeviceSettings(),removedStatus=await movedReopen.readSyncStatus();
     check(removed.github===null&&removedStatus.dirty&&removedStatus.lastSyncAt===null,'disconnect retained old target');
-    await movedReopen.close();await host.dispose();root.remove();
+    await movedReopen.close();
+    // Reopen the host on the same vault with no connection. All repository
+    // checks are intercepted, and saving/removing cannot issue a file PUT.
+    await host.start();
+    const again=root.querySelector('form[data-action=open]');again.elements.password.value=pw;again.requestSubmit();
+    await waitFor(()=>!!root.querySelector('[data-action=connection]'));
+    let repoChecks=0,publicRepo=true;
+    const originalFetch=globalThis.fetch;
+    globalThis.fetch=async(url,opt)=>{
+      check(url==='https://api.github.com/repos/fixture-only/never-real'&&opt.method==='GET','connection UI attempted file access');
+      check(opt.headers.Authorization==='Bearer synthetic-new-token','connection check used unexpected token');
+      repoChecks++;return Response.json({private:!publicRepo,default_branch:'main'});
+    };
+    const openForm=async()=>{
+      root.querySelector('[data-action=connection]').click();
+      await waitFor(()=>!!root.querySelector('form[data-action=connection-settings]'));
+      return root.querySelector('form[data-action=connection-settings]');
+    };
+    const fill=form=>{
+      Object.assign(form.elements.owner,{value:'fixture-only'});
+      Object.assign(form.elements.repo,{value:'never-real'});
+      Object.assign(form.elements.branch,{value:'main'});
+      Object.assign(form.elements.path,{value:'synthetic.json'});
+      Object.assign(form.elements.token,{value:'synthetic-new-token'});
+    };
+    try{
+      let form=await openForm();fill(form);
+      form.requestSubmit();
+      await waitFor(()=>root.textContent.includes('Openbare of onbevestigde repository.'));
+      check(repoChecks===1&&form.elements.token.value===''&&!root.textContent.includes('synthetic-new-token'),'token remained visible');
+      form=await openForm();check(form.elements.owner.value==='','unconfirmed public connection saved');
+      fill(form);window.dispatchEvent(new Event('pagehide'));
+      form.requestSubmit();check(repoChecks===1,'retired connection form performed network request');
+      window.dispatchEvent(new Event('pageshow'));
+      await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+      form=await openForm();fill(form);form.elements.publicOkay.checked=true;form.requestSubmit();
+      await waitFor(()=>root.textContent.includes('Verbinding opgeslagen.'));
+      check(repoChecks===2,'explicit repository confirmation not checked');
+      form=await openForm();
+      check(form.elements.owner.value==='fixture-only'&&form.elements.path.value==='synthetic.json'&&form.elements.token.value==='','connection not persisted or token disclosed');
+      root.querySelector('[data-action=disconnect]').click();
+      check(repoChecks===2&&!!root.querySelector('form[data-action=connection-settings]'),'disconnect without confirmation');
+      const confirmation=[...root.querySelectorAll('input[type=checkbox]')].find(input=>input.name!=='publicOkay');
+      confirmation.checked=true;root.querySelector('[data-action=disconnect]').click();
+      await waitFor(()=>root.textContent.includes('Verbinding verwijderd.'));
+      check(repoChecks===2,'disconnect accessed remote');
+      await host.lock();
+      const last=await openIndexedVaultSession(hostOptions);
+      check((await last.getDeviceSettings()).github===null&&last.getData().entries.includes('host-private-change'),'disconnect lost data or persisted config');
+      await last.close();
+    }finally{globalThis.fetch=originalFetch;}
+    await host.dispose();root.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
