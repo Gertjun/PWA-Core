@@ -426,6 +426,15 @@ try{
     await session.close();
     const cancelled=await startup.inspect();startup.invalidate();
     await rejects(startup.execute(cancelled,'open',{password:pw}),'StorageRevisionConflictError');
+    // Invalidation while inspection awaits its storage boundary may not reissue an offer.
+    let inspecting,interrupt=true;
+    const interruptedStorage={getItem(key){if(interrupt){interrupt=false;inspecting.invalidate();}return localStorage.getItem(key);}};
+    inspecting=createIndexedVaultStartup({...opts,storagePrefix:'d33-startup-inspect-abort',storage:interruptedStorage});
+    await rejects(inspecting.inspect(),'IndexedVaultStorageError','ABORTED');
+    const afterAbort=await inspecting.inspect();check(afterAbort.state==='empty','inspection did not recover explicitly');
+    const abortedInspection=new AbortController();abortedInspection.abort();
+    await rejects(inspecting.inspect({signal:abortedInspection.signal}),'IndexedVaultStorageError','ABORTED');
+    await rejects(inspecting.execute(afterAbort,'create',{password:pw,initialData:{schema:1,text:'Retired inspection'}}),'StorageRevisionConflictError');
     const legacyOpts={...opts,storagePrefix:'d33-startup-legacy'};
     const legacy=createVault(legacyOpts);await legacy.create(pw,{schema:1,text:'Original legacy'});await legacy.dispose();
     const legacyStartup=createIndexedVaultStartup(legacyOpts),legacyOffer=await legacyStartup.inspect();

@@ -470,7 +470,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
 // in the migration primitive remain authoritative.
 const actions=Object.freeze({"empty":["create","pair"],"legacy":["migrate"],"staged":["resume","pairResume"],"staged-marked":["resume","pairResume"],"active":["open"],"reset-intent":["cancelReset"],"reset-tombstone":["cleanupReset","create","pair"]});
 function createStartupCoordinator(operations){
-  let observation=null,busy=false;
+  let observation=null,busy=false,inspectionEpoch=0;
   async function exclusive(operation){
     if(busy)throw new IndexedVaultStorageError('BUSY');
     busy=true;
@@ -479,7 +479,9 @@ function createStartupCoordinator(operations){
   function inspect({signal}={}){
     return exclusive(async()=>{
       observation=null;
+      const epoch=++inspectionEpoch;
       const status=await operations.inspect(signal);
+      if(epoch!==inspectionEpoch||signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
       if(!Object.hasOwn(actions,status.state))throw new IndexedVaultStorageError('MIGRATION_STAGE');
       const available=actions[status.state].filter(action=>action!=='pairResume'||status.sourceKind==='fresh');
       const offer=Object.freeze({...status,actions:Object.freeze(available)});
@@ -496,7 +498,7 @@ function createStartupCoordinator(operations){
       return operations.execute(action,parameters,Object.freeze(expected));
     });
   }
-  const invalidate=()=>{observation=null;};
+  const invalidate=()=>{observation=null;inspectionEpoch++;};
   return Object.freeze({inspect,execute,invalidate});
 }
 
