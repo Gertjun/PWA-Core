@@ -112,3 +112,15 @@ Integratiegrens: huidige shell.js importeert een eager legacy singleton (zelfde 
 Eerste CI 47532730367 op bfa75163b7c325704aa1240cf738095916132476 / tree 43dbf8ccee1e937609ac7e2ce9537ea2c0c42bdb, job 145713308376: 246/246 Node, manifest en bestaande shell-/pairingproeven groen; D33-smoke parseerde niet wegens dubbele lokale variabele current. Nieuwe lifecyclefixture in eigen scope geplaatst, geen assertie verwijderd; syntaxiscontrole vóór regressies toegevoegd. Nieuwe exacte CI vereist.
 
 Nieuwe afzonderlijke Chromium-proef gebruikt een echte lokale HTTP-origin, service worker met expliciete precache van manifest-allowlist en synthetische fixture, sluit het eerste document na duurzame kluis- en device-settingsmutatie, schakelt netwerk uit en navigeert in een nieuw document. Controleert service-workercontroller, offline status, nul serverrequests, exacte marker/revisie, volledige fixture-inhoud en device-settings, privacyafscherming vóór bevestigde reveal. Geen productie-shell of echte app-service-worker, geen native claim. M4 blijft open voor volledige shell en platformvalidatie.
+
+### Onafhankelijke verificatie van de offlineproef
+
+[CI 47533010084](https://github.com/Gertjun/PWA-Core/actions/runs/47533010084), job 145714168541, kandidaat `78e0d9b83e387addd45c5c0bb8eb64675c977045`. 246/246 Node, manifest, distributiecontrole, synthetische pairing, transactionele IndexedDB-proeven en afzonderlijke offline Chromium-proef geslaagd. Het eerste document werd gesloten. Het nieuwe document stond onder controle van de service worker, met 25 cache-items en nul serverrequests tijdens offline heropening. De proef bevestigde duurzame heropening en afscherming vóór vrijgave.
+
+| Onderdeel | Status na deze CI | Resterend bewijs |
+|---|---|---|
+| M3f shell en privacy | Sessiebinding en geïsoleerde DOM-afscherming getest | Eén sessie-eigenaar in de echte shell, inclusief vergrendeling, dialogs, instellingen en annulering van requests |
+| M4 offline | Koude heropening met synthetische service worker en echte lokale origin getest | Upgrade en koude heropening via normale app-entry en app-service-worker, inclusief fysieke platformproeven |
+| M5 eindbeoordeling | Open | Geïntegreerde M3f/M4-kandidaat met exacte CI en onafhankelijke beoordeling |
+
+De eerstvolgende shellproef moet aantonen dat de backendkeuze vóór lockacquisitie en vóór toegang tot persistente opslag vaststaat. Test beide selectiepaden vanuit de normale entry en toets herstart na reset, sessiewisseling en externe revisiewijziging. Bij iedere overgang blijft afscherming actief tot de nieuwe sessie en duurzame revisie bevestigd zijn.
