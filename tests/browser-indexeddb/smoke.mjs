@@ -1028,7 +1028,9 @@ try{
     await waitFor(()=>root.textContent.includes('Synchronisatie bevestigd.'));
     check(puts===beforeStatus.puts+1,'manual sync did not upload once');
     await rejects(Promise.resolve().then(()=>beforeSyncCtx.data),'IndexedVaultStorageError','SESSION_REQUIRED');
-    await ctx.update(d=>{d.entries.push('host-private-change');});
+    const change=ctx.update(d=>{d.entries.push('host-private-change');});
+    check(!root.textContent.includes('Synchronisatie bevestigd.'),'new mutation retained stale confirmation');
+    await change;
     const oldFetch=globalThis.fetch;
     globalThis.fetch=async(url,opt)=>{
       const response=await oldFetch(url,opt);
@@ -1047,6 +1049,9 @@ try{
     await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
     root.querySelector('[data-action=sync-now]').click();
     await waitFor(()=>root.textContent.includes('Synchronisatie bevestigd.'));
+    const settingsChange=ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
+    check(!root.textContent.includes('Synchronisatie bevestigd.'),'settings mutation retained stale confirmation');
+    await settingsChange;
     await host.lock();
     const reopenedHost=await openIndexedVaultSession(hostOptions);
     check(reopenedHost.getData().entries.includes('host-private-change')&&!(await reopenedHost.readSyncStatus()).dirty,'host retry lost change or ack');

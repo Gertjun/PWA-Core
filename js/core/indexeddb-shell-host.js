@@ -40,7 +40,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()))
     throw new TypeError('Onvolledige synchronisatieconfiguratie.');
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
-  let updateRequired=false;
+  let updateRequired=false,mutationEpoch=0;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
@@ -135,7 +135,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(!live())return;
       const meta=await current.readSyncStatus({signal:controller.signal});
       if(!live()||meta.durableRevision!==current.getStorageStatus().durableRevision)return;
-      observation={revision:meta.durableRevision,status:describeSync({configured,online:navigator.onLine,meta,storage:current.getStorageStatus()})};
+      observation={revision:meta.durableRevision,mutationEpoch,status:describeSync({configured,online:navigator.onLine,meta,storage:current.getStorageStatus()})};
     }catch(error){
       failed=true;
       if(error?.name==='UpdateRequiredError')updateRequired=true;
@@ -153,7 +153,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     // ordinary error leave covered; user may explicitly reveal or retry.
     if(failed){notice.textContent=message;return;}
     await reveal();
-    if(!live()||covered||!observation||current.getStorageStatus().durableRevision!==observation.revision)return;
+    if(!live()||covered||!observation||mutationEpoch!==observation.mutationEpoch||current.getStorageStatus().durableRevision!==observation.revision)return;
     const labels={off:'Synchronisatie niet ingesteld.',offline:'Offline; synchronisatie niet uitgevoerd.',
       pending:'Lokale wijzigingen wachten op synchronisatie.',unconfirmed:'Nog geen bevestigde synchronisatie.',
       ok:'Synchronisatie bevestigd.'};
@@ -173,7 +173,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     hidePrivate();covered=false;
     const current=session;
     owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow(),
-      onStorageFault:error=>storageFault(error,current)});
+      onStorageFault:error=>storageFault(error,current),
+      onMutation:()=>{if(session===current&&!covered){mutationEpoch++;notice.textContent='';}}});
     try{
       owner.activate();
       const result=render(privateRoot,owner.ctx);

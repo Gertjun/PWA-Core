@@ -7,8 +7,8 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{}}={}){
-  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{}}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve();
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -32,9 +32,9 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
   }
   function retire(){retired=true;suspend();}
   const drain=()=>chain.catch(()=>{});
-  function enqueue(operation){
+  function enqueue(operation,{mutation=false}={}){
     let owner;
-    try{owner=scope();}catch(error){return Promise.reject(error);}
+    try{owner=scope();if(mutation)onMutation();}catch(error){return Promise.reject(error);}
     const run=chain.catch(()=>{}).then(async()=>{
       try{check(owner);return await operation(owner);}
       catch(error){
@@ -63,7 +63,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
         check(owner);
         return result;
       }finally{if(handle)session.cancelDataUpdate(handle);}
-    });
+    },{mutation:true});
   }
   function readSettings(){
     return enqueue(async owner=>{
@@ -75,7 +75,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     return enqueue(async owner=>{
       const result=await session.updateDeviceSettings(previous=>{check(owner);return mutator(previous);},{signal:owner.signal});
       check(owner);return result;
-    });
+    },{mutation:true});
   }
   function setDeviceSettings(value){
     let snapshot;try{snapshot=detached(value);}catch(error){return Promise.reject(error);}
