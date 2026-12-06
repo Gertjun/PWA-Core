@@ -62,7 +62,7 @@ test('callback isolated from exact stored candidate; metadata failure and pendin
  s.fail(null);await v.retryFlush();assert.equal(v.getStorageStatus().pending,false);v.lock();await v.unlockWithPassword(pw);assert.deepEqual(v.getData().events.map(e=>e.id),['A','B']);
 }));
 test('shell opt-in confirmation is after preparation and cancellation precedes sync',async()=>{
- const shell=await readFile(new URL('../js/core/shell.js',import.meta.url),'utf8');
+ const shell=await readFile(new URL('../js/core/shell-legacy.js',import.meta.url),'utf8');
  const block=shell.slice(shell.indexOf("const previewEnabled"),shell.indexOf("  // Updates",shell.indexOf("const previewEnabled")));
  assert.ok(block.indexOf('prepareRestorePreview')<block.indexOf('window.confirm(confirmation +'));
  assert.ok(block.indexOf('window.confirm(confirmation +')<block.indexOf('commitRestorePreview'));
