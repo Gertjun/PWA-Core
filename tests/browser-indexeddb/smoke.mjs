@@ -567,6 +567,48 @@ try{
     await host.dispose();check(hostRoot.childNodes.length===0,'dispose retained DOM');hostRoot.remove();
   }
   {
+    // Genuine IDB session and lifecycle. Advance wall time only for the
+    // synchronous resume decision; do not wait real minutes in CI.
+    const options={storagePrefix:'d33-idle-host',kdfIterations:100000,validatePayload:appOptions.validatePayload};
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:'Idle private fixture'}});
+    const initial=await openIndexedVaultSession({...options,password:pw});
+    await initial.updateDeviceSettings(d=>({...d,autoLockMinutes:1}));await initial.close();
+    const root=document.createElement('main');document.body.append(root);
+    let ctx,rendered=0;
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),defaultAutoLockMinutes:5,
+      initialData:()=>({schema:1,text:'Never recreate'}),render(node,value){ctx=value;rendered++;node.textContent=value.data.text;}});
+    const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Idle DOM timeout');};
+    const open=async()=>{
+      await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();
+      await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    };
+    await open();const previous=ctx,signal=ctx.getExternalRequestSignal();
+    window.dispatchEvent(new Event('pagehide'));
+    const realNow=Date.now,then=realNow();
+    try{
+      Date.now=()=>then+61000;
+      window.dispatchEvent(new Event('pageshow'));
+      check(signal.aborted&&!root.textContent.includes('Idle private fixture')&&rendered===1,'expired background session revealed');
+    }finally{Date.now=realNow;}
+    await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
+    await rejects(Promise.resolve().then(()=>previous.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await open();
+    // Device setting 0 is explicit disable, not default fallback.
+    await ctx.setDeviceSettings({autoLockMinutes:0});
+    const count=rendered;window.dispatchEvent(new Event('pagehide'));
+    try{Date.now=()=>then+600000;window.dispatchEvent(new Event('pageshow'));}finally{Date.now=realNow;}
+    await waitFor(()=>rendered===count+1);
+    check(root.textContent.includes('Idle private fixture'),'disabled idle policy locked');
+    // Re-enable with a short real timer. Synthetic key events may not extend it.
+    await ctx.setDeviceSettings({autoLockMinutes:0.025});
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
+    await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
+    check(!root.textContent.includes('Idle private fixture'),'idle timer left plaintext');
+    const reopened=await openIndexedVaultSession({...options,password:pw});
+    check(reopened.getData().text==='Idle private fixture'&&(await reopened.getDeviceSettings()).autoLockMinutes===0.025,'idle lost data/settings');
+    await reopened.close();await host.dispose();root.remove();
+  }
+  {
     // Mock only WebAuthn PRF results; real AES wrapping, real IDB and locks.
     const {createBiometric,createUserHandle}=await import('/js/core/biometric-factory.js');
     const storagePrefix='d33-passkey',appName='Synthetic D33 passkey';
@@ -1167,7 +1209,7 @@ try{
     }finally{globalThis.fetch=originalFetch;}
     await host.dispose();root.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

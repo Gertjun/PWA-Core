@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: sessiegebonden idlelock met duurzame apparaatinstelling, expliciete 0, zichtbaarheid-/deadlinecontrole vóór reveal en bestaande lock-intent.
+
 - D33: directe lock-intent ook bij lopende hosthandeling, gecontroleerde drain vóór sessievrijgave; formulierwaarden ingetrokken bij afscherming.
 
 - D33: expliciete verbindingsinstellingen in deelhost, repositorycontrole zonder bestandsschrijfactie, bevestigde disconnect en geen automatische synchronisatie.

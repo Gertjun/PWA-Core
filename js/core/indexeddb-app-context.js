@@ -7,8 +7,8 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{}}={}){
-  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{}}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve();
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -74,7 +74,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
   function patchSettings(mutator){
     return enqueue(async owner=>{
       const result=await session.updateDeviceSettings(previous=>{check(owner);return mutator(previous);},{signal:owner.signal});
-      check(owner);return result;
+      check(owner);onSettingsCommitted(result);return result;
     },{mutation:true});
   }
   function setDeviceSettings(value){

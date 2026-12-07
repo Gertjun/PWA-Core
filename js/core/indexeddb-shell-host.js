@@ -32,10 +32,10 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,render,saveRecovery=saveFile,sync}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
-    !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1)
+    !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()))
@@ -48,7 +48,37 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,connectionOffer=null;
   const draining=new Set();
-  let lockRequest=null;
+  let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
+  function clearIdle(){
+    idleEpoch++;clearTimeout(idleTimer);idleTimer=null;idlePolicy=null;
+  }
+  function idleExpired(){
+    if(!idlePolicy||idlePolicy.session!==session||closing||!idlePolicy.minutes)return false;
+    const wall=Date.now()-idlePolicy.wall,elapsed=performance.now()-idlePolicy.monotonic;
+    return wall<0||elapsed<0||Math.max(wall,elapsed)>=idlePolicy.minutes*60000;
+  }
+  function enforceIdle(){
+    if(idleExpired()){void lock();return false;}
+    return !closing;
+  }
+  function armIdle(){
+    clearTimeout(idleTimer);idleTimer=null;const generation=++idleEpoch;
+    if(!idlePolicy||!idlePolicy.minutes||closing)return;
+    if(!enforceIdle())return;
+    const remaining=idlePolicy.minutes*60000-Math.max(Date.now()-idlePolicy.wall,performance.now()-idlePolicy.monotonic);
+    idleTimer=setTimeout(()=>{if(generation===idleEpoch&&idlePolicy?.session===session)armIdle();},Math.max(1,Math.min(remaining,2147483647)));
+  }
+  function installIdle(current,minutes){
+    if(session!==current||closing)return;
+    const effective=Number.isFinite(minutes)&&minutes>=0?minutes:defaultAutoLockMinutes;
+    if(idlePolicy?.session===current)idlePolicy.minutes=effective;
+    else idlePolicy={session:current,minutes:effective,wall:Date.now(),monotonic:performance.now()};
+    armIdle();
+  }
+  function activity(event){
+    if(!event.isTrusted||!idlePolicy||!canShow()||!enforceIdle())return;
+    idlePolicy.wall=Date.now();idlePolicy.monotonic=performance.now();armIdle();
+  }
   function replaceAuth(...children){
     // Retire actual DOM values as well as action identities. This is not a
     // claim that JavaScript strings or browser password managers are erased.
@@ -277,9 +307,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
     const current=session;
-    owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow(),
+    owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle(),
       onStorageFault:error=>storageFault(error,current),
-      onMutation:()=>{if(session===current&&!covered){mutationEpoch++;notice.textContent='';}}});
+      onMutation:()=>{if(session===current&&!covered){mutationEpoch++;notice.textContent='';}},
+      onSettingsCommitted:settings=>installIdle(current,settings?.autoLockMinutes)});
     try{
       owner.activate();
       const result=render(privateRoot,owner.ctx);
@@ -292,13 +323,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
-    if(!binding||closing||busy||updateRequired||!canShow())return;
+    if(!binding||closing||busy||updateRequired||!canShow()||!enforceIdle())return;
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
     session=opened;
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow(),
+      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow()&&enforceIdle(),
       abortRequests:()=>retireContext(),onError:fail});
   }
   function lock(){
@@ -309,7 +340,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     lockRequest={promise,resolve,session};
     // The intent takes effect immediately, even during a host operation.
     // The operation may already have committed; wait for its outcome.
-    closing=true;attempt?.abort();hidePrivate();
+    closing=true;clearIdle();attempt?.abort();hidePrivate();
     const previous=binding;binding=null;
     if(previous){
       previous.dispose();
@@ -409,7 +440,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           showSessionControls('Ontgrendeling onderbroken. Vergrendel de kluis opnieuw.');
           try{await session.close();session=null;closing=false;idleMessage();}
           catch(error){fail(error);}
-        }else inspectAgain=false;
+        }else{
+          try{
+            const settings=await result.getDeviceSettings({signal:controller.signal});
+            if(started!==epoch||controller.signal.aborted||!canShow())void lock();
+            else installIdle(result,settings?.autoLockMinutes);
+          }catch(error){void lock();fail(error);}
+        }
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
     finally{if(attempt===controller)attempt=null;finishBusy();}
@@ -420,18 +457,19 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(session){attempt?.abort();if(connectionOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
-  const pageshow=()=>{pageSuspended=false;};
+  const pageshow=()=>{pageSuspended=false;enforceIdle();};
   const blur=()=>{focusLost=true;pauseStartup();};
-  const focus=()=>{focusLost=false;};
-  const visibility=()=>{if(document.hidden)pauseStartup();};
+  const focus=()=>{focusLost=false;enforceIdle();};
+  const visibility=()=>{if(document.hidden)pauseStartup();else enforceIdle();};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],
-    [window,'blur',blur],[window,'focus',focus],[document,'visibilitychange',visibility]];
+    [window,'blur',blur],[window,'focus',focus],[document,'visibilitychange',visibility],
+    [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
   return Object.freeze({start:refresh,lock,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
-    disposed=true;for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
+    disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
     root.replaceChildren();
   }});
 }
