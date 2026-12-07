@@ -45,7 +45,7 @@
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
     "js/core/github.js": "970b1e0b1da88bd93c0ef3a4c3c2aea084403419271f4484a7ffba653e73ecb9",
     "js/core/indexeddb-app-context.js": "74a5d6dc7b2fac2911019668d65baf5c67aad3874fca2b55febdbeeecb855f69",
-    "js/core/indexeddb-shell-host.js": "870a55a994cecc3eb6580cd764d1c5dbe80bcd608825179b4697d9cf6a303f00",
+    "js/core/indexeddb-shell-host.js": "a9c2a50be45700bb633eb64d2307cef1b8ff4f0a4cef8067f086e6b327160eac",
     "js/core/indexeddb-vault-session.js": "488a3c1eaeb277a741f7769a91dda800b8bbec3b9786e7544874e16dfec66674",
     "js/core/indexeddb-vault-storage.js": "952e7756290119233fcc6329dd174dc8076a0e884047b299e0f441ee053c47b5",
     "js/core/nav.js": "b2e8b22f80e60e3f81d9317ba304229f87c7b80e16b2ef18774a817b7f194184",

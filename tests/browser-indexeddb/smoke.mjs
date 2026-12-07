@@ -572,7 +572,7 @@ try{
     const options={storagePrefix:'d33-idle-host',kdfIterations:100000,validatePayload:appOptions.validatePayload};
     await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:'Idle private fixture'}});
     const initial=await openIndexedVaultSession({...options,password:pw});
-    await initial.updateDeviceSettings(d=>({...d,autoLockMinutes:1}));await initial.close();
+    await initial.updateDeviceSettings(d=>({...d,autoLockMinutes:1,__pwaAppSettingsV1:{retain:true},otherSynthetic:'preserve'}));await initial.close();
     const root=document.createElement('main');document.body.append(root);
     let ctx,rendered=0;
     const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),defaultAutoLockMinutes:5,
@@ -593,14 +593,29 @@ try{
     await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
     await rejects(Promise.resolve().then(()=>previous.data),'IndexedVaultStorageError','SESSION_REQUIRED');
     await open();
-    // Device setting 0 is explicit disable, not default fallback.
-    await ctx.setDeviceSettings({autoLockMinutes:0});
+    // Device setting 0 through the actual settings form, not a fallback.
+    const policyForm=async()=>{
+      root.querySelector('[data-action=device-policy]').click();
+      await waitFor(()=>!!root.querySelector('form[data-action=device-policy-settings]'));
+      return root.querySelector('form[data-action=device-policy-settings]');
+    };
+    let policy=await policyForm();check(policy.elements.autoLockMinutes.value==='1','policy did not load durable value');
+    policy.elements.autoLockMinutes.value='0';window.dispatchEvent(new Event('pagehide'));
+    check(policy.elements.autoLockMinutes.value==='' ,'retired policy form kept value');
+    policy.dispatchEvent(new Event('submit',{cancelable:true}));
+    window.dispatchEvent(new Event('pageshow'));
+    await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    policy=await policyForm();check(policy.elements.autoLockMinutes.value==='1','retired policy offer mutated settings');
+    policy.elements.autoLockMinutes.value='0';policy.requestSubmit();
+    await waitFor(()=>root.textContent.includes('Apparaatinstellingen opgeslagen.'));
+    root.querySelector('[data-action=reveal]').click();await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    const savedPolicy=await ctx.getDeviceSettings();check(savedPolicy.autoLockMinutes===0&&savedPolicy.otherSynthetic==='preserve'&&savedPolicy.__pwaAppSettingsV1.retain,'policy lost unrelated settings');
     const count=rendered;window.dispatchEvent(new Event('pagehide'));
     try{Date.now=()=>then+600000;window.dispatchEvent(new Event('pageshow'));}finally{Date.now=realNow;}
     await waitFor(()=>rendered===count+1);
     check(root.textContent.includes('Idle private fixture'),'disabled idle policy locked');
     // Re-enable with a short real timer. Synthetic key events may not extend it.
-    await ctx.setDeviceSettings({autoLockMinutes:0.025});
+    await ctx.setDeviceSettings({...savedPolicy,__pwaAppSettingsV1:savedPolicy.__pwaAppSettingsV1,autoLockMinutes:0.025});
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
     await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
     check(!root.textContent.includes('Idle private fixture'),'idle timer left plaintext');
@@ -1250,18 +1265,30 @@ try{
     window.dispatchEvent(new Event('pageshow'));
     await waitFor(()=>autoRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
     await sleep(200);check(gets===beforeCover.gets&&puts===beforeCover.puts,'resume replayed retired auto timer');
-    await autoCtx.setDeviceSettings({github:syncSettings,autoSync:false});
+    const changePolicy=async enabled=>{
+      autoRoot.querySelector('[data-action=device-policy]').click();
+      await waitFor(()=>!!autoRoot.querySelector('form[data-action=device-policy-settings]'));
+      const form=autoRoot.querySelector('form[data-action=device-policy-settings]');
+      check(form.elements.autoSync.checked===!enabled,'auto policy did not load durable value');
+      form.elements.autoSync.checked=enabled;form.requestSubmit();
+      await waitFor(()=>autoRoot.textContent.includes('Apparaatinstellingen opgeslagen.'));
+      check(gets===beforeCover.gets&&puts===beforeCover.puts,'policy save contacted network');
+      autoRoot.querySelector('[data-action=reveal]').click();
+      await waitFor(()=>autoRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    };
+    await changePolicy(false);
     await autoCtx.update(d=>{d.entries.push('disabled-auto');});
     await sleep(300);check(puts===beforeCover.puts&&gets===beforeCover.gets,'disabled auto sync contacted network');
-    await autoCtx.setDeviceSettings({github:syncSettings,autoSync:true});
+    await changePolicy(true);
     await autoCtx.update(d=>{d.entries.push('locked-auto');});
     await autoHost.lock();await sleep(300);
     check(puts===beforeCover.puts&&gets===beforeCover.gets,'lock allowed stale auto timer');
     const autoReopen=await openIndexedVaultSession(autoOptions);
     check(autoReopen.getData().entries.includes('covered-auto')&&autoReopen.getData().entries.includes('disabled-auto')&&autoReopen.getData().entries.includes('locked-auto')&&(await autoReopen.readSyncStatus()).dirty,'cancelled auto sync lost durable changes or marked clean');
+    check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

@@ -48,7 +48,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
-  let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,connectionOffer=null;
+  let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false;
@@ -128,7 +128,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
-    cancelAutoSync();connectionOffer=null;
+    cancelAutoSync();settingsOffer=null;
     covered=true;privateRoot.hidden=true;retireContext();
     notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
@@ -154,6 +154,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       auth.append(h('p',{role:'alert'},'Werk de app bij voordat je de kluis opnieuw toont of synchroniseert.'));
     }else if(!closing){
       if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
+      auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
         button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
         button('Verbinding instellen','connection',()=>void openConnection()));
@@ -187,6 +188,66 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
   }
+  // Device policy settings are deliberately independent of the remote
+  // connection form. No network request or automatic synchronization.
+  async function openDevicePolicy(){
+    if(!session||busy||closing||updateRequired||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Apparaatinstellingen controleren.');
+    try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      const settings=await current.getDeviceSettings({signal:controller.signal});
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      const revision=current.getStorageStatus().durableRevision;
+      const minutes=field('Automatisch vergrendelen na (minuten, 0 = uit)','autoLockMinutes','number',
+        {required:true,min:0,step:'any',value:Number.isFinite(settings?.autoLockMinutes)&&settings.autoLockMinutes>=0?settings.autoLockMinutes:defaultAutoLockMinutes});
+      const auto=syncDelayMs?h('input',{type:'checkbox',name:'autoSync',checked:settings?.autoSync===true}):null;
+      const form=h('form',{class:'stack',dataset:{action:'device-policy-settings'}},minutes.element,
+        auto?h('label',{},auto,' Automatisch synchroniseren na wijzigingen tijdens actief gebruik.'):null,
+        h('button',{type:'submit',class:'btn btn-primary'},'Apparaatinstellingen opslaan'));
+      const captured=Object.freeze({session:current,revision});
+      settingsOffer=captured;
+      form.addEventListener('submit',event=>{
+        event.preventDefault();
+        if(settingsOffer!==captured||busy||!canShow()||!enforceIdle())return;
+        const value=minutes.input.valueAsNumber;
+        if(!Number.isFinite(value)||value<0){notice.textContent='Kies een geldige termijn vanaf nul minuten.';return;}
+        const patch={autoLockMinutes:value,...(auto?{autoSync:auto.checked}:{})};
+        void saveDevicePolicy(captured,patch);
+      });
+      replaceAuth(h('p',{},'Deze instellingen gelden alleen op dit apparaat.'),form,
+        button('Annuleren','cancel-policy',()=>{if(settingsOffer===captured){settingsOffer=null;showSessionControls('Kluis afgeschermd.');}}),
+        button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  async function saveDevicePolicy(captured,patch){
+    if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=session;
+    settingsOffer=null;busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
+    showSessionControls('Apparaatinstellingen opslaan.');
+    let message='';
+    try{
+      if(current.getStorageStatus().durableRevision!==captured.revision)
+        throw new Error('Verouderde apparaatinstellingen.');
+      const saved=await current.updateDeviceSettings(previous=>({...previous,...patch}),{signal:controller.signal});
+      if(live()){
+        applySyncSettings(current,saved);installIdle(current,saved?.autoLockMinutes);
+        message='Apparaatinstellingen opgeslagen.';
+      }
+    }catch(error){if(live())message='Apparaatinstellingen niet bevestigd. Controleer de opslag.';}
+    finally{
+      if(attempt===controller)attempt=null;
+      finishBusy();
+      if(session===current&&!lockRequest){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
+    }
+  }
   // Configuration is a separate, one-shot operation. No automatic PUT,
   // credential display, or reuse of a detached/retired form.
   async function openConnection(){
@@ -212,10 +273,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       form.append(h('label',{},publicOkay,' Ik accepteer een openbare repository (gegevens blijven versleuteld).'),
         h('button',{type:'submit',class:'btn btn-primary'},'Verbinding controleren en opslaan'));
       const captured=Object.freeze({session:current,revision});
-      connectionOffer=captured;
+      settingsOffer=captured;
       form.addEventListener('submit',event=>{
         event.preventDefault();
-        if(connectionOffer!==captured||busy||!canShow())return;
+        if(settingsOffer!==captured||busy||!canShow())return;
         const github=Object.fromEntries(fields.map(({input})=>[input.name,input.value.trim()]));
         github.path=github.path.replace(/^\/+/, '');
         github.token=token.input.value.trim();
@@ -230,19 +291,19 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         const confirm=h('input',{type:'checkbox'});
         auth.append(h('label',{},confirm,' Synchronisatie op dit apparaat uitschakelen; het externe bestand blijft bestaan.'),
           button('Verbinding verwijderen','disconnect',()=>{
-            if(connectionOffer===captured&&confirm.checked)void saveConnection(captured,null,false);
+            if(settingsOffer===captured&&confirm.checked)void saveConnection(captured,null,false);
           }));
       }
       auth.append(button('Annuleren','cancel-connection',()=>{
-        if(connectionOffer!==captured)return;
-        connectionOffer=null;showSessionControls('Kluis afgeschermd.');
-      }));
+        if(settingsOffer!==captured)return;
+        settingsOffer=null;showSessionControls('Kluis afgeschermd.');
+      }),button('Vergrendelen','lock',()=>void lock()));
     }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
     finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function saveConnection(captured,github,publicOkay){
-    if(connectionOffer!==captured||busy||closing||updateRequired||!canShow()||session!==captured.session)return;
-    connectionOffer=null;
+    if(settingsOffer!==captured||busy||closing||updateRequired||!canShow()||session!==captured.session)return;
+    settingsOffer=null;
     const current=session;
     busy=true;hidePrivate();
     const controller=new AbortController();attempt=controller;
@@ -484,7 +545,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else if(inspectAgain)await refresh();
   }
   function pauseStartup(){
-    if(session){attempt?.abort();if(connectionOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
+    if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
   const pageshow=()=>{pageSuspended=false;enforceIdle();};
