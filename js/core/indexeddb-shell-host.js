@@ -38,9 +38,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
-    !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()))
+    !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()||
+    (sync.delaySeconds!==undefined&&(!Number.isFinite(sync.delaySeconds)||sync.delaySeconds<0||sync.delaySeconds>2147483))))
     throw new TypeError('Onvolledige synchronisatieconfiguratie.');
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
+  const syncDelayMs=(sync?.delaySeconds??0)*1000;
   let updateRequired=false,mutationEpoch=0;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
@@ -49,6 +51,32 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,connectionOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
+  let autoTimer=null,autoEpoch=0,autoEnabled=false;
+  function cancelAutoSync(){
+    autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
+  }
+  function applySyncSettings(current,settings){
+    if(session!==current||closing)return;
+    cancelAutoSync();autoEnabled=settings?.autoSync===true&&!!settings?.github?.token;
+  }
+  function scheduleAutoSync(current){
+    cancelAutoSync();
+    if(!syncDelayMs||!autoEnabled||!owner||session!==current||covered||closing||busy||updateRequired||!canShow()||!enforceIdle())return;
+    const context=owner,generation=autoEpoch;
+    const valid=()=>generation===autoEpoch&&session===current&&owner===context&&autoEnabled&&!covered&&!closing&&!busy&&!updateRequired&&canShow()&&navigator.onLine&&enforceIdle();
+    autoTimer=setTimeout(()=>{
+      autoTimer=null;
+      if(!valid())return;
+      // Do not revoke a context with queued work. Await the existing chain,
+      // then recheck its identity, generation and quiescence synchronously.
+      void context.drain().then(()=>{
+        if(!valid()||!context.isIdle())return;
+        const status=current.getStorageStatus();
+        if(status.closed||status.busy||status.pending||status.blocked)return;
+        return syncAction(true,true);
+      }).catch(error=>{if(valid())fail(error);});
+    },syncDelayMs);
+  }
   function clearIdle(){
     idleEpoch++;clearTimeout(idleTimer);idleTimer=null;idlePolicy=null;
   }
@@ -100,7 +128,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
-    connectionOffer=null;
+    cancelAutoSync();connectionOffer=null;
     covered=true;privateRoot.hidden=true;retireContext();
     notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
@@ -236,7 +264,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
       }
       if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
-      await current.updateDeviceSettings(settings=>({...settings,github}),{signal:controller.signal});
+      const saved=await current.updateDeviceSettings(settings=>({...settings,github}),{signal:controller.signal});
+      if(live())applySyncSettings(current,saved);
       if(live())message=github?'Verbinding opgeslagen. Synchroniseer bewust via Nu synchroniseren.':
         'Verbinding verwijderd. Het externe bestand is niet gewijzigd.';
     }catch(error){
@@ -249,8 +278,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   // No polling or render-time durable reads. Each explicit status/sync action
   // retires app writes first and captures settings from the current session.
-  async function syncAction(run){
-    if(!syncOptions||!session||busy||closing||updateRequired||!canShow())return;
+  async function syncAction(run,automatic=false){
+    if(!syncOptions||!session||busy||closing||updateRequired||!canShow()||!enforceIdle())return;
     const current=session,status=current.getStorageStatus();
     if(status.closed||status.pending||status.blocked)return;
     busy=true;binding?.hide();hidePrivate();
@@ -264,7 +293,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const settings=await current.getDeviceSettings({signal:controller.signal});
       if(!live())return;
       const configured=!!settings?.github?.token;
-      if(run&&configured&&navigator.onLine){
+      if(run&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
         await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
       }
       if(!live())return;
@@ -309,8 +338,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const current=session;
     owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle(),
       onStorageFault:error=>storageFault(error,current),
-      onMutation:()=>{if(session===current&&!covered){mutationEpoch++;notice.textContent='';}},
-      onSettingsCommitted:settings=>installIdle(current,settings?.autoLockMinutes)});
+      onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
+      onDataCommitted:()=>scheduleAutoSync(current),
+      onSettingsCommitted:settings=>{installIdle(current,settings?.autoLockMinutes);applySyncSettings(current,settings);}});
     try{
       owner.activate();
       const result=render(privateRoot,owner.ctx);
@@ -327,7 +357,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
-    session=opened;
+    session=opened;autoEnabled=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
       canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow()&&enforceIdle(),
       abortRequests:()=>retireContext(),onError:fail});
@@ -444,7 +474,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           try{
             const settings=await result.getDeviceSettings({signal:controller.signal});
             if(started!==epoch||controller.signal.aborted||!canShow())void lock();
-            else installIdle(result,settings?.autoLockMinutes);
+            else{installIdle(result,settings?.autoLockMinutes);applySyncSettings(result,settings);}
           }catch(error){void lock();fail(error);}
         }
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;

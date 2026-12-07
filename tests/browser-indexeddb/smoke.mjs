@@ -1208,8 +1208,60 @@ try{
       await last.close();
     }finally{globalThis.fetch=originalFetch;}
     await host.dispose();root.remove();
+
+    // Explicitly opted-in foreground automatic sync. It must neither steal
+    // a queued mutation's context nor survive a privacy/session transition.
+    const autoOptions={...sessionOptions,storagePrefix:'d33-auto-sync-host'};
+    await initializeIndexedVault({...autoOptions,mode:'create',initialData:{schema:1,entries:['auto-base']}});
+    const autoInitial=await openIndexedVaultSession(autoOptions);
+    await autoInitial.updateDeviceSettings(d=>({...d,github:syncSettings,autoSync:true}));await autoInitial.close();
+    client=autoOptions.storagePrefix;remote=null;
+    const autoRoot=document.createElement('main');document.body.append(autoRoot);
+    let autoCtx,autoRenders=0;
+    const autoHost=createIndexedVaultShellHost({root:autoRoot,startup:createIndexedVaultStartup(autoOptions),
+      initialData:()=>({schema:1,entries:[]}),
+      sync:{merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',delaySeconds:0.15},
+      render(node,current){autoCtx=current;autoRenders++;node.textContent=current.data.entries.join(',');}});
+    const openAuto=async()=>{
+      await autoHost.start();const form=autoRoot.querySelector('form[data-action=open]');
+      form.elements.password.value=pw;form.requestSubmit();
+      await waitFor(()=>autoRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    };
+    const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+    await openAuto();
+    const autoBase={gets,puts};
+    await sleep(250);
+    check(gets===autoBase.gets&&puts===autoBase.puts,'opening auto host started network without mutation');
+    let releaseMutation,startedMutation;
+    const heldMutation=new Promise(r=>releaseMutation=r),enteredMutation=new Promise(r=>startedMutation=r);
+    const first=autoCtx.update(d=>{d.entries.push('first-auto');});
+    const second=autoCtx.update(async d=>{startedMutation();await heldMutation;d.entries.push('second-auto');});
+    try{
+      await first;await enteredMutation;await sleep(300);
+      check(gets===autoBase.gets&&puts===autoBase.puts,'auto sync interrupted queued mutation');
+    }finally{releaseMutation();}
+    await second;
+    await waitFor(()=>autoRoot.textContent.includes('Synchronisatie bevestigd.'));
+    check(puts===autoBase.puts+1&&autoRoot.textContent.includes('first-auto,second-auto'),'auto sync did not combine durable mutations');
+    await autoCtx.update(d=>{d.entries.push('covered-auto');});
+    const beforeCover={gets,puts};
+    window.dispatchEvent(new Event('pagehide'));await sleep(300);
+    check(gets===beforeCover.gets&&puts===beforeCover.puts,'privacy did not cancel auto timer');
+    window.dispatchEvent(new Event('pageshow'));
+    await waitFor(()=>autoRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
+    await sleep(200);check(gets===beforeCover.gets&&puts===beforeCover.puts,'resume replayed retired auto timer');
+    await autoCtx.setDeviceSettings({github:syncSettings,autoSync:false});
+    await autoCtx.update(d=>{d.entries.push('disabled-auto');});
+    await sleep(300);check(puts===beforeCover.puts&&gets===beforeCover.gets,'disabled auto sync contacted network');
+    await autoCtx.setDeviceSettings({github:syncSettings,autoSync:true});
+    await autoCtx.update(d=>{d.entries.push('locked-auto');});
+    await autoHost.lock();await sleep(300);
+    check(puts===beforeCover.puts&&gets===beforeCover.gets,'lock allowed stale auto timer');
+    const autoReopen=await openIndexedVaultSession(autoOptions);
+    check(autoReopen.getData().entries.includes('covered-auto')&&autoReopen.getData().entries.includes('disabled-auto')&&autoReopen.getData().entries.includes('locked-auto')&&(await autoReopen.readSyncStatus()).dirty,'cancelled auto sync lost durable changes or marked clean');
+    await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

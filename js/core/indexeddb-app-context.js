@@ -7,10 +7,10 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{}}={}){
-  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{}}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
-  let controller=null,retired=false,chain=Promise.resolve();
+  let controller=null,retired=false,chain=Promise.resolve(),queued=0;
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
   function scope(){
     if(retired||!controller||controller.signal.aborted||!canAccess())throw denied();
@@ -35,6 +35,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
   function enqueue(operation,{mutation=false}={}){
     let owner;
     try{owner=scope();if(mutation)onMutation();}catch(error){return Promise.reject(error);}
+    queued++;
     const run=chain.catch(()=>{}).then(async()=>{
       try{check(owner);return await operation(owner);}
       catch(error){
@@ -45,8 +46,8 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
         throw error;
       }
     });
-    chain=run;
-    return run;
+    chain=run.finally(()=>{queued--;});
+    return chain;
   }
   function update(mutator){
     if(typeof mutator!=='function')return Promise.reject(new TypeError('Gegevensmutator ontbreekt.'));
@@ -60,7 +61,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
         await session.commitDataUpdate(handle,result,{signal:owner.signal});
         // A late suspension cannot acknowledge a result to a retired context.
         // Durable commit may already have succeeded; no automatic retry.
-        check(owner);
+        check(owner);onDataCommitted();
         return result;
       }finally{if(handle)session.cancelDataUpdate(handle);}
     },{mutation:true});
@@ -119,5 +120,5 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     getStorageStatus:()=>{scope();return session.getStorageStatus();},
     getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal
   });
-  return Object.freeze({ctx,activate,suspend,retire,drain});
+  return Object.freeze({ctx,activate,suspend,retire,drain,isIdle:()=>queued===0});
 }
