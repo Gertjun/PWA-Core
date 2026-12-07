@@ -852,6 +852,65 @@ try{
       const afterReset=await openIndexedVaultSession({...opts,password:pw});
       check(afterReset.getData().text==='Paired historical content'&&(await afterReset.getDeviceSettings()).github.path===previousPath,'explicit pairing failed after reset');
       await afterReset.close();
+      // Real paired vault through outgoing QR and local-reset controls.
+      const root=document.createElement('main');document.body.append(root);
+      let savedRecovery=null;
+      const host=createIndexedVaultShellHost({root,startup:pairStartup,
+        initialData:()=>({schema:1,text:'Never recreate'}),
+        sync:{merge:(a,b)=>a,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33 pair'},
+        render(node,ctx){node.textContent=ctx.data.text;},
+        saveRecovery:async(name,text)=>{savedRecovery={name,text};}});
+      const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Pair/reset DOM timeout');};
+      await host.start();const unlock=root.querySelector('form[data-action=open]');unlock.elements.password.value=pw;unlock.requestSubmit();
+      await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      const beforeHost=gets;
+      root.querySelector('[data-action=pair-out]').click();
+      await waitFor(()=>!!root.querySelector('[name=confirmPairAccess]'));
+      root.querySelector('[data-action=create-pair-code]').click();
+      check(!root.querySelector('textarea[aria-label="Geheime koppelcode"]'),'pair without consent');
+      root.querySelector('[name=confirmPairAccess]').checked=true;
+      root.querySelector('[data-action=create-pair-code]').click();
+      await waitFor(()=>!!root.querySelector('textarea[aria-label="Geheime koppelcode"]'));
+      const field=root.querySelector('textarea[aria-label="Geheime koppelcode"]'),qr=root.querySelector('[data-pair-qr]');
+      check(field.value.startsWith('PWA-CORE-PAIR-3:')&&qr?.src.startsWith('data:image/'),'pair code or local QR missing');
+      const decoder=await import('/js/core/pair.js');
+      const decoded=await decoder.openFullPairingCode({payload:field.value,context:prefix,transport:'text'});
+      check(decoded.syncConfig.path===previousPath,'pair DOM code wrong target');
+      const staleCopy=root.querySelector('[data-action=copy-pair-code]');
+      window.dispatchEvent(new Event('pagehide'));check(field.value===''&&!qr.hasAttribute('src')&&!root.querySelector('[data-pair-qr]'),'pair secret persisted after privacy');
+      staleCopy.click();check(gets===beforeHost,'pair display contacted remote');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      const resetForm=async()=>{
+        root.querySelector('[data-action=reset]').click();
+        await waitFor(()=>!!root.querySelector('[data-action=confirm-reset]'));
+      };
+      await resetForm();
+      root.querySelector('[data-action=confirm-reset]').click();
+      check(!!root.querySelector('[name=resetWord]'),'reset without consent');
+      root.querySelector('[data-action=reset-recovery]').click();
+      await waitFor(()=>savedRecovery!==null&&root.textContent.includes('Controleer zelf'));
+      check(savedRecovery.name==='kluis-voor-reset.json'&&!savedRecovery.text.includes('Paired historical content'),'reset recovery not encrypted');
+      const recovery=createVault({...opts,storagePrefix:'d33-reset-ui-recovery',storage:memory()});
+      try{await recovery.importEnvelope(JSON.parse(savedRecovery.text),pw);check(recovery.getData().text==='Paired historical content','reset backup lost contents');}
+      finally{await recovery.dispose();}
+      root.querySelector('[data-action=cancel-reset]').click();
+      check(root.textContent.includes('Reset geannuleerd.'),'reset cancellation absent');
+      root.querySelector('[data-action=reveal]').click();await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      await resetForm();
+      const staleReset=root.querySelector('[data-action=confirm-reset]'),staleWord=root.querySelector('[name=resetWord]');
+      root.querySelector('[name=confirmLocalReset]').checked=true;staleWord.value='WISSEN';
+      window.dispatchEvent(new Event('pagehide'));check(staleWord.value==='' ,'stale reset text retained');
+      staleReset.click();window.dispatchEvent(new Event('pageshow'));
+      await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      await resetForm();root.querySelector('[name=confirmLocalReset]').checked=true;
+      root.querySelector('[name=resetWord]').value='WISSEN';
+      root.querySelector('[data-action=confirm-reset]').click();
+      await waitFor(()=>root.textContent.includes('Lokale reset bevestigd.'));
+      check(gets===beforeHost&&!root.textContent.includes('Paired historical content'),'reset touched remote or exposed plaintext');
+      const finalState=await pairStartup.inspect();
+      check(finalState.state==='reset-tombstone'&&finalState.actions.includes('create'),'reset UI did not leave explicit tombstone');
+      await host.start();check(!!root.querySelector('form[data-action=create]')&&!root.querySelector('form[data-action=open]'),'reset automatically recreated vault');
+      await host.dispose();root.remove();
       const v2Prefix='d33-pair-v2',pin=newPin();
       const v2=await createPairingCode({syncConfig:github,pin,context:v2Prefix});
       await rejects(pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:'wrong'}),'WrongPasswordError');
@@ -1385,7 +1444,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

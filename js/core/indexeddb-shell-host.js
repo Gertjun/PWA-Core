@@ -52,6 +52,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,policyUnconfirmed=false;
+  let pairTimer=null,resetPrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -133,6 +134,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(input.type==='checkbox'||input.type==='radio')input.checked=false;
       else input.value='';
     }
+    for(const image of auth.querySelectorAll('[data-pair-qr]'))image.removeAttribute('src');
     auth.replaceChildren(...children);
   }
   function finishBusy(){
@@ -147,7 +149,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
-    cancelAutoSync();settingsOffer=null;
+    cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
+    if(resetPrepared){
+      const previous=resetPrepared;resetPrepared=null;
+      if(!previous.session.getStorageStatus().closed)previous.session.cancelReset(previous.confirmation);
+    }
     covered=true;privateRoot.hidden=true;retireContext();
     notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
@@ -174,10 +180,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }else if(!closing){
       if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
       auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()),
-        button('Beveiliging','security',()=>void openSecurity()));
+        button('Beveiliging','security',()=>void openSecurity()),
+        button('Lokale kluis wissen','reset',()=>void openReset()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
         button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
-        button('Verbinding instellen','connection',()=>void openConnection()));
+        button('Verbinding instellen','connection',()=>void openConnection()),
+        button('Ander apparaat koppelen','pair-out',()=>void openPairOut()));
     }
   }
   function fail(error){
@@ -207,6 +215,124 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
+  }
+  // Pairing uses the existing full-access bearer code contract. Its
+  // expiration is an app acceptance bound, not a revocation of copied keys.
+  async function openPairOut(){
+    if(!syncOptions||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Koppelmogelijkheid controleren.');
+    try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      const settings=await current.getDeviceSettings({signal:controller.signal});
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      if(!settings?.github?.token){showSessionControls('Stel eerst de synchronisatie in.');return;}
+      const captured=Object.freeze({session:current,revision:current.getStorageStatus().durableRevision});
+      settingsOffer=captured;
+      const confirm=h('input',{type:'checkbox',name:'confirmPairAccess'});
+      replaceAuth(h('p',{},'Synchroniseer eerst de laatste gegevens. De koppelcode draagt volledige toegang over.'),
+        h('p',{role:'alert'},'Deel alleen met je eigen apparaat. Maak geen screenshots. De app accepteert de code drie minuten; een gekopieerde sleutel of token blijft geldig.'),
+        h('label',{},confirm,' Ik wil bewust volledige toegang aan mijn eigen apparaat overdragen.'),
+        button('Koppelcode maken','create-pair-code',()=>{if(confirm.checked)void generatePair(captured);}),
+        button('Annuleren','cancel-pair-out',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Kluis afgeschermd.');}}),
+        button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  async function generatePair(captured){
+    if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=session;settingsOffer=null;busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    showSessionControls('Koppelcode maken.');
+    try{
+      if(current.getStorageStatus().durableRevision!==captured.revision)throw new Error('Verouderde koppeling.');
+      const pairing=await current.createPairingCode({appUrl:location.href,signal:controller.signal});
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision||Date.now()>=pairing.expiresAt)return;
+      const display=Object.freeze({session:current,revision:captured.revision,expiresAt:pairing.expiresAt});
+      settingsOffer=display;
+      const field=h('textarea',{readonly:true,rows:4,value:pairing.code,'aria-label':'Geheime koppelcode'});
+      const valid=()=>settingsOffer===display&&session===current&&!closing&&canShow()&&enforceIdle()&&Date.now()<display.expiresAt&&current.getStorageStatus().durableRevision===display.revision;
+      const retire=()=>{if(settingsOffer===display){hidePrivate();showSessionControls('Koppelcode niet meer zichtbaar.');}};
+      replaceAuth(h('p',{},'Geheime toegangscode. Alleen voor je eigen apparaat. De app accepteert de code drie minuten.'),
+        h('p',{},'Een gekopieerde sleutel of token blijft geldig. Deel geen screenshots.'),
+        pairing.qr?h('img',{src:pairing.qr,alt:'QR-code om je eigen apparaat te koppelen',dataset:{pairQr:'true'},class:'pair-qr'}):null,
+        field,
+        button('Koppelcode kopiëren','copy-pair-code',async()=>{
+          if(!valid()){retire();return;}
+          try{await navigator.clipboard.writeText(field.value);if(valid())notice.textContent='Koppelcode gekopieerd. Verwijder deze na gebruik uit je klembord.';}
+          catch{if(valid()){field.select();notice.textContent='Kopiëren niet gelukt. Selecteer de code en kopieer zelf.';}}
+        }),
+        button('Klaar','close-pair-code',retire),button('Vergrendelen','lock',()=>void lock()));
+      pairTimer=setTimeout(retire,Math.max(0,display.expiresAt-Date.now()));
+    }catch(error){if(live()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  // Reset preparation never deletes. The one-time confirmation is owned
+  // by the session and retired on cancel, privacy, lock or any other route.
+  async function openReset(){
+    if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Lokale reset voorbereiden.');
+    let prepared;
+    try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      prepared=await current.prepareReset({signal:controller.signal});
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle()){
+        current.cancelReset(prepared.confirmation);return;
+      }
+      const captured=Object.freeze({session:current,revision:prepared.revision,confirmation:prepared.confirmation});
+      resetPrepared=captured;settingsOffer=captured;
+      const check=h('input',{type:'checkbox',name:'confirmLocalReset'});
+      const word=field('Typ WISSEN om te bevestigen','resetWord','text',{autocomplete:'off',spellcheck:'false'});
+      const valid=()=>settingsOffer===captured&&resetPrepared===captured&&session===current&&!busy&&!closing&&canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
+      replaceAuth(h('p',{role:'alert'},'Wis alle kluisgegevens van deze app op DIT apparaat. Het externe bestand blijft bestaan. Niet-gesynchroniseerde wijzigingen kunnen verloren gaan.'),
+        button('Versleutelde herstelkopie bewaren','reset-recovery',async()=>{
+          if(!valid())return;
+          busy=true;
+          try{await saveRecovery('kluis-voor-reset.json',JSON.stringify(prepared.recoveryEnvelope,null,2));
+            if(settingsOffer===captured&&canShow())notice.textContent='Controleer zelf of de herstelkopie is opgeslagen.';}
+          catch{if(settingsOffer===captured&&canShow())notice.textContent='Herstelkopie niet bevestigd.';}
+          finally{finishBusy();}
+        }),
+        h('label',{},check,' Ik heb mijn herstelkopie gecontroleerd of kies bewust geen herstelkopie te bewaren. Ik wil alleen deze lokale kluis wissen.'),
+        word.element,
+        button('Lokale kluis definitief wissen','confirm-reset',()=>{if(valid()&&check.checked&&word.input.value==='WISSEN')void confirmLocalReset(captured);}),
+        button('Annuleren','cancel-reset',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Reset geannuleerd. Kluis behouden.');}}),
+        button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){
+      if(prepared)current.cancelReset(prepared.confirmation);
+      if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}
+    }finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  async function confirmLocalReset(captured){
+    if(resetPrepared!==captured||settingsOffer!==captured||busy||closing||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=session;resetPrepared=null;settingsOffer=null;busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Lokale kluis wissen.');
+    let locking,message='';
+    try{
+      if(current.getStorageStatus().durableRevision!==captured.revision)throw new Error('Verouderde resetbevestiging.');
+      await current.confirmReset(captured.confirmation,{confirmed:true,signal:controller.signal});
+      if(!controller.signal.aborted&&canShow())message='Lokale reset bevestigd. Controleer de kluisstatus voordat je opnieuw begint.';
+    }catch(error){
+      if(!controller.signal.aborted&&canShow())message='Reset niet bevestigd. Controleer de actuele kluisstatus; er wordt niets automatisch opnieuw aangemaakt.';
+    }finally{
+      if(!current.getStorageStatus().closed)current.cancelReset(captured.confirmation);
+      locking=lock();
+      if(attempt===controller)attempt=null;
+      finishBusy();
+    }
+    await locking;
+    if(!session&&canShow()&&message)notice.textContent=message;
   }
   // Security offers belong to one authenticated, durable revision. The
   // app context never receives password operations or key material.
