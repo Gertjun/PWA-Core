@@ -716,6 +716,72 @@ try{
       const finalPasskey=await openWithPasskey({});
       check(finalPasskey.getData().text==='Passkey migration','cancelled open lost access');
       await finalPasskey.close();
+      // Same real encrypted vault through actual security controls.
+      const root=document.createElement('main');document.body.append(root);
+      let rendered=0,ctx;
+      const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(opts),
+        initialData:()=>({schema:1,text:'Never recreate'}),
+        render(node,current){ctx=current;rendered++;node.textContent=current.data.text;}});
+      const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Security DOM timeout');};
+      const open=async(password)=>{
+        await host.start();
+        const form=root.querySelector('form[data-action=open]');form.elements.password.value=password;form.requestSubmit();
+        await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      };
+      const security=async()=>{
+        root.querySelector('[data-action=security]').click();
+        await waitFor(()=>!!root.querySelector('form[data-action=change-password]'));
+        return root.querySelector('form[data-action=change-password]');
+      };
+      await open('Synthetic changed passkey password');
+      let form=await security();
+      const fill=(form,current,next,confirm=next)=>{form.elements.current.value=current;form.elements.next.value=next;form.elements.confirm.value=confirm;};
+      fill(form,'Synthetic changed passkey password','Synthetic host password','Mismatch');
+      form.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(form.elements.current.value===''&&form.elements.next.value===''&&root.textContent.includes('minimaal'),'mismatch not refused or passwords retained');
+      fill(form,'Wrong synthetic password','Synthetic host password');
+      form.requestSubmit();await waitFor(()=>root.textContent.includes('Het wachtwoord is onjuist.'));
+      form=await security();
+      fill(form,'Synthetic changed passkey password','Synthetic host password');
+      window.dispatchEvent(new Event('pagehide'));
+      check(form.elements.current.value===''&&form.elements.next.value==='','retired password form retained values');
+      form.dispatchEvent(new Event('submit',{cancelable:true}));
+      window.dispatchEvent(new Event('pageshow'));await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      form=await security();fill(form,'Synthetic changed passkey password','Synthetic host password');
+      form.requestSubmit();await waitFor(()=>root.textContent.includes('Wachtwoord lokaal gewijzigd.'));
+      check(!root.textContent.includes('Passkey migration'),'password change did not lock');
+      await rejects(openIndexedVaultSession({...opts,password:'Synthetic changed passkey password'}),'WrongPasswordError');
+      await host.start();root.querySelector('[data-action=passkey]').click();
+      await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      await security();
+      root.querySelector('[data-action=disable-passkey]').click();
+      check(!!root.querySelector('form[data-action=change-password]'),'unconfirmed passkey removal');
+      root.querySelector('[name=disablePasskey]').checked=true;
+      root.querySelector('[data-action=disable-passkey]').click();
+      await waitFor(()=>root.textContent.includes('Passkey-ontgrendeling op dit apparaat uitgeschakeld.'));
+      await rejects(openWithPasskey({}),'Error');
+      await open('Synthetic host password');await security();
+      root.querySelector('[data-action=existing-passkey]').click();
+      await waitFor(()=>root.textContent.includes('Passkey ingesteld op dit apparaat.'));
+      await host.start();root.querySelector('[data-action=passkey]').click();
+      await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
+      await security();
+      root.querySelector('[name=disablePasskey]').checked=true;root.querySelector('[data-action=disable-passkey]').click();
+      await waitFor(()=>root.textContent.includes('Passkey-ontgrendeling op dit apparaat uitgeschakeld.'));
+      await open('Synthetic host password');await security();
+      // Mock WebAuthn callback causes a privacy transition before publication.
+      hook=()=>window.dispatchEvent(new Event('pagehide'));
+      try{
+        root.querySelector('[data-action=new-passkey]').click();
+        await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
+      }finally{hook=null;window.dispatchEvent(new Event('pageshow'));}
+      check(localStorage.getItem(keyName)===null&&!root.textContent.includes('Passkey migration'),'cancelled enrollment published credential or exposed data');
+      await open('Synthetic host password');await security();
+      root.querySelector('[data-action=new-passkey]').click();
+      await waitFor(()=>root.textContent.includes('Passkey ingesteld op dit apparaat.'));
+      const afterSecurity=await openWithPasskey({});
+      check(afterSecurity.getData().text==='Passkey migration'&&(await afterSecurity.getDeviceSettings()).keep==='synthetic passkey setting','security UI lost data or settings');
+      await afterSecurity.close();await host.dispose();root.remove();
     }finally{
       if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
     }
@@ -1319,7 +1385,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

@@ -173,7 +173,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       auth.append(h('p',{role:'alert'},'Werk de app bij voordat je de kluis opnieuw toont of synchroniseert.'));
     }else if(!closing){
       if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
-      auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()));
+      auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()),
+        button('Beveiliging','security',()=>void openSecurity()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
         button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
         button('Verbinding instellen','connection',()=>void openConnection()));
@@ -206,6 +207,84 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
+  }
+  // Security offers belong to one authenticated, durable revision. The
+  // app context never receives password operations or key material.
+  async function openSecurity(){
+    if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Beveiligingsinstellingen controleren.');
+    try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      await current.flush({signal:controller.signal});
+      if(controller.signal.aborted||session!==current||!canShow()||!enforceIdle())return;
+      const captured=Object.freeze({session:current,revision:current.getStorageStatus().durableRevision});
+      const enrolled=current.isPasskeyEnrolled();
+      const fields=[field('Huidig wachtwoord','current','password',{required:true,autocomplete:'current-password'}),
+        field('Nieuw wachtwoord','next','password',{required:true,minlength:minPasswordLength,autocomplete:'new-password'}),
+        field('Herhaal nieuw wachtwoord','confirm','password',{required:true,autocomplete:'new-password'})];
+      const form=h('form',{class:'stack',dataset:{action:'change-password'}},fields.map(f=>f.element),
+        h('button',{type:'submit',class:'btn btn-primary'},'Wachtwoord wijzigen'));
+      settingsOffer=captured;
+      const valid=()=>settingsOffer===captured&&!busy&&!closing&&canShow()&&enforceIdle();
+      form.addEventListener('submit',event=>{
+        event.preventDefault();if(!valid())return;
+        const values=Object.fromEntries(fields.map(({input})=>[input.name,input.value]));
+        for(const {input} of fields)input.value='';
+        if(!values.current||values.next.length<minPasswordLength||values.next!==values.confirm){
+          notice.textContent='Vul je huidige wachtwoord in en herhaal een nieuw wachtwoord van minimaal '+minPasswordLength+' tekens.';return;
+        }
+        void changeSecurity(captured,'password',values);
+      });
+      const passkeys=h('section',{'aria-label':'Passkeybeheer'},h('p',{},enrolled?'Passkey op dit apparaat ingesteld.':'Geen passkey op dit apparaat ingesteld.'));
+      if(enrolled){
+        const confirmed=h('input',{type:'checkbox',name:'disablePasskey'});
+        passkeys.append(h('label',{},confirmed,' Ik weet mijn wachtwoord en wil passkey-ontgrendeling op dit apparaat uitschakelen.'),
+          button('Passkey uitschakelen','disable-passkey',()=>{if(valid()&&confirmed.checked)void changeSecurity(captured,'disable');}));
+      }else{
+        passkeys.append(button('Nieuwe passkey instellen','new-passkey',()=>{if(valid())void changeSecurity(captured,'new');}),
+          button('Bestaande passkey koppelen','existing-passkey',()=>{if(valid())void changeSecurity(captured,'existing');}));
+      }
+      replaceAuth(h('p',{},'Beveiliging. Na een geslaagde wijziging wordt de kluis vergrendeld.'),form,passkeys,
+        button('Annuleren','cancel-security',()=>{if(settingsOffer===captured){settingsOffer=null;showSessionControls('Kluis afgeschermd.');}}),
+        button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){if(!controller.signal.aborted&&canShow()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  async function changeSecurity(captured,action,values){
+    if(settingsOffer!==captured||busy||closing||updateRequired||policyUnconfirmed||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=session;settingsOffer=null;busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
+    showSessionControls('Beveiligingswijziging uitvoeren.');
+    let locking=null,message='';
+    try{
+      if(current.getStorageStatus().durableRevision!==captured.revision)
+        throw new Error('Verouderde beveiligingsinstellingen.');
+      if(action==='password')await current.changePassword(values.current,values.next,{signal:controller.signal});
+      else await current.changePasskey(action,{signal:controller.signal});
+      if(live())message=action==='password'?'Wachtwoord lokaal gewijzigd. Ontgrendel opnieuw en synchroniseer om de wijziging te delen.':
+        action==='disable'?'Passkey-ontgrendeling op dit apparaat uitgeschakeld. De passkey in je wachtwoordbeheer is niet verwijderd.':
+        'Passkey ingesteld op dit apparaat. Ontgrendel opnieuw.';
+      locking=lock();
+    }catch(error){
+      const status=current.getStorageStatus();
+      if(!live()||status.pending||status.blocked||status.durableRevision!==captured.revision)locking=lock();
+      else message=errorText(error);
+    }finally{
+      if(values){values.current='';values.next='';values.confirm='';}
+      if(attempt===controller)attempt=null;
+      finishBusy();
+      if(session===current&&!lockRequest){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
+    }
+    if(locking){
+      await locking;
+      if(!session&&canShow()&&message)notice.textContent=message;
+    }
   }
   // Device policy settings are deliberately independent of the remote
   // connection form. No network request or automatic synchronization.
