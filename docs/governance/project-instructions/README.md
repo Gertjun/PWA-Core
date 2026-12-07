@@ -12,9 +12,11 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 | [Games-Backlog](Games-Backlog.md) | 3970 | 3970 |
 | [MW4-CAMO](MW4-CAMO.md) | 3945 | 3945 |
 | [Films-Series-Backlog](Films-Series-Backlog.md) | 4264 | 4264 |
-| [Project-Tracker](Project-Tracker.md) | 4088 | 4088 |
+| [Project-Tracker](Project-Tracker.md) | 7065 | 7065 |
 | [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 4496 | 4496 |
 
 Correctie na onafhankelijke beoordeling 6 december: alle elf navigatieverwijzingen wijzen naar `governance/development-coordination-consolidated`, niet naar een formeel aangewezen norm. Oorspronkelijke lengtegegevens blijven in historische commits. Volledige lokale eigenaarreview en actuele oude ChatGPT-instructies blijven afzonderlijke acceptatiepoorten; geen installatie of vervanging uitgevoerd.
 
 Vervolg bronvergelijking 6 december: expliciet uniek sessielabel en scope in bestaande overdrachtsregels; IMP-besluiten bij Energie/Vaste Lasten/Games onderscheiden van gelijkgenummerde lokale besluiten. Geen nieuwe norm of bevoegdheid. Alle lengtes opnieuw gemeten, volledige lokale eigenaarreview blijft open.
+
+7 december 2026: [PT-eigenaarreview CORRECTIE VEREIST](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7483664444) op 0b217e84255e6dc1504d4ecbdd6eda5e3e6452af verwerkt in PT-concept en trace. PT 7065 codepoints / 7065 UTF-16 incl. LF (was 4088); boven 4500-streefgrens om harde eisen te behouden, onder 8000. Andere tien teksten ongewijzigd. Eerst lokale en onafhankelijke herbeoordeling van opvolgcommit, daarna expliciet opdrachtgeverakkoord vóór installatie. Geen centrale AC-C5 PASS of normaanwijzing.
