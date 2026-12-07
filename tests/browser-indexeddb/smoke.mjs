@@ -614,8 +614,39 @@ try{
     try{Date.now=()=>then+600000;window.dispatchEvent(new Event('pageshow'));}finally{Date.now=realNow;}
     await waitFor(()=>rendered===count+1);
     check(root.textContent.includes('Idle private fixture'),'disabled idle policy locked');
+    // The complete event fires after durable commit but before the host
+    // receives the acknowledgement. A stale cached idle policy must not
+    // survive hide/show even if the IDB transaction cannot be aborted.
+    const realTransaction=IDBDatabase.prototype.transaction;
+    let interrupted=0;
+    function interruptNextPolicyCommit(){
+      IDBDatabase.prototype.transaction=function(stores,mode,...args){
+        const tx=realTransaction.call(this,stores,mode,...args);
+        if(mode==='readwrite'){
+          IDBDatabase.prototype.transaction=realTransaction;
+          tx.addEventListener('complete',()=>{
+            interrupted++;window.dispatchEvent(new Event('pagehide'));
+            window.dispatchEvent(new Event('pageshow'));
+            check(!root.textContent.includes('Idle private fixture'),'policy commit race revealed data');
+          },{once:true});
+        }
+        return tx;
+      };
+    }
+    policy=await policyForm();policy.elements.autoLockMinutes.value='5';
+    try{interruptNextPolicyCommit();policy.requestSubmit();
+      await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
+    }finally{IDBDatabase.prototype.transaction=realTransaction;}
+    check(interrupted===1,'form policy commit interruption missing');
+    await open();check((await ctx.getDeviceSettings()).autoLockMinutes===5,'committed form policy lost');
+    try{interruptNextPolicyCommit();
+      await rejects(ctx.setDeviceSettings({...savedPolicy,autoLockMinutes:0}),'IndexedVaultStorageError','SESSION_REQUIRED');
+      await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
+    }finally{IDBDatabase.prototype.transaction=realTransaction;}
+    check(interrupted===2,'app policy commit interruption missing');
+    await open();check((await ctx.getDeviceSettings()).autoLockMinutes===0,'committed app policy lost');
     // Re-enable with a short real timer. Synthetic key events may not extend it.
-    await ctx.setDeviceSettings({...savedPolicy,__pwaAppSettingsV1:savedPolicy.__pwaAppSettingsV1,autoLockMinutes:0.025});
+    await ctx.setDeviceSettings({...savedPolicy,autoLockMinutes:0.025});
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
     await waitFor(()=>root.textContent.includes('Kluis vergrendeld.'));
     check(!root.textContent.includes('Idle private fixture'),'idle timer left plaintext');
@@ -1288,7 +1319,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: een nog niet aan de actuele sessie bevestigde apparaatbeleidsmutatie blokkeert reveal; bij onzeker resultaat nieuwe authenticatie vereist.
+
 - D33: afgeschermde revisiegebonden apparaatinstellingen voor idlelock en foreground auto-sync; patch zonder netwerk en behoud andere settings.
 
 - D33: begrensde opt-in foreground auto-sync na duurzame appmutatie; sessie-/contextgeneratie, quiescence en privacy/lock-intrekking, geen polling of automatische retry.

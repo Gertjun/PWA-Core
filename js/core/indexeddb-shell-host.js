@@ -51,9 +51,28 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
-  let autoTimer=null,autoEpoch=0,autoEnabled=false;
+  let autoTimer=null,autoEpoch=0,autoEnabled=false,policyUnconfirmed=false;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
+  }
+  function beginPolicyWrite(current){
+    if(session!==current||closing)throw new Error('Geen actuele sessie.');
+    policyUnconfirmed=true;cancelAutoSync();
+    return current.getStorageStatus().durableRevision;
+  }
+  function confirmPolicyWrite(current,settings){
+    if(session!==current||closing)return;
+    policyUnconfirmed=false;applySyncSettings(current,settings);installIdle(current,settings?.autoLockMinutes);
+  }
+  function unconfirmedPolicyWrite(current,revision,active){
+    if(session!==current||closing)return;
+    const status=current.getStorageStatus();
+    // An ordinary rejected mutation with unchanged healthy revision in the
+    // same active scope did not replace policy. Otherwise require fresh auth.
+    if(active&&canShow()&&!status.closed&&!status.busy&&!status.pending&&!status.blocked&&status.durableRevision===revision){
+      policyUnconfirmed=false;return;
+    }
+    void lock();
   }
   function applySyncSettings(current,settings){
     if(session!==current||closing)return;
@@ -61,9 +80,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function scheduleAutoSync(current){
     cancelAutoSync();
-    if(!syncDelayMs||!autoEnabled||!owner||session!==current||covered||closing||busy||updateRequired||!canShow()||!enforceIdle())return;
+    if(!syncDelayMs||!autoEnabled||policyUnconfirmed||!owner||session!==current||covered||closing||busy||updateRequired||!canShow()||!enforceIdle())return;
     const context=owner,generation=autoEpoch;
-    const valid=()=>generation===autoEpoch&&session===current&&owner===context&&autoEnabled&&!covered&&!closing&&!busy&&!updateRequired&&canShow()&&navigator.onLine&&enforceIdle();
+    const valid=()=>generation===autoEpoch&&session===current&&owner===context&&autoEnabled&&!policyUnconfirmed&&!covered&&!closing&&!busy&&!updateRequired&&canShow()&&navigator.onLine&&enforceIdle();
     autoTimer=setTimeout(()=>{
       autoTimer=null;
       if(!valid())return;
@@ -232,16 +251,17 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const controller=new AbortController();attempt=controller;
     const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
     showSessionControls('Apparaatinstellingen opslaan.');
-    let message='';
+    let message='',revision=null;
     try{
       if(current.getStorageStatus().durableRevision!==captured.revision)
         throw new Error('Verouderde apparaatinstellingen.');
+      revision=beginPolicyWrite(current);
       const saved=await current.updateDeviceSettings(previous=>({...previous,...patch}),{signal:controller.signal});
       if(live()){
-        applySyncSettings(current,saved);installIdle(current,saved?.autoLockMinutes);
+        confirmPolicyWrite(current,saved);
         message='Apparaatinstellingen opgeslagen.';
-      }
-    }catch(error){if(live())message='Apparaatinstellingen niet bevestigd. Controleer de opslag.';}
+      }else unconfirmedPolicyWrite(current,revision,false);
+    }catch(error){if(revision!==null)unconfirmedPolicyWrite(current,revision,live());if(live())message='Apparaatinstellingen niet bevestigd. Controleer de opslag.';}
     finally{
       if(attempt===controller)attempt=null;
       finishBusy();
@@ -309,7 +329,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const controller=new AbortController();attempt=controller;
     const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
     showSessionControls('Verbinding controleren.');
-    let message='';
+    let message='',revision=null;
     try{
       if(current.getStorageStatus().durableRevision!==captured.revision)
         throw new Error('Verouderde verbindingsinstellingen.');
@@ -325,11 +345,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
       }
       if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      revision=beginPolicyWrite(current);
       const saved=await current.updateDeviceSettings(settings=>({...settings,github}),{signal:controller.signal});
-      if(live())applySyncSettings(current,saved);
+      if(live())confirmPolicyWrite(current,saved);else unconfirmedPolicyWrite(current,revision,false);
       if(live())message=github?'Verbinding opgeslagen. Synchroniseer bewust via Nu synchroniseren.':
         'Verbinding verwijderd. Het externe bestand is niet gewijzigd.';
     }catch(error){
+      if(revision!==null)unconfirmedPolicyWrite(current,revision,live());
       if(live())message='Verbinding niet bevestigd. Controleer de instellingen en opslag.';
     }finally{
       if(attempt===controller)attempt=null;
@@ -392,7 +414,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(session)showSessionControls(closing?'De kluis blijft afgeschermd.':'Kluis afgeschermd.');
       return;
     }
-    if(!session||closing||updateRequired||!canShow())throw new Error('Geen actuele sessie.');
+    if(!session||closing||updateRequired||policyUnconfirmed||!canShow())throw new Error('Geen actuele sessie.');
     // First retire the old app capability. Render while the DOM is hidden.
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
@@ -401,7 +423,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       onStorageFault:error=>storageFault(error,current),
       onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
       onDataCommitted:()=>scheduleAutoSync(current),
-      onSettingsCommitted:settings=>{installIdle(current,settings?.autoLockMinutes);applySyncSettings(current,settings);}});
+      onSettingsStarted:()=>beginPolicyWrite(current),
+      onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
+      onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
     try{
       owner.activate();
       const result=render(privateRoot,owner.ctx);
@@ -414,13 +438,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
-    if(!binding||closing||busy||updateRequired||!canShow()||!enforceIdle())return;
+    if(!binding||closing||busy||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
-    session=opened;autoEnabled=false;cancelAutoSync();
+    session=opened;autoEnabled=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&canShow()&&enforceIdle(),
+      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
       abortRequests:()=>retireContext(),onError:fail});
   }
   function lock(){
