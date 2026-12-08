@@ -104,3 +104,17 @@ GOV-P05 bevestigd, zie [besluit](PROGRAMMA-EN-NULMETING.md#gov-p05--opdrachtgeve
 ## Gerichte zoektocht ontbrekende bronbestanden — 8 december 2026
 
 Na WP5-acceptatie opnieuw gericht gezocht in toegankelijke eerdere gesprekken en beschikbare project-/Library-bestanden naar de volledige daadwerkelijk bestaande live teksten van Crypto, Energie, VL en MW4 en naar ui-ux-richtlijnen.md, html-best-practices.md en externe Claude-kopieën. Geen volledige verifieerbare live tekst, originele externe richtlijn of opvolgreview die de bestaande NOT RUN sluit, aangetroffen. Beschikbare lokale reviews en kandidaatteksten zijn geen bewijs van de volledige oude live instellingen. CT-I15, EV-N01/02, VL-R20/21, MW4-I15/16 en GB-N01/02 blijven NOT RUN; overige externe beperkingen en IR08 blijven open. Games oude live set NVT. Geen nieuwe instructieblob of installatie, geen fictieve PASS. Volgende noodzakelijke input: vier volledige huidige live teksten (of expliciet bevestigde afwezigheid van oude instructies) voor lokale vergelijking; originele externe bronnen of afzonderlijke opdrachtgeverbeslissing volgens bestaande IR08-route. Buiten gebruik verklaren betreft externe kopieën, niet automatisch de onderliggende harde UX/HTML- of veiligheidscriteria. Behoud alle 33 lokale PASS en centrale drie positieve bronvergelijkingen; alleen concrete ontbrekende harde regels/regressies corrigeren. Geen nieuwe werkpakketten of versoepeling.
+
+## Opdrachtgever verduidelijkt afwezigheid van oude live instructies — 8 december 2026
+
+Opdrachtgever bevestigt expliciet in Governance-chat: "De 4 projecten waar je om vroeg hebben nog geen instructies gekregen". Dit betreft Cryptotracker, Energieverbruik, Vaste Lasten en MW4 CAMO. Eerdere veronderstelling dat deze vier bestaande projecten een oude live instructieset hadden, is daarmee gecorrigeerd. Voor die vier is de vergelijking met een oude live set niet van toepassing (NVT op grond van opdrachtgeverbevestiging, niet een technisch uitgevoerde vergelijking of PASS). Games Backlog was al als nieuw project zonder oude set geregistreerd. Geen rechtstreeks uitlezen van projectinstellingen geclaimd.
+
+| Bevinding | Live deel | Extern brondeel |
+|---|---|---|
+| CT-I15 | NVT | NOT RUN |
+| EV-N01 / EV-N02 | EV-N01 NVT | EV-N02 NOT RUN |
+| VL-R20 / VL-R21 | VL-R20 NVT | VL-R21 NOT RUN |
+| MW4-I15 / MW4-I16 | MW4-I15 NVT | MW4-I16 NOT RUN |
+| GB-N01 / GB-N02 | Oude live set reeds NVT | Beide NOT RUN |
+
+CT-I15 is een samengestelde bevinding en blijft open voor het externe brondeel; geen volledige PASS. Overige externe bronbeperkingen en IR08 blijven open; de oorspronkelijke lokale GitHub-afspraken, HTML/UX-, veiligheids- en acceptatiecriteria blijven ongewijzigd. Geen externe kopie buiten gebruik verklaard. De 33 eerder positieve correcties en elf instructieblobs behouden, geen instructie gewijzigd of geïnstalleerd. Afzonderlijke onafhankelijke toets moet deze statuscorrectie bevestigen en de resterende externe bronbeperkingen tegen de bestaande criteria beoordelen; geen eigen AC-C5 PASS.

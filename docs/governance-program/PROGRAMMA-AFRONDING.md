@@ -38,3 +38,7 @@ WP5 formeel geaccepteerd op 6c866cf7e967a6fa4db00d633e1d1978c0087caf / 68ce696c8
 4. WP7: bestaande integrale eindcontrole op exacte opvolgcommit/tree met voorafgaande vereiste acceptaties; behoud normen/afwijkingen, links, trace, scope, onderhoud en installatie-/integratieplan. Geen automatische aanwijzing, installatie, merge, release of publicatie. Geen afhankelijkheid van technische afronding D33/multipart/apps.
 
 Voorbereiding WP7 binnen verleende autorisatie; geen nieuwe WP of herweging. De huidige opvolgregistratie is auteurswerk, geen onafhankelijke review van zichzelf.
+
+## Actualisatie resterende bronpoort
+
+De opdrachtgever bevestigt dat Crypto, Energie, VL en MW4 nog geen live projectinstructies hebben gekregen. Voor deze vier en Games bestaat geen oude live set om mee te vergelijken; NVT volgens [opdrachtgeverbevestiging en trace](COORDINATION-INSTRUCTION-TRACE.md#opdrachtgever-verduidelijkt-afwezigheid-van-oude-live-instructies--8-december-2026). De eerdere vraag vier volledige oude teksten aan te leveren vervalt. Externe Claude/HTML/UX-bronnen en IR08 blijven afzonderlijke open bewijsbeperkingen. Beoordeel resterende bronpoorten volgens bestaande criteria; geen impliciete buitengebruikverklaring, normaanwijzing, installatie of acceptatie. AC-C1 bewijs reeds aangevuld; bundel gerichte onafhankelijke opvolgtoets C1/C5/C6 en WP6 wanneer overige bronkwesties zijn behandeld. WP7 volgt de vereiste acceptaties.
