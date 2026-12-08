@@ -32,9 +32,9 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync,restorePreview=false,navigation}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,navigation}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
-    typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
+    typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
@@ -192,6 +192,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(covered)auth.append(button('Opnieuw tonen','reveal',()=>void reveal()));
       auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()),
         button('Beveiliging','security',()=>void openSecurity()),
+        button('Back-up','backup-menu',()=>openBackup()),
         button('Lokale kluis wissen','reset',()=>void openReset()));
       if(restorePreview)auth.append(button('Back-up samenvoegen','restore-preview',()=>openRestorePreview()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
@@ -227,6 +228,46 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
+  }
+  function openBackup(){
+    if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked||status.busy||(owner&&!owner.isIdle()))return;
+    binding?.hide();hidePrivate();
+    const captured=Object.freeze({session:current,revision:status.durableRevision});
+    settingsOffer=captured;
+    const valid=()=>settingsOffer===captured&&session===current&&!busy&&!closing&&!updateRequired&&
+      canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
+    replaceAuth(h('p',{},'Bewaar een versleutelde kopie van de bevestigde kluis. Apparaatinstellingen en passkeys worden niet geëxporteerd.'),
+      button('Versleutelde back-up bewaren','save-backup',()=>{if(valid())void exportBackup(captured);}),
+      restorePreview?button('Back-up samenvoegen','backup-restore',()=>{if(valid())openRestorePreview();}):null,
+      button('Annuleren','cancel-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Back-up geannuleerd.');}}),
+      button('Vergrendelen','lock',()=>void lock()));
+  }
+  async function exportBackup(captured){
+    if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=captured.session,controller=new AbortController();
+    busy=true;attempt=controller;settingsOffer=null;
+    const live=()=>session===current&&!closing&&!updateRequired&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    replaceAuth(h('p',{},'Versleutelde back-up voorbereiden.'),button('Vergrendelen','lock',()=>void lock()));
+    let message='';
+    try{
+      await Promise.all([...draining]);
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      const backup=await current.readBackup({signal:controller.signal});
+      if(!live()||backup.revision!==captured.revision||current.getStorageStatus().durableRevision!==backup.revision)return;
+      // Do not retry or report a download as confirmed by the file picker.
+      await saveBackup('kluis-backup.json',backup.text);
+      if(live())message='Controleer zelf of je de versleutelde back-up hebt opgeslagen.';
+    }catch(error){if(live())message=errorText(error);}
+    finally{
+      if(attempt===controller)attempt=null;
+      finishBusy();
+      if(session===current&&!closing&&!lockRequest&&canShow()){
+        showSessionControls('Kluis afgeschermd.');
+        if(message&&live())notice.textContent=message;
+      }
+    }
   }
   function openRestorePreview(){
     if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
@@ -721,7 +762,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const openSettings=(page)=>{
       if(page==='security')return void openSecurity();
       if(page==='sync'&&syncOptions)return void openConnection();
-      if(page==='backup'&&restorePreview)return openRestorePreview();
+      if(page==='backup')return openBackup();
       auth.querySelector('[data-action=device-policy]')?.focus();
     };
     const ui={

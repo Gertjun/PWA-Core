@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: normale versleutelde back-up in deelhost leest uitsluitend de bevestigde envelop; herstelpreview opt-in en pending-recovery blijven gescheiden.
+
 - D33: een onverwachte controllerwissel trekt de oude IndexedDB-host in zonder automatische reload of pending-discard; herstel blijft beschikbaar.
 
 - D33: afzonderlijke IndexedDB-updatebinding biedt expliciete service-workerupdate na bevestigde kluissluiting, status en controllergebonden versiecontrole; normale app-entry nog niet aangesloten.

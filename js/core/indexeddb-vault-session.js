@@ -468,10 +468,18 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   const getData=()=>{requireReady();return core.getData();};
   const getEnvelope=()=>{requireReady();return core.getEnvelope();};
+  // Regular backup is the exact authenticated durable envelope, not a
+  // newly encrypted memory recovery snapshot or a device-settings export.
+  function readBackup({signal}={}){
+    return readOperation(()=>{
+      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+      return Object.freeze({revision:durable.revision,text:durable.snapshot.envelope});
+    },signal);
+  }
   const getStorageStatus=()=>({durableRevision:durable.revision,closed,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
-  return Object.freeze({getData,getEnvelope,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+  return Object.freeze({getData,getEnvelope,readBackup,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
