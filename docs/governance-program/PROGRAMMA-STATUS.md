@@ -175,3 +175,6 @@ Alle acht applicatiereviews ontvangen (Games GitHub-review vanuit Governance; la
 
 ## Inhoudelijke lokale correctieronde afgesloten — 8 december 2026
 8/8 applicaties inhoudelijk lokaal akkoord; 33/33 gebundelde correcties PASS, VL-I04 definitief lokaal PASS (19/0/2 NOT RUN). [Exacte bronnen](COORDINATION-AUDIT-CORRECTIONS.md#afsluiting-inhoudelijke-lokale-correctieronde--8-december-2026). Geen verdere inhoudelijke appreview zonder concrete regressie; ontbrekende live/externe bronvergelijkingen en centrale drie sets blijven open. WP-C C1/C2/C5/C6, WP5 R05/acceptatie, WP6 GOV-P05/acceptatie, WP7 onafhankelijke eindcontrole/acceptatie open. Formele 60% ongewijzigd. Geen normaanwijzing, installatie of nieuwe autorisaties.
+
+## GOV-P05 akkoord en centrale reviewvoorbereiding
+Organisatorische keuze formeel bevestigd door opdrachtgever (8 december): negen projecten, elf instructiesets; geen aparte Core/Template-projecten nu. [Besluit](PROGRAMMA-EN-NULMETING.md#gov-p05--opdrachtgeverbesluit-8-december-2026). Acht app-instructies lokaal akkoord, 33/33 correcties PASS; ongewijzigd. Centrale Core/Template expliciete lokale bronregels aangevuld, ter onafhankelijke review, Governance ongewijzigd. Geen volledige live-bronvergelijking vier apps, externe bronnen/IR08, C1/C2/C5/C6, WP5 R05/acceptatie, WP6/WP7 open. Formele 60% en bestaande gewichten ongewijzigd.

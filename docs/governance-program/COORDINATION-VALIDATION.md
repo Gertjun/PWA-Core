@@ -79,3 +79,6 @@ Basis 45f9a2a8dfeed1f7c569590eb98c2815a5107fc1 / 4637518ad36fc5b05c06f230784eeda
 
 ## Afsluitende registratie lokale correcties
 Basis 108cd479ff841332e11e2f43dc7cdce76046bb44 / 5cbada71107a377c77453403f2586010cb09d3e5; recursieve GitHub-tree niet truncated en acht app-instructieblobs exact gelijk aan lokale reviewrefs. VL-I04 onafhankelijk lokaal PASS, 25 tekens toegevoegd ten opzichte van vorige blob, 7425 Unicode/UTF-16 volgens lokale herreview en eerdere auteursreadback. 33/33 correcties PASS, alle acht inhoudelijk lokaal akkoord, beperkingen open. Deze registratie beoogt uitsluitend zes Markdown-dossiers/index, geen instructieblobwijziging, runtime, CI of nieuwe acceptatie. Centrale onafhankelijke toets blijft vereist.
+
+## GOV-P05 en centrale instructievoorbereiding
+Basis 5448d1e080e2824e7f82f161034855cfa4db4492 / 857343af4989f7f6f00c31142fd1ab59f6dfe7c1. GOV-P05 expliciet akkoord geregistreerd. Twee centrale instructies aangevuld; bestaande tekst volledig behouden. PWA-Core 5753 Unicode/UTF-16 incl. LF; PWA-Template 5540 Unicode/UTF-16 incl. LF. 11/11 harde grens; geen volledige hash, v-SemVer of elf-cijferige CI-id in gewijzigde instructies. Acht appblobs en Governance ongewijzigd. Auteurcontrole, onafhankelijke centrale toets vereist. Beoogde delta uitsluitend negen Markdownpaden, geen CI of runtime. Formeel 60%.

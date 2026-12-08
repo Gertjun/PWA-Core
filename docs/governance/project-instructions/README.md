@@ -4,8 +4,8 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 | Set | Codepoints | UTF-16 |
 |---|---:|---:|
 | [Governance](Governance.md) | 4777 | 4777 |
-| [PWA-Core](PWA-Core.md) | 4259 | 4259 |
-| [PWA-Template](PWA-Template.md) | 3997 | 3997 |
+| [PWA-Core](PWA-Core.md) | 5753 | 5753 |
+| [PWA-Template](PWA-Template.md) | 5540 | 5540 |
 | [Cryptotracker](Cryptotracker.md) | 7507 | 7507 |
 | [Energieverbruik](Energieverbruik.md) | 7532 | 7532 |
 | [Vaste-Lasten](Vaste-Lasten.md) | 7425 | 7425 |
@@ -30,3 +30,5 @@ Vervolg bronvergelijking 6 december: expliciet uniek sessielabel en scope in bes
 8 december — alle acht lokale opvolgreviews ontvangen; zeven apps inhoudelijk akkoord, 32/33 gebundelde correcties PASS; VL-I04 enige gerichte tekstcorrectie open, opvolgblob 552baca1661f0ae972525feff74087dcab359045 (7425 tekens). Alle elf binnen harde grens; 2/11 binnen streefgrens. Games afzonderlijk ChatGPT-project inmiddels aangemaakt, zonder eerdere live set; geen installatiebewijs. [Reviews en beperkingen](../../governance-program/COORDINATION-AUDIT-CORRECTIONS.md#lokale-opvolgreviews--8-december-2026). Geen normaanwijzing.
 
 8 december — definitieve lokale VL-I04 PASS, alle acht apps inhoudelijk akkoord en 33/33 gebundelde correcties PASS. Alle elf instructieblobs blijven identiek aan de vorige kandidaat; 11/11 harde lengtegrens, 2/11 streefgrens. [Exacte reviews en resterende bewijsbeperkingen](../../governance-program/COORDINATION-AUDIT-CORRECTIONS.md#afsluiting-inhoudelijke-lokale-correctieronde--8-december-2026). Geen centrale AC-C5 PASS, normaanwijzing of installatie.
+
+8 december — GOV-P05 expliciet akkoord: negen projecten, elf sets; Core/Template zelfstandig inzetbaar voor toekomstig afzonderlijk akkoord, nu onder Governance met gescheiden uitvoeringsscope. Centrale auteursvergelijking Core 4259→5753, Template 3997→5540; overige negen instructies ongewijzigd, 11/11 harde grens. Geen nieuwe norm of installatie; onafhankelijke centrale review vereist.
