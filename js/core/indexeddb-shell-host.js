@@ -1,7 +1,7 @@
 // D33 development component: actual startup DOM and one authenticated
 // session host. Not the complete shared application shell or a public route.
 import {h,saveFile} from './dom.js';
-import {extractPairCode,isFullPairCode} from './pairing-ui.js';
+import {extractPairCode,isFullPairCode,takeIncomingPairCode} from './pairing-ui.js';
 import {bindIndexedVaultShellLifecycle} from './indexeddb-vault-session.js';
 import {createIndexedVaultAppContext} from './indexeddb-app-context.js';
 import {describeSync} from './sync-factory.js';
@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync,restorePreview=false}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -52,7 +52,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,policyUnconfirmed=false;
-  let pairTimer=null,resetPrepared=null;
+  let pairTimer=null,resetPrepared=null,restorePrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -150,6 +150,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function hidePrivate(){
     cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
+    if(restorePrepared){
+      restorePrepared.session.cancelRestorePreview(restorePrepared.preview);
+      restorePrepared=null;
+    }
     if(resetPrepared){
       const previous=resetPrepared;resetPrepared=null;
       if(!previous.session.getStorageStatus().closed)previous.session.cancelReset(previous.confirmation);
@@ -182,6 +186,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       auth.append(button('Apparaatinstellingen','device-policy',()=>void openDevicePolicy()),
         button('Beveiliging','security',()=>void openSecurity()),
         button('Lokale kluis wissen','reset',()=>void openReset()));
+      if(restorePreview)auth.append(button('Back-up samenvoegen','restore-preview',()=>openRestorePreview()));
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
         button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
         button('Verbinding instellen','connection',()=>void openConnection()),
@@ -215,6 +220,85 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
+  }
+  function openRestorePreview(){
+    if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    binding?.hide();hidePrivate();
+    const captured={session:current};settingsOffer=captured;
+    const file=field('Versleutelde back-up','restoreFile','file',{accept:'.json,application/json',required:true});
+    const password=field('Wachtwoord van de back-up','restorePassword','password',{autocomplete:'off',required:true});
+    const cancel=()=>{
+      if(settingsOffer!==captured)return;
+      hidePrivate();showSessionControls('Samenvoegen geannuleerd. Kluis behouden.');
+    };
+    const form=h('form',{class:'stack',dataset:{action:'prepare-restore-preview'},onSubmit:event=>{
+      event.preventDefault();
+      const selected=file.input.files[0],secret=password.input.value;
+      if(selected&&secret)void prepareRestorePreview(captured,selected,secret,cancel);
+    }},file.element,password.element,h('button',{type:'submit',class:'btn'},'Voorbeeld bekijken'),
+      button('Annuleren','cancel-restore-preview',cancel),button('Vergrendelen','lock',()=>void lock()));
+    replaceAuth(form);
+  }
+  function restoreOfferIsCurrent(captured){
+    return settingsOffer===captured&&session===captured.session&&!closing&&canShow()&&enforceIdle();
+  }
+  async function prepareRestorePreview(captured,file,password,cancel){
+    if(busy||!restoreOfferIsCurrent(captured))return;
+    const current=captured.session,controller=new AbortController();
+    busy=true;attempt=controller;
+    replaceAuth(h('p',{},'Herstelvoorbeeld voorbereiden.'),button('Vergrendelen','lock',()=>void lock()));
+    let preview;
+    try{
+      await Promise.all([...draining]);
+      if(!restoreOfferIsCurrent(captured)||controller.signal.aborted)return;
+      const revision=current.getStorageStatus().durableRevision;
+      const envelope=JSON.parse(await file.text());
+      if(!restoreOfferIsCurrent(captured)||controller.signal.aborted)return;
+      preview=await current.prepareRestorePreview(envelope,password,{signal:controller.signal});
+      if(!restoreOfferIsCurrent(captured)||controller.signal.aborted)return;
+      restorePrepared={session:current,revision,preview};
+      const list=h('dl',{});
+      for(const row of preview.summary)list.append(h('dt',{},row.label),h('dd',{},String(row.value)));
+      replaceAuth(h('p',{},'Voeg deze back-up samen met je lokale kluis. Je wachtwoord en passkey blijven behouden. Een latere synchronisatie kan meer wijzigingen toevoegen.'),
+        list,button('Back-up samenvoegen bevestigen','confirm-restore-preview',()=>void commitRestorePreview(captured)),
+        button('Annuleren','cancel-restore-preview',cancel),button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){
+      if(restoreOfferIsCurrent(captured)&&!controller.signal.aborted){
+        hidePrivate();showSessionControls('Herstelvoorbeeld niet beschikbaar.');fail(error);
+      }
+    }finally{
+      if(preview&&restorePrepared?.preview!==preview)current.cancelRestorePreview(preview);
+      if(attempt===controller)attempt=null;
+      finishBusy();
+    }
+  }
+  async function commitRestorePreview(captured){
+    if(busy||!restorePrepared||!restoreOfferIsCurrent(captured))return;
+    const {session:current,revision,preview}=restorePrepared,controller=new AbortController();
+    restorePrepared=null;busy=true;attempt=controller;
+    replaceAuth(h('p',{},'Back-up samenvoegen.'),button('Vergrendelen','lock',()=>void lock()));
+    let committed=false;
+    try{
+      if(current.getStorageStatus().durableRevision!==revision)throw new Error('Verouderd herstelvoorbeeld.');
+      await current.commitRestorePreview(preview,{signal:controller.signal});
+      committed=true;
+    }catch(error){
+      if(restoreOfferIsCurrent(captured)&&!controller.signal.aborted){
+        hidePrivate();showSessionControls('Samenvoegen niet bevestigd.');fail(error);
+      }
+    }finally{
+      current.cancelRestorePreview(preview);
+      if(attempt===controller)attempt=null;
+      finishBusy();
+    }
+    if(!committed||controller.signal.aborted||!restoreOfferIsCurrent(captured))return;
+    const committedRevision=current.getStorageStatus().durableRevision,committedEpoch=mutationEpoch;
+    await reveal();
+    if(session===current&&!covered&&!closing&&canShow()&&mutationEpoch===committedEpoch&&current.getStorageStatus().durableRevision===committedRevision){
+      notice.textContent='Back-up lokaal samengevoegd.';
+    }
   }
   // Pairing uses the existing full-access bearer code contract. Its
   // expiration is an app acceptance bound, not a revocation of copied keys.
@@ -691,8 +775,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
     return {input,element:h('label',{class:'field'},h('span',{},label),input)};
   }
-  function showOffer(current){
+  function showOffer(current,incoming){
     auth.hidden=false;replaceAuth(h('p',{},descriptions[current.state]));
+    const pairAction=current.actions.find(action=>action==='pair'||action==='pairResume');
+    if(incoming?.invalid)notice.textContent='Deze koppellink bevat geen geldige koppelcode.';
+    else if(incoming?.code&&!pairAction)notice.textContent='Een koppellink kan de bestaande kluis niet vervangen.';
     for(const action of current.actions){
       const form=h('form',{class:'stack',dataset:{action}});
       const fields=[];
@@ -700,6 +787,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         fields.push(field('Koppelcode','input','textarea',{required:true,autocomplete:'off',spellcheck:'false'}),
           field('Pincode (bij oudere koppelcode)','pin','text',{autocomplete:'off'}),
           field('Wachtwoord (bij oudere koppelcode)','password','password',{autocomplete:'current-password'}));
+        if(action===pairAction&&incoming?.code)fields[0].input.value=incoming.code;
       }else if(['create','migrate','resume','open'].includes(action)){
         fields.push(field('Wachtwoord','password','password',{required:true,autocomplete:action==='create'?'new-password':'current-password'}));
         if(action==='create')fields.push(field('Herhaal wachtwoord','confirm','password',{required:true,autocomplete:'new-password'}));
@@ -732,14 +820,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }
     auth.append(button('Status opnieuw controleren','inspect',()=>void refresh()));
   }
-  async function refresh(){
+  async function refresh(incoming){
     if(busy||session||!canShow())return;
     invalidate();const started=epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
     try{
       const current=await startup.inspect({signal:controller.signal});
       if(started!==epoch||controller.signal.aborted||!canShow())return;
-      offer=current;showOffer(current);
+      offer=current;showOffer(current,incoming);
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
     finally{if(attempt===controller)attempt=null;finishBusy();}
   }
@@ -781,12 +869,24 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const blur=()=>{focusLost=true;pauseStartup();};
   const focus=()=>{focusLost=false;enforceIdle();};
   const visibility=()=>{if(document.hidden)pauseStartup();else enforceIdle();};
+  async function inspectLink(inspectWithoutLink=false){
+    // Remove the credential before inspecting storage. Only the current
+    // compatible startup offer can prefill it; a link never executes pairing.
+    let incoming;
+    try{incoming=takeIncomingPairCode();}
+    catch{
+      if(canShow())notice.textContent='De koppellink kon niet veilig worden gewist. Open de app zonder deze link.';
+      return;
+    }
+    if(incoming||inspectWithoutLink)await refresh(incoming);
+  }
+  const hashchange=()=>{void inspectLink();};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],
-    [window,'blur',blur],[window,'focus',focus],[document,'visibilitychange',visibility],
+    [window,'blur',blur],[window,'focus',focus],[window,'hashchange',hashchange],[document,'visibilitychange',visibility],
     [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
-  return Object.freeze({start:refresh,lock,async dispose(){
+  return Object.freeze({start:()=>inspectLink(true),lock,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
     disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);

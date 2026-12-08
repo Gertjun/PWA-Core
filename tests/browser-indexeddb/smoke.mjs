@@ -788,7 +788,7 @@ try{
   }
   {
     const {createFullPairingCode,createPairingCode,newPin}=await import('/js/core/pair.js');
-    const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+    const {pairingLink,pairingUsedKey}=await import('/js/core/pairing-ui.js');
     const prefix='d33-pair-new',opts={storagePrefix:prefix,kdfIterations:100000,validatePayload:appOptions.validatePayload};
     const github={owner:'fixture-only',repo:'never-real',branch:'main',path:'pair.json',token:'synthetic-only'};
     const sourceMemory=memory(),sourceVault=createVault({...opts,storagePrefix:'d33-pair-source',storage:sourceMemory});
@@ -918,7 +918,126 @@ try{
       await pairIndexedVault({...opts,storagePrefix:v2Prefix,input:v2.payload,pin,password:pw});
       const legacyPair=await openIndexedVaultSession({...opts,storagePrefix:v2Prefix,password:pw});
       check(legacyPair.getData().text==='Paired historical content','v2 import lost payload');await legacyPair.close();
+      const linkPrefix='d33-pair-url',linkOptions={...opts,storagePrefix:linkPrefix};
+      const incoming=await createFullPairingCode({syncConfig:github,dataKey:sourceVault.getDataKey(),context:linkPrefix});
+      const linkRoot=document.createElement('main');document.body.append(linkRoot);
+      const linkHost=createIndexedVaultShellHost({root:linkRoot,startup:createIndexedVaultStartup(linkOptions),
+        initialData:()=>({schema:1,text:'Never recreate'}),render(node,ctx){node.textContent=ctx.data.text;}});
+      const originalUrl=location.href;
+      try{
+        const beforeLink=gets,link=pairingLink(incoming.payload,originalUrl);
+        const pairForm=()=>linkRoot.querySelector('form[data-action=pair]');
+        history.replaceState(null,'','/?retain=1&pair='+encodeURIComponent(incoming.payload));
+        await linkHost.start();
+        check(location.search==='?retain=1'&&pairForm().elements.input.value===''&&linkRoot.textContent.includes('geen geldige koppelcode'),
+          'V3 query credential was not rejected and removed');
+        history.replaceState(null,'',link);
+        window.dispatchEvent(new Event('hashchange'));
+        await waitFor(()=>pairForm()?.elements.input.value===incoming.payload);
+        check(!location.hash&&gets===beforeLink&&localStorage.getItem(linkPrefix+':vault')===null,'link was retained or paired automatically');
+        const staleField=pairForm().elements.input;
+        window.dispatchEvent(new Event('pagehide'));
+        check(staleField.value===''&&!pairForm(),'privacy retained staged link credential');
+        window.dispatchEvent(new Event('pageshow'));
+        history.replaceState(null,'',link);
+        await linkHost.start();
+        pairForm().requestSubmit();
+        await waitFor(()=>linkRoot.querySelector('form[data-action=open]'));
+        check(gets===beforeLink+1,'explicit link pairing did not fetch exactly once');
+        history.replaceState(null,'',link);
+        await linkHost.start();
+        check(!location.hash&&!pairForm()&&gets===beforeLink+1,'pair link could replace an existing vault');
+      }finally{
+        history.replaceState(null,'',originalUrl);
+        await linkHost.dispose();linkRoot.remove();
+      }
     }finally{globalThis.fetch=nativeFetch;await sourceVault.dispose();}
+  }
+  // Restore confirmation through the DOM with real IndexedDB and crypto.
+  {
+    const storagePrefix='d33-restore-preview-ui',oldText='Original synthetic history',incomingText='Imported synthetic history';
+    const validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const options={storagePrefix,kdfIterations:100000,validatePayload,restoreMode:'merge',
+      reconcilePayload:(current,incoming)=>({...current,text:current.text+' + '+incoming.text}),
+      summarizeRestore:(current,incoming,candidate)=>[{label:'<b>Aantal tekens</b>',value:candidate.text.length}]};
+    const startup=createIndexedVaultStartup(options);
+    await startup.execute(await startup.inspect(),'create',{password:pw,initialData:{schema:1,text:oldText}});
+    const backup=createVault({storagePrefix:'d33-restore-ui-backup',storage:memory(),kdfIterations:100000,validatePayload});
+    const backupPassword='Synthetic restore backup password';
+    await backup.create(backupPassword,{schema:1,text:incomingText});
+    const backupJson=JSON.stringify(backup.getEnvelope());
+    await backup.dispose();
+    const root=document.createElement('main');document.body.append(root);
+    const host=createIndexedVaultShellHost({root,startup,restorePreview:true,initialData:()=>({schema:1,text:''}),
+      render(node,ctx){node.textContent=ctx.data.text;}});
+    const backend=await openIndexedVaultStorage({storagePrefix});
+    const click=action=>root.querySelector('[data-action='+action+']').click();
+    const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Restore preview DOM timeout: '+root.textContent);};
+    const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    try{
+      await host.start();
+      const unlock=root.querySelector('form[data-action=open]');
+      unlock.elements.password.value=pw;unlock.requestSubmit();
+      await waitFor(exposed);
+      const before=await backend.read();
+      const prepare=async(password=pw)=>{
+        click('restore-preview');
+        const form=root.querySelector('form[data-action=prepare-restore-preview]'),files=new DataTransfer();
+        files.items.add(new File([backupJson],'encrypted-backup.json',{type:'application/json'}));
+        form.elements.restoreFile.files=files.files;
+        form.elements.restorePassword.value=password;
+        form.requestSubmit();
+        check(form.elements.restorePassword.value===''&&form.elements.restoreFile.files.length===0,'restore form retained file or password');
+      };
+      await prepare();
+      await waitFor(()=>root.textContent.includes('Het wachtwoord is onjuist.'));
+      check((await backend.read()).revision===before.revision,'bad backup password wrote a revision');
+      const confirmButton=()=>root.querySelector('[data-action=confirm-restore-preview]');
+      await prepare(backupPassword);
+      await waitFor(confirmButton);
+      check(!exposed()&&root.querySelector('dt').textContent==='<b>Aantal tekens</b>'&&!root.querySelector('dt b'),'private content or unsafe summary markup');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'preview modified durable record');
+      const cancelled=confirmButton();
+      click('cancel-restore-preview');cancelled.click();
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'cancellation or stale click modified record');
+      await prepare(backupPassword);
+      await waitFor(confirmButton);
+      const stale=confirmButton();
+      window.dispatchEvent(new Event('pagehide'));
+      check(!confirmButton()&&!root.querySelector('dl'),'privacy retained restore preview');
+      stale.click();window.dispatchEvent(new Event('pageshow'));
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'privacy-retired preview committed');
+      await waitFor(exposed);
+      await prepare(backupPassword);
+      await waitFor(confirmButton);
+      const confirmed=confirmButton();
+      const originalPut=IDBObjectStore.prototype.put;
+      try{
+        IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+        confirmed.click();confirmed.click();
+        await waitFor(()=>root.querySelector('[data-action=retry-storage]'));
+      }finally{IDBObjectStore.prototype.put=originalPut;}
+      check(!exposed()&&!root.textContent.includes('Back-up lokaal samengevoegd.'),'unconfirmed restore acknowledged or exposed');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'quota failure modified durable record');
+      confirmed.click();
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'restore confirmation could be replayed');
+      click('retry-storage');
+      await waitFor(()=>root.textContent.includes('Opslag bevestigd.'));
+      const after=await backend.read();
+      check(after.revision!==before.revision&&JSON.parse(after.snapshot.sync).dirty,'confirmed restore not durable and dirty');
+      click('reveal');await waitFor(exposed);
+      check(exposed()&&root.textContent.includes(oldText+' + '+incomingText),'confirmed historical union missing');
+      await prepare(backupPassword);
+      await waitFor(confirmButton);
+      confirmButton().click();
+      await waitFor(()=>root.textContent.includes('Back-up lokaal samengevoegd.'));
+      const merged=oldText+' + '+incomingText+' + '+incomingText;
+      check(exposed()&&root.textContent.includes(merged),'confirmed restore did not acknowledge the durable union');
+      await host.dispose();
+      const reopened=await openIndexedVaultSession({...options,password:pw});
+      try{check(reopened.getData().text===merged,'restore repeated or lost on reopen');}
+      finally{await reopened.close();}
+    }finally{backend.close();root.remove();}
   }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
@@ -1444,7 +1563,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
