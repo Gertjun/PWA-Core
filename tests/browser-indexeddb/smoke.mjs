@@ -1337,6 +1337,74 @@ try{
       await host.dispose();
     }finally{backend.close();root.remove();}
   }
+  // Distinguish an aborted write from a committed but unacknowledged
+  // replacement. Marker restoration below is a synthetic fixture action,
+  // never a suggested repair or an automatic production recovery path.
+  {
+    const prefix='d33-replace-interrupted',validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    const oldText='Synthetic before interruption',newText='Synthetic after interruption',nextPassword='Synthetic interruption password';
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:oldText}});
+    const source=createVault({...options,storagePrefix:'d33-replace-interruption-source',storage:memory()});
+    await source.create(nextPassword,{schema:1,text:newText});
+    const envelope=source.getEnvelope();await source.dispose();
+    const owner=await openIndexedVaultSession({...options,password:pw});
+    await owner.updateDeviceSettings(()=>({autoLockMinutes:0,synthetic:'retain through interruption'}));
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const markerKey=prefix+':vault',marker=localStorage.getItem(markerKey),credentialKey=prefix+':biometric';
+    localStorage.setItem(credentialKey,'synthetic-interrupted-old-key');
+    const args={expectedRevision:before.revision,confirmed:true},nativePut=IDBObjectStore.prototype.put;
+    let hits=0;
+    try{
+      const interrupted=new AbortController();
+      try{
+        IDBObjectStore.prototype.put=function(...values){
+          const request=nativePut.apply(this,values);
+          request.addEventListener('success',()=>{hits++;interrupted.abort();},{once:true});
+          return request;
+        };
+        await rejects(owner.replaceBackup(envelope,nextPassword,{...args,signal:interrupted.signal}),'IndexedVaultStorageError','ABORTED');
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      check(hits===1&&JSON.stringify(await backend.read())===JSON.stringify(before),'post-put abort failed to retain exact old record');
+      check(owner.getData().text===oldText&&!owner.getStorageStatus().pending&&!owner.getStorageStatus().blocked,'aborted candidate installed or blocked old record');
+      check(localStorage.getItem(credentialKey)===null,'retired old-key registration restored');
+      check((await owner.getDeviceSettings()).synthetic==='retain through interruption','aborted restore lost settings');
+      hits=0;
+      try{
+        IDBObjectStore.prototype.put=function(...values){
+          const request=nativePut.apply(this,values);
+          request.addEventListener('success',()=>{hits++;localStorage.removeItem(markerKey);},{once:true});
+          return request;
+        };
+        await rejects(owner.replaceBackup(envelope,nextPassword,args),'IndexedVaultStorageError','MIGRATION_MARKER');
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      const after=await backend.read();
+      check(hits===1&&after.revision!==before.revision&&localStorage.getItem(markerKey)===null,'post-put marker loss did not exercise committed uncertain record');
+      const status=owner.getStorageStatus();
+      check(status.blocked&&!status.closed&&status.durableRevision===before.revision,'uncertain commit acknowledged or old capability retained');
+      await rejects(Promise.resolve().then(()=>owner.getData()),'StorageRevisionConflictError');
+      await rejects(owner.flush(),'StorageRevisionConflictError');
+      await rejects(owner.retryFlush(),'StorageRevisionConflictError');
+      await rejects(openIndexedVaultSession({...options,password:nextPassword}),'SessionLockBusyError');
+      const oldRecovery=await owner.createRecoveryEnvelope();
+      const recovered=createVault({...options,storagePrefix:'d33-replace-interruption-recovery',storage:memory()});
+      try{await recovered.importEnvelope(oldRecovery,pw);check(recovered.getData().text===oldText,'blocked session did not preserve original recovery');}
+      finally{await recovered.dispose();}
+      await owner.close();
+      await rejects(openIndexedVaultSession({...options,password:nextPassword}),'IndexedVaultStorageError','MIGRATION_MARKER');
+      check(JSON.stringify(await backend.read())===JSON.stringify(after),'failed reopen overwrote committed record');
+      localStorage.setItem(markerKey,marker);
+      await rejects(openIndexedVaultSession({...options,password:pw}),'WrongPasswordError');
+      const reopened=await openIndexedVaultSession({...options,password:nextPassword});
+      try{
+        check(reopened.getData().text===newText&&(await reopened.getDeviceSettings()).synthetic==='retain through interruption','committed candidate lost new data or settings');
+        check(reopened.getStorageStatus().durableRevision===after.revision,'reopened wrong candidate revision');
+      }finally{await reopened.close();}
+    }finally{
+      if(!owner.getStorageStatus().closed)await owner.close();
+      localStorage.removeItem(credentialKey);backend.close();
+    }
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -1861,7 +1929,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
