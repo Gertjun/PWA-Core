@@ -2109,8 +2109,79 @@ try{
       if(onlineDescriptor)Object.defineProperty(navigator,'onLine',onlineDescriptor);else delete navigator.onLine;
       globalThis.fetch=extraFetch;extraRoot.remove();
     }
+    // Startup/reconnect sync is explicit lifecycle opt-in, independent
+    // of the separate delayed-sync-on-mutation preference.
+    const lifeOptions={...sessionOptions,storagePrefix:'d33-sync-lifecycle'};
+    await initializeIndexedVault({...lifeOptions,mode:'create',initialData:{schema:1,entries:['lifecycle-base']}});
+    const lifeInitial=await openIndexedVaultSession(lifeOptions);
+    await lifeInitial.updateDeviceSettings(d=>({...d,github:syncSettings,autoSync:false,autoLockMinutes:0}));await lifeInitial.close();
+    client=lifeOptions.storagePrefix;remote=null;
+    const lifeRoot=document.createElement('main');document.body.append(lifeRoot);
+    let lifeCtx;
+    const lifeHost=createIndexedVaultShellHost({root:lifeRoot,startup:createIndexedVaultStartup(lifeOptions),
+      initialData:()=>({schema:1,entries:[]}),sync:{merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',lifecycle:true,delaySeconds:0.15},
+      render(node,current){lifeCtx=current;node.textContent=current.data.entries.join(',');}});
+    const lifeOnlineDescriptor=Object.getOwnPropertyDescriptor(navigator,'onLine'),lifeFetch=globalThis.fetch;
+    const lifeOnline=value=>Object.defineProperty(navigator,'onLine',{configurable:true,value});
+    const lifeExposed=()=>lifeRoot.querySelector('section[aria-label="Applicatie"]').hidden===false;
+    const lifeOpen=async()=>{await lifeHost.start();const form=lifeRoot.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();};
+    try{
+      lifeOnline(false);const beforeOpen={gets,puts};
+      await lifeOpen();await waitFor(lifeExposed);check(gets===beforeOpen.gets&&puts===beforeOpen.puts,'offline opening contacted network');
+      let releaseMutation,enterMutation;
+      const enteredMutation=new Promise(r=>enterMutation=r);
+      const pending=lifeCtx.update(async d=>{enterMutation();await new Promise(r=>releaseMutation=r);d.entries.push('lifecycle-offline-edit');});
+      await enteredMutation;lifeOnline(true);window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'));
+      await sleep(50);check(gets===beforeOpen.gets&&puts===beforeOpen.puts,'reconnect overtook queued mutation');
+      releaseMutation();await pending;
+      await waitFor(()=>lifeRoot.textContent.includes('Synchronisatie bevestigd.'));
+      check(gets===beforeOpen.gets+1&&puts===beforeOpen.puts+1&&lifeCtx.data.entries.includes('lifecycle-offline-edit'),'reconnect did not sync exactly once after drain');
+      await lifeHost.lock();const locked={gets,puts};window.dispatchEvent(new Event('online'));await sleep(50);
+      check(gets===locked.gets&&puts===locked.puts,'locked host reconnected');
+      let releaseStartup,enterStartup;
+      const enteredStartup=new Promise(r=>enterStartup=r);
+      globalThis.fetch=async(url,opt)=>{
+        if(opt.method==='GET'){enterStartup(opt.signal);await new Promise(r=>releaseStartup=r);}
+        return lifeFetch(url,opt);
+      };
+      await lifeOpen();const startupSignal=await enteredStartup;
+      check(!startupSignal.aborted&&!lifeExposed()&&!lifeRoot.textContent.includes('lifecycle-offline-edit'),'startup sync exposed stale payload');
+      releaseStartup();await waitFor(()=>lifeRoot.textContent.includes('Synchronisatie bevestigd.'));
+      check(lifeExposed()&&gets===locked.gets+1&&puts===locked.puts,'startup did not confirm configured sync with autoSync disabled');
+      globalThis.fetch=lifeFetch;
+      // Offline transition revokes the active request. No late response
+      // may acknowledge or reveal it; privacy/reconnect does not replay.
+      let releaseRead,enterRead;
+      const enteredRead=new Promise(r=>enterRead=r);
+      globalThis.fetch=async(url,opt)=>{
+        if(opt.method==='GET'){enterRead(opt.signal);await new Promise(r=>releaseRead=r);}
+        return lifeFetch(url,opt);
+      };
+      const prior=lifeCtx,beforeAbort={puts};
+      window.dispatchEvent(new Event('online'));const readSignal=await enteredRead;
+      lifeOnline(false);window.dispatchEvent(new Event('offline'));
+      check(readSignal.aborted&&!lifeExposed(),'offline did not revoke in-flight lifecycle sync');
+      releaseRead();await sleep(100);
+      check(puts===beforeAbort.puts&&!lifeExposed()&&!lifeRoot.textContent.includes('Synchronisatie bevestigd.'),'late offline sync acknowledged or revealed');
+      await rejects(Promise.resolve().then(()=>prior.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      globalThis.fetch=lifeFetch;lifeRoot.querySelector('[data-action=reveal]').click();await waitFor(lifeExposed);
+      // A reconnect queued behind app work is retired on pagehide, even
+      // when the app mutator ignores abort and later completes.
+      let releaseLate,enterLate;
+      const enteredLate=new Promise(r=>enterLate=r);
+      const late=lifeCtx.update(async d=>{enterLate();await new Promise(r=>releaseLate=r);d.entries.push('retired-edit');});
+      const rejected=rejects(late,'IndexedVaultStorageError','SESSION_REQUIRED');
+      await enteredLate;lifeOnline(true);const beforeHide={gets,puts};window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('pagehide'));releaseLate();await rejected;
+      window.dispatchEvent(new Event('pageshow'));await waitFor(lifeExposed);await sleep(200);
+      check(gets===beforeHide.gets&&puts===beforeHide.puts&&!lifeCtx.data.entries.includes('retired-edit'),'privacy retired reconnect replayed or installed cancelled mutation');
+      await lifeHost.dispose();
+    }finally{
+      if(lifeOnlineDescriptor)Object.defineProperty(navigator,'onLine',lifeOnlineDescriptor);else delete navigator.onLine;
+      globalThis.fetch=lifeFetch;lifeRoot.remove();
+    }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

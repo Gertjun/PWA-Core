@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15: opt-in transactionele IndexedDB-opslag, [concept-PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 8 december 2026: M3f.9d.1 `e0726a46710f740c9c11b7d2be251994811b5729`, [CI 48050916451](https://github.com/Gertjun/PWA-Core/actions/runs/48050916451) 253/253 Node en vier Chromium-suites groen, inclusief app-eigen instellingenmenu en groepspaneel. Initiële worker-versiepoort (M3f.9e) in kandidaat, exacte CI vereist. Normale IndexedDB-entry, resterende settings/sync/conflictroutes, M4/M5 en fysieke platformacceptatie open. Publieke IndexedDB-selectie blokkeert; officiële apppins ongewijzigd.
+- D33 / PT-D15: opt-in transactionele IndexedDB-opslag, [concept-PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 8 december 2026: M3f.9e `6a14d5d06d86c91cfd860195694a97a40a423982`, [CI 48051424639](https://github.com/Gertjun/PWA-Core/actions/runs/48051424639) 256/256 Node en vier Chromium-suites groen, inclusief initiële worker-versiepoort. Opstart-/reconnectsync (M3f.9f) in kandidaat, exacte CI vereist. Normale IndexedDB-entry, resterende settings/conflictroutes, M4/M5 en fysieke platformacceptatie open. Publieke IndexedDB-selectie blokkeert; officiële apppins ongewijzigd.
 
 ## Principes
 

@@ -53,10 +53,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const settingsRenderer=settings?.render,hasSettingsPanel=settings?.panel===true;
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()||
+    (sync.lifecycle!==undefined&&typeof sync.lifecycle!=='boolean')||
     (sync.delaySeconds!==undefined&&(!Number.isFinite(sync.delaySeconds)||sync.delaySeconds<0||sync.delaySeconds>2147483))))
     throw new TypeError('Onvolledige synchronisatieconfiguratie.');
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
-  const syncDelayMs=(sync?.delaySeconds??0)*1000;
+  const syncDelayMs=(sync?.delaySeconds??0)*1000,syncLifecycle=sync?.lifecycle===true;
   let updateRequired=false,mutationEpoch=0;
   let updateHandoff=false,externalUpdate=false;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
@@ -67,13 +68,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
+  let reconnectOffer=null,syncAttempt=null;
   let pairTimer=null,resetPrepared=null,restorePrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
   function beginPolicyWrite(current){
     if(session!==current||closing)throw new Error('Geen actuele sessie.');
-    policyUnconfirmed=true;cancelAutoSync();
+    policyUnconfirmed=true;reconnectOffer=null;cancelAutoSync();
     return current.getStorageStatus().durableRevision;
   }
   function confirmPolicyWrite(current,settings){
@@ -92,7 +94,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function applySyncSettings(current,settings){
     if(session!==current||closing)return;
-    cancelAutoSync();syncConfigured=!!settings?.github?.token;autoEnabled=settings?.autoSync===true&&syncConfigured;
+    reconnectOffer=null;cancelAutoSync();syncConfigured=!!settings?.github?.token;autoEnabled=settings?.autoSync===true&&syncConfigured;
   }
   function scheduleAutoSync(current){
     cancelAutoSync();
@@ -111,6 +113,27 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         return syncAction(true,true);
       }).catch(error=>{if(valid())fail(error);});
     },syncDelayMs);
+  }
+  // A reconnect is distinct from the optional mutation debounce. Like
+  // legacy startup/reconnect, it uses an existing configured connection,
+  // not the autoSync-after-mutation switch. Never replay a retired offer.
+  function reconnect(){
+    if(!syncLifecycle||!syncConfigured||reconnectOffer||!owner||covered||busy||closing||
+      updateRequired||policyUnconfirmed||!canShow()||!navigator.onLine||!enforceIdle())return;
+    const captured={session,owner};reconnectOffer=captured;
+    const valid=()=>reconnectOffer===captured&&session===captured.session&&owner===captured.owner&&
+      syncConfigured&&!covered&&!busy&&!closing&&!updateRequired&&!policyUnconfirmed&&canShow()&&navigator.onLine&&enforceIdle();
+    void captured.owner.drain().then(()=>{
+      if(!valid()||!captured.owner.isIdle())return;
+      const status=captured.session.getStorageStatus();
+      if(status.closed||status.busy||status.pending||status.blocked)return;
+      return syncAction(true);
+    }).catch(error=>{if(valid())fail(error);}).finally(()=>{if(reconnectOffer===captured)reconnectOffer=null;});
+  }
+  function offline(){
+    if(!syncLifecycle)return;
+    reconnectOffer=null;cancelAutoSync();
+    syncAttempt?.abort();
   }
   function clearIdle(){
     idleEpoch++;clearTimeout(idleTimer);idleTimer=null;idlePolicy=null;
@@ -164,7 +187,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
-    cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
+    reconnectOffer=null;cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
     if(restorePrepared){
       restorePrepared.session.cancelRestorePreview(restorePrepared.preview);
       restorePrepared=null;
@@ -846,11 +869,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   // No polling or render-time durable reads. Each explicit status/sync action
   // retires app writes first and captures settings from the current session.
   async function syncAction(run,automatic=false){
-    if(!syncOptions||!session||busy||closing||updateRequired||!canShow()||!enforceIdle())return;
+    if(!syncOptions||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     const current=session,status=current.getStorageStatus();
     if(status.closed||status.pending||status.blocked)return;
     busy=true;binding?.hide();hidePrivate();
     const controller=new AbortController();attempt=controller;
+    if(run)syncAttempt=controller;
     showSessionControls(run?'Synchronisatie wordt uitgevoerd.':'Synchronisatiestatus controleren.');
     let observation=null,message='',failed=false;
     const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow();
@@ -874,6 +898,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         'Synchronisatie of statuscontrole niet bevestigd. Controleer de verbinding en opslag.';
     }finally{
       if(attempt===controller)attempt=null;
+      if(syncAttempt===controller)syncAttempt=null;
       finishBusy();
       if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');
     }
@@ -1160,8 +1185,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
     finally{if(attempt===controller)attempt=null;finishBusy();}
-    if(session&&!closing&&started===epoch&&canShow())await reveal();
-    else if(inspectAgain)await refresh();
+    if(session&&!closing&&started===epoch&&!controller.signal.aborted&&canShow()){
+      if(syncLifecycle&&syncConfigured&&navigator.onLine)await syncAction(true);
+      else await reveal();
+    }else if(inspectAgain)await refresh();
   }
   function pauseStartup(){
     if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
@@ -1187,6 +1214,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const hashchange=()=>{void inspectLink();};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],
     [window,'blur',blur],[window,'focus',focus],[window,'hashchange',hashchange],[document,'visibilitychange',visibility],
+    [window,'online',reconnect],[window,'offline',offline],
     [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
