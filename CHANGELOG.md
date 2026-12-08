@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: voorbereiding van een app-update vereist een vrijgegeven kluissessie en bevestigde opslag. Het huidige document blijft daarna vergrendeld.
+
 - D33: sessiegebonden appnavigatie, badges, meldingen, synchrone bevestiging en routes naar beveiliging, verbinding en herstelpreview in de deelhost.
 
 - D33: binnenkomende koppellinks worden bij de start uit de URL verwijderd. Een passende opstartkeuze kan de code invullen en wacht op expliciete bevestiging.

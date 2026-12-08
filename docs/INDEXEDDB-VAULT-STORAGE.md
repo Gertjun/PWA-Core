@@ -212,3 +212,8 @@ De deelhost verwijdert de binnenkomende koppelparameter via het bestaande Core-c
 
 ### M3f.8r — sessiegebonden appnavigatie in deelhost
 M3f.8p/q exact `465079bb08ab03f449127e470bfedb6e319b5d80` / tree `9e485dc4e0a445ef2789303aeb2da8a24e084cfe`, [CI 47994790293](https://github.com/Gertjun/PWA-Core/actions/runs/47994790293) groen. De deelhost kan de bestaande Core-navigatie gebruiken. Actuele appcontext biedt nu screen, go, setBadge, toast, synchrone confirm en enkele instellingenroutes. Verouderde appcontext en navigatieknoppen bereiken de nieuwe sessieweergave niet. De normale entry, overige instellingen en volledige appcontext blijven open. Exacte onafhankelijke CI vereist.
+
+### M3f.8s — kluis vrijgeven vóór app-update
+[CI 47995297710](https://github.com/Gertjun/PWA-Core/actions/runs/47995297710) op `397c66535a07d936f4a8e7f856f3e2231e6675c4` bevestigde Node en de legacybrowserproef. De IndexedDB-proef klikte op Verbinding direct na verschijnen van het slotbedieningspaneel, voordat de ontgrendeling en apparaatinstellingen klaar waren. De fixture wacht nu op vrijgave van het appscherm. De offline CI-stap van die run werd overgeslagen.
+
+De deelhost biedt een voorbereidende updatehandeling die wacht op bevestigde lokale opslag en de bestaande sessiesluiting. Lopende apphandelingen, onzekere opslag en geblokkeerde opslag verhinderen vrijgave. Na vrijgave kan het huidige document de kluis niet opnieuw openen. De koppeling met een wachtende service worker en de echte app-entry staan open. Exacte onafhankelijke CI vereist.

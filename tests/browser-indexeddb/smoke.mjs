@@ -563,6 +563,14 @@ try{
     check(localStorage.getItem('d33-nav-fixture:nav-collapsed')===collapsed,'retired navigation changed preferences');
     check(renderCalls===3&&!oldLayout.isConnected&&!hostRoot.textContent.includes('Synthetic notice'),'retired UI was reused');
     await latestContext.update(d=>{d.text='Durable DOM update';});
+    let releaseMutator;
+    const heldUpdate=latestContext.update(async d=>{
+      await new Promise(resolve=>{releaseMutator=resolve;});
+      return d;
+    });
+    await waitFor(()=>typeof releaseMutator==='function');
+    check(await host.prepareUpdate()===false,'update admitted during queued app work');
+    releaseMutator();await heldUpdate;
     const put=IDBObjectStore.prototype.put;
     try{
       IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
@@ -570,6 +578,7 @@ try{
     }finally{IDBObjectStore.prototype.put=put;}
     check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Pending DOM mutation'),'failed write left private DOM');
     check(!!hostRoot.querySelector('[data-action=retry-storage]'),'pending retry missing');
+    check(await host.prepareUpdate()===false,'update admitted pending storage');
     await host.lock();
     await rejects(openIndexedVaultSession({...options,password:pw}),'SessionLockBusyError');
     hostRoot.querySelector('[data-action=export-vault]').click();await waitFor(()=>exports.length===1);
@@ -583,11 +592,11 @@ try{
     hostRoot.querySelector('[data-action=retry-storage]').click();
     await waitFor(()=>!hostRoot.querySelector('[data-action=retry-storage]'));
     check(!hostRoot.textContent.includes('Pending DOM mutation'),'retry exposed data automatically');
-    await host.lock();
-    check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Durable DOM update'),'lock left plaintext DOM');
+    check(await host.prepareUpdate()===true,'update handoff rejected after durable retry');
+    check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Durable DOM update'),'update handoff left plaintext DOM');
     const reopened=await openIndexedVaultSession({...options,password:pw});
     check(reopened.getData().text==='Pending DOM mutation','lock lost durable mutation');await reopened.close();
-    await host.start();check(!!choose('open'),'locked startup unavailable');
+    await host.start();check(!choose('open')&&await host.prepareUpdate()===false,'update handoff permitted reentry');
     await host.dispose();check(hostRoot.childNodes.length===0,'dispose retained DOM');hostRoot.remove();
   }
   {
@@ -1476,7 +1485,7 @@ try{
     // checks are intercepted, and saving/removing cannot issue a file PUT.
     await host.start();
     const again=root.querySelector('form[data-action=open]');again.elements.password.value=pw;again.requestSubmit();
-    await waitFor(()=>!!root.querySelector('[data-action=connection]'));
+    await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden);
     let repoChecks=0,publicRepo=true;
     const originalFetch=globalThis.fetch;
     globalThis.fetch=async(url,opt)=>{

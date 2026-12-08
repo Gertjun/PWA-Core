@@ -46,6 +46,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
   const syncDelayMs=(sync?.delaySeconds??0)*1000;
   let updateRequired=false,mutationEpoch=0;
+  let updateHandoff=false;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
@@ -801,6 +802,22 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       fail(error);showSessionControls('Kluis blijft afgeschermd. Laat dit tabblad open en probeer opnieuw te vergrendelen.');
     }finally{busy=false;lockRequest=null;request.resolve();}
   }
+  async function prepareUpdate(){
+    if(updateHandoff||busy||lockRequest||!canShow()||(owner&&!owner.isIdle()))return false;
+    const status=session?.getStorageStatus();
+    if(status&&(status.busy||status.pending||status.blocked))return false;
+    updateHandoff=true;
+    invalidate();
+    if(session)await lock();
+    if(session||!canShow()){
+      updateHandoff=false;
+      return false;
+    }
+    hidePrivate();
+    auth.hidden=false;
+    replaceAuth(h('p',{role:'status'},'De kluis is vergrendeld. De app kan worden bijgewerkt.'));
+    return true;
+  }
   function field(label,name,type='password',attributes={}){
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
     return {input,element:h('label',{class:'field'},h('span',{},label),input)};
@@ -851,7 +868,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     auth.append(button('Status opnieuw controleren','inspect',()=>void refresh()));
   }
   async function refresh(incoming){
-    if(busy||session||!canShow())return;
+    if(updateHandoff||busy||session||!canShow())return;
     invalidate();const started=epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
     try{
@@ -862,7 +879,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function execute(current,action,params){
-    if(busy||session||!canShow()||offer!==current)return;
+    if(updateHandoff||busy||session||!canShow()||offer!==current)return;
     offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
     let inspectAgain=false;
@@ -892,7 +909,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else if(inspectAgain)await refresh();
   }
   function pauseStartup(){
-    if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
+    if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
+    if(updateHandoff)return;
+    invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
   const pageshow=()=>{pageSuspended=false;enforceIdle();};
@@ -916,7 +935,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
-  return Object.freeze({start:()=>inspectLink(true),lock,async dispose(){
+  return Object.freeze({start:()=>inspectLink(true),lock,prepareUpdate,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
     disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
