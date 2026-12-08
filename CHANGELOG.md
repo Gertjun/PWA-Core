@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: expliciete lokale appmigratie vóór eerste reveal, behoud van vooraf vastgelegde verwijderhistorie en één gevalideerde kandidaatcommit; nieuwere schema's blokkeren.
+
 - D33: expliciete conflictherstelinterface met afzonderlijke versleutelde kopieën, gebruikersbevestiging en nieuwe authenticatie.
 
 - D33: afzonderlijke, expliciete conflictvrijgave op sessieniveau na voorbereiding van beide versleutelde herstelversies; nog geen UI-route.

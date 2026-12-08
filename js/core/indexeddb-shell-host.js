@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -56,6 +56,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     (sync.lifecycle!==undefined&&typeof sync.lifecycle!=='boolean')||
     (sync.delaySeconds!==undefined&&(!Number.isFinite(sync.delaySeconds)||sync.delaySeconds<0||sync.delaySeconds>2147483))))
     throw new TypeError('Onvolledige synchronisatieconfiguratie.');
+  if(localMigration!==undefined&&(typeof localMigration?.migrate!=='function'||!Number.isSafeInteger(localMigration.schemaVersion)||localMigration.schemaVersion<1||
+    (sync&&sync.schemaVersion!==localMigration.schemaVersion)))throw new TypeError('Ongeldige lokale migratieconfiguratie.');
+  const migrationOptions=localMigration&&Object.freeze({migrate:localMigration.migrate,schemaVersion:localMigration.schemaVersion});
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
   const syncDelayMs=(sync?.delaySeconds??0)*1000,syncLifecycle=sync?.lifecycle===true;
   let updateRequired=false,mutationEpoch=0;
@@ -1253,8 +1256,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           try{
             const settings=await result.getDeviceSettings({signal:controller.signal});
             if(started!==epoch||controller.signal.aborted||!canShow())void lock();
-            else{installIdle(result,settings?.autoLockMinutes);applySyncSettings(result,settings);}
-          }catch(error){void lock();fail(error);}
+            else{
+              installIdle(result,settings?.autoLockMinutes);applySyncSettings(result,settings);
+              if(migrationOptions)await result.prepareLocalPayload({...migrationOptions,signal:controller.signal});
+              if(started!==epoch||controller.signal.aborted||!canShow())void lock();
+            }
+          }catch(error){
+            if(error?.name==='UpdateRequiredError'&&!controller.signal.aborted&&canShow()){
+              updateRequired=true;showSessionControls('Lokale kluis vereist een nieuwere appversie.');
+            }else{void lock();fail(error);}
+          }
         }
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}

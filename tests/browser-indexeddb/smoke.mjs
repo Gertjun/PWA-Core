@@ -1615,6 +1615,53 @@ try{
       await host.dispose();
     }finally{backend.close();root.remove();}
   }
+  // Local migration must finish durably before any app render or sync.
+  {
+    const prefix='d33-local-payload-migration',validatePayload=d=>[1,2,3].includes(d?.schema)&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x.id==='string')&&d.untouched==='preserve';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    const original={schema:1,entries:[{id:'gone',deleted:true,updatedAt:123},{id:'keep',deleted:false}],untouched:'preserve'};
+    await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:original});
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const current=await openIndexedVaultSession({...opts,password:pw});
+    let migrationCalls=0;
+    const migrate=d=>{migrationCalls++;return {...d,schema:2,entries:d.entries.filter(x=>!x.deleted)};};
+    try{
+      await rejects(current.prepareLocalPayload({schemaVersion:2,migrate:()=>({schema:2,entries:[]})}),'PayloadValidationError');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&!current.getStorageStatus().pending,'invalid migration wrote partial ledger or payload');
+      await rejects(current.prepareLocalPayload({schemaVersion:2,migrate:async d=>({...d,schema:2})}),'TypeError');
+      const aborted=new AbortController();
+      await rejects(current.prepareLocalPayload({schemaVersion:2,migrate:d=>{aborted.abort();return migrate(d);},signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&current.getData().schema===1,'aborted migration changed data');
+      await current.close();
+      const root=document.createElement('main');document.body.append(root);
+      let rendered=0,ctx;
+      const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(opts),initialData:()=>original,localMigration:{schemaVersion:2,migrate},
+        render(node,c){ctx=c;rendered++;check(c.data.schema===2,'app rendered unmigrated data');node.textContent=c.data.untouched;}});
+      const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Local migration DOM timeout: '+stage);};
+      const unlock=()=>{const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();};
+      try{
+        await host.start();unlock();await waitFor(()=>rendered===1,'migrate');
+        check(ctx.data.entries.length===1&&ctx.data.entries[0].id==='keep'&&ctx.data.__pwaSync.deletions['entries:gone']===123,'local migration lost prior deletion history or app data');
+        const migrated=await backend.read();
+        check(migrated.revision!==before.revision&&JSON.parse(migrated.snapshot.envelope).wrappedKey.ct===JSON.parse(before.snapshot.envelope).wrappedKey.ct&&migrated.snapshot.device===before.snapshot.device&&migrated.snapshot.deviceId===before.snapshot.deviceId,'migration changed key or device identity');
+        await host.lock();await host.start();unlock();await waitFor(()=>rendered===2,'idempotent reopen');
+        check(JSON.stringify(await backend.read())===JSON.stringify(migrated),'idempotent migration wrote another record');
+        await host.lock();await host.dispose();
+        const future=await openIndexedVaultSession({...opts,password:pw});
+        const handle=future.beginDataUpdate();
+        await future.commitDataUpdate(handle,{...handle.data,schema:3});
+        await future.close();
+        const futureRecord=await backend.read(),calls=migrationCalls;
+        const blocked=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(opts),initialData:()=>original,localMigration:{schemaVersion:2,migrate},
+          render(){throw Error('future schema rendered');}});
+        await blocked.start();unlock();
+        await waitFor(()=>root.textContent.includes('Lokale kluis vereist een nieuwere appversie.'),'future blocked');
+        check(migrationCalls===calls&&root.querySelector('section[aria-label="Applicatie"]').hidden&&!root.querySelector('[data-action=reveal]'),'future local schema migrated or exposed');
+        check(JSON.stringify(await backend.read())===JSON.stringify(futureRecord),'future local schema changed storage');
+        await blocked.lock();await blocked.dispose();
+      }finally{root.remove();}
+    }finally{if(!current.getStorageStatus().closed)await current.close();backend.close();}
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -2309,7 +2356,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

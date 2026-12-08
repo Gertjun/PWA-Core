@@ -3,7 +3,8 @@
 // The existing Core vault performs crypto/validation/D30-D32 in PRIVATE
 // in-memory Storage. Only this boundary acknowledges durable writes.
 import {createVault,assertJsonValue} from './vault-factory.js';
-import {createSync} from './sync-factory.js';
+import {createSync,UpdateRequiredError} from './sync-factory.js';
+import {SYSTEM_KEY,mergeSyncStates,collectDeletions} from './deletions.js';
 import {createBiometric} from './biometric-factory.js';
 import {createClient} from './github.js';
 import {extractPairCode,isFullPairCode,pairingUsedKey,createPairing} from './pairing-ui.js';
@@ -477,6 +478,36 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return result;
     },signal);
   }
+  // Explicit local startup preparation, before shell exposure or sync.
+  // Capture deleted records before migration can omit them, but install
+  // only one fully validated candidate. No intermediate durable write.
+  function prepareLocalPayload({migrate,schemaVersion,signal}={}){
+    if(typeof migrate!=='function'||!Number.isSafeInteger(schemaVersion)||schemaVersion<1)
+      throw new TypeError('Ongeldige lokale migratieconfiguratie.');
+    return mutate(async()=>{
+      const current=core.getData(),version=current?.schema??0;
+      if(version>schemaVersion)throw new UpdateRequiredError();
+      const state=mergeSyncStates(current[SYSTEM_KEY],null);
+      const before=JSON.stringify(state.deletions);
+      for(const [key,time] of Object.entries(collectDeletions(current)))
+        state.deletions[key]=Math.max(Number(state.deletions[key])||0,Number(time)||0);
+      const input=cloneJson(current);
+      if(before!==JSON.stringify(state.deletions))input[SYSTEM_KEY]=state;
+      const migrated=migrate(input);
+      if(migrated&&typeof migrated.then==='function'){
+        Promise.resolve(migrated).catch(()=>{});
+        throw new TypeError('Lokale migratie moet synchroon zijn.');
+      }
+      const next=cloneJson(migrated);
+      if(!next||typeof next!=='object'||Array.isArray(next)||next.schema!==schemaVersion)
+        throw new TypeError('Migratie levert geen ondersteund schema op.');
+      if(current[SYSTEM_KEY]||input[SYSTEM_KEY])next[SYSTEM_KEY]=mergeSyncStates(state,next[SYSTEM_KEY]);
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      const changed=JSON.stringify(next)!==JSON.stringify(current);
+      if(changed)await core.setData(next);
+      return Object.freeze({changed});
+    },signal);
+  }
   function retryFlush({signal}={}){
     return exclusive(async()=>{
       try{await checkCurrent(signal);if(core.getStorageStatus().pending)await core.retryFlush();await persistCandidate(signal);return {durableRevision:durable.revision};}
@@ -640,7 +671,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     prepareConflictRelease,cancelConflictRelease,confirmConflictRelease,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,prepareLocalPayload,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
 
 
