@@ -561,6 +561,8 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     return exclusive(async()=>{resetOffer=null;await core.dispose();retirePrivateState();backend.close();await lock.release();},{allowBlocked:true});
   }
   const getData=()=>{requireReady();return core.getData();};
+  // Trusted context controller only: metadata writes do not change this revision.
+  const getDataRevision=()=>{requireReady();return core.getRevision();};
   const getEnvelope=()=>{requireReady();return core.getEnvelope();};
   // Regular backup is the exact authenticated durable envelope, not a
   // newly encrypted memory recovery snapshot or a device-settings export.
@@ -583,7 +585,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   const getStorageStatus=()=>({durableRevision:durable.revision,closed,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
-  return Object.freeze({getData,getEnvelope,readBackup,readPlainExport,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+  return Object.freeze({getData,getDataRevision,getEnvelope,readBackup,readPlainExport,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});

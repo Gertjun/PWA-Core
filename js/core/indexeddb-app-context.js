@@ -7,8 +7,8 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},onUpdateRequired=()=>{},ui,sync}={}){
-  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof onUpdateRequired!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},onUpdateRequired=()=>{},onSyncDataChanged=()=>{},ui,sync}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof onUpdateRequired!=='function'||typeof onSyncDataChanged!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve(),queued=0;
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -126,7 +126,17 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     get syncConfigured(){scope();return ui?.syncConfigured===true;},
     readSyncFile(path){return enqueue(async owner=>{
       if(!sync||ui?.syncConfigured!==true||!globalThis.navigator?.onLine)return null;
-      const result=await session.readSyncFile(path,{...sync,signal:owner.signal});
+      const before=session.getDataRevision();
+      let result,failure;
+      try{result=await session.readSyncFile(path,{...sync,signal:owner.signal});}
+      catch(error){failure=error;}
+      const status=session.getStorageStatus();
+      // A confirmed payload can change even if the subsequent GET fails.
+      // Never rerender an obsolete scope or a blocked/pending session.
+      if(controller===owner&&!owner.signal.aborted&&canAccess()&&!status.closed&&!status.busy&&!status.pending&&!status.blocked&&failure?.name!=='UpdateRequiredError'&&session.getDataRevision()!==before){
+        onSyncDataChanged();
+      }
+      if(failure)throw failure;
       check(owner);return result;
     });},
     getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal,

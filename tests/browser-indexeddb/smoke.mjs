@@ -1983,8 +1983,79 @@ try{
     check(autoReopen.getData().entries.includes('covered-auto')&&autoReopen.getData().entries.includes('disabled-auto')&&autoReopen.getData().entries.includes('locked-auto')&&(await autoReopen.readSyncStatus()).dirty,'cancelled auto sync lost durable changes or marked clean');
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
+    // Independent auxiliary-read negatives and data-changing refresh.
+    const extraOptions={...sessionOptions,storagePrefix:'d33-extra-sync-negative',
+      validatePayload:d=>[1,2].includes(d?.schema)&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string')};
+    await initializeIndexedVault({...extraOptions,mode:'create',initialData:{schema:1,entries:['extra-base']}});
+    client=extraOptions.storagePrefix;remote=null;
+    const extraRoot=document.createElement('main');document.body.append(extraRoot);
+    let extraCtx,extraRenders=0,extraReads=0,extraFailure=false,vaultFailure=false;
+    const extraHost=createIndexedVaultShellHost({root:extraRoot,startup:createIndexedVaultStartup(extraOptions),
+      initialData:()=>({schema:1,entries:[]}),sync:{merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33'},
+      render(node,current){extraCtx=current;extraRenders++;node.textContent=current.data.entries.join(',');}});
+    const extraFetch=globalThis.fetch,derivedPath='negative-derived.json',derivedURL=networkOrigin.replace(/[^/]+$/,derivedPath)+'?ref=main';
+    const onlineDescriptor=Object.getOwnPropertyDescriptor(navigator,'onLine');
+    const remoteChange=async(schema,entry)=>{
+      const source=createVault({storagePrefix:'d33-extra-remote-source',storage:memory(),kdfIterations:100000,validatePayload:extraOptions.validatePayload});
+      try{
+        await source.importEnvelope(remote.envelope,pw);
+        await source.setData({...source.getData(),schema,entries:[...source.getData().entries,entry]});
+        remote={sha:'synthetic-'+(++serial),envelope:source.getEnvelope()};
+      }finally{await source.dispose();}
+    };
+    try{
+      globalThis.fetch=async(url,opt)=>{
+        if(url===derivedURL){extraReads++;return extraFailure?Response.json({message:'Synthetic read failure'},{status:500}):Response.json({sha:'derived',encoding:'base64',content:btoa('derived')});}
+        if(vaultFailure&&opt.method==='GET')return Response.json({message:'Synthetic sync failure'},{status:500});
+        return extraFetch(url,opt);
+      };
+      await extraHost.start();const form=extraRoot.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();
+      await waitFor(()=>extraRenders===1);
+      const noConfig={gets,puts,extraReads};
+      check(!extraCtx.syncConfigured&&await extraCtx.readSyncFile(derivedPath)===null,'unconfigured auxiliary read');
+      check(gets===noConfig.gets&&puts===noConfig.puts&&extraReads===noConfig.extraReads,'unconfigured read used network');
+      const currentSettings=await extraCtx.getDeviceSettings();
+      await extraCtx.setDeviceSettings({...currentSettings,github:syncSettings});
+      check(extraCtx.syncConfigured,'new confirmed connection not visible');
+      Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+      check(await extraCtx.readSyncFile(derivedPath)===null,'offline auxiliary read not null');
+      check(gets===noConfig.gets&&puts===noConfig.puts&&extraReads===0,'offline read used network');
+      Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+      vaultFailure=true;
+      await rejects(extraCtx.readSyncFile(derivedPath),'GitHubError');
+      check(extraReads===0&&puts===noConfig.puts,'auxiliary GET after failed sync');
+      vaultFailure=false;
+      check((await extraCtx.readSyncFile(derivedPath)).text==='derived','initial auxiliary read failed');
+      const stableRender=extraRenders;
+      await extraCtx.readSyncFile(derivedPath);
+      check(extraRenders===stableRender,'metadata-only synchronization rerendered');
+      await remoteChange(1,'remote-confirmed');
+      await extraCtx.readSyncFile(derivedPath);
+      check(extraRenders===stableRender+1&&extraRoot.textContent.includes('remote-confirmed'),'confirmed remote data not rerendered');
+      await remoteChange(1,'remote-before-failed-extra');
+      extraFailure=true;
+      await rejects(extraCtx.readSyncFile(derivedPath),'GitHubError');
+      check(extraRenders===stableRender+2&&extraRoot.textContent.includes('remote-before-failed-extra'),'committed remote data stale after auxiliary error');
+      extraFailure=false;
+      await extraCtx.setDeviceSettings({...await extraCtx.getDeviceSettings(),github:null});
+      const disconnected={gets,puts,extraReads};
+      check(!extraCtx.syncConfigured&&await extraCtx.readSyncFile(derivedPath)===null,'disconnect did not revoke sync config');
+      check(gets===disconnected.gets&&puts===disconnected.puts&&extraReads===disconnected.extraReads,'disconnected read used network');
+      await extraCtx.setDeviceSettings({...await extraCtx.getDeviceSettings(),github:syncSettings});
+      await extraCtx.readSyncFile(derivedPath);
+      await remoteChange(2,'future-schema');
+      const future=extraCtx,priorExtra=extraReads,priorPuts=puts;
+      await rejects(future.readSyncFile(derivedPath),'UpdateRequiredError');
+      check(extraReads===priorExtra&&puts===priorPuts&&!extraRoot.textContent.includes('future-schema')&&extraRoot.querySelector('section[aria-label="Applicatie"]').hidden,'future schema allowed auxiliary read or exposure');
+      check(!extraRoot.querySelector('[data-action=reveal]'),'future schema offered reveal');
+      await rejects(Promise.resolve().then(()=>future.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      await extraHost.dispose();
+    }finally{
+      if(onlineDescriptor)Object.defineProperty(navigator,'onLine',onlineDescriptor);else delete navigator.onLine;
+      globalThis.fetch=extraFetch;extraRoot.remove();
+    }
   }finally{globalThis.fetch=nativeFetch;}
-  return {appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

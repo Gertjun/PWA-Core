@@ -913,6 +913,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     };
     owner=createIndexedVaultAppContext({session:current,canAccess,ui,sync:syncOptions,
       onUpdateRequired:()=>{if(session===current){updateRequired=true;binding?.hide();hidePrivate();showSessionControls('Synchronisatie vereist een nieuwere appversie.');}},
+      onSyncDataChanged:()=>{
+        if(owner?.ctx!==context||!canAccess())return;
+        cancelAutoSync();mutationEpoch++;notice.textContent='';
+        try{renderCurrent();}catch(error){binding?.hide();hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
+      },
       onStorageFault:error=>storageFault(error,current),
       onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
       onDataCommitted:()=>scheduleAutoSync(current),
