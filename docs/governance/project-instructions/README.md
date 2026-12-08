@@ -6,12 +6,12 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 | [Governance](Governance.md) | 4777 | 4777 |
 | [PWA-Core](PWA-Core.md) | 4259 | 4259 |
 | [PWA-Template](PWA-Template.md) | 3997 | 3997 |
-| [Cryptotracker](Cryptotracker.md) | 4024 | 4024 |
-| [Energieverbruik](Energieverbruik.md) | 3994 | 3994 |
-| [Vaste-Lasten](Vaste-Lasten.md) | 4096 | 4096 |
-| [Games-Backlog](Games-Backlog.md) | 3970 | 3970 |
-| [MW4-CAMO](MW4-CAMO.md) | 3945 | 3945 |
-| [Films-Series-Backlog](Films-Series-Backlog.md) | 5368 | 5368 |
+| [Cryptotracker](Cryptotracker.md) | 7507 | 7507 |
+| [Energieverbruik](Energieverbruik.md) | 7532 | 7532 |
+| [Vaste-Lasten](Vaste-Lasten.md) | 7400 | 7400 |
+| [Games-Backlog](Games-Backlog.md) | 7720 | 7720 |
+| [MW4-CAMO](MW4-CAMO.md) | 6379 | 6379 |
+| [Films-Series-Backlog](Films-Series-Backlog.md) | 5596 | 5596 |
 | [Project-Tracker](Project-Tracker.md) | 7283 | 7283 |
 | [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 7952 | 7952 |
 
@@ -24,3 +24,5 @@ Vervolg bronvergelijking 6 december: expliciet uniek sessielabel en scope in bes
 7 december vervolg: PT-I05 gericht gecorrigeerd na [6 PASS/1 FAIL](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7497600098), PT-I07 uitsluitend verduidelijkt; Films-review [ontvangen](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7483629933) en verwerkt. PT 7283/7283, Films 5368/5368 codepoints/UTF-16 incl. LF; beide boven streefgrens 4500, onder harde 8000. Andere negen instructies onveranderd; geen installatie. Gerichte lokale herreview beide sets en afzonderlijke centrale review vereist.
 
 8 december: PT [7/7 lokaal PASS](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7507638990) op 2eb97b8aaedac814e7155fdb11636ab2531d9f6f; PT-blob ongewijzigd. Toolbox [ET-I01–06](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7507944362) verwerkt (7952/7952), Governance lokale vergelijking verwerkt (4777/4777); negen andere teksten ongewijzigd. Nog niet installeren. Voorgestelde installatievolgorde na acceptatie en normaanwijzing: Governance; Core/Template uitsluitend indien opdrachtgever afzonderlijke projectcontexten kiest (GOV-P05); acht bestaande apps na eigen beoordeling. Zie [afrondingsroute](../../governance-program/PROGRAMMA-AFRONDING.md).
+
+8 december — gebundelde eigenaarcorrecties: Cryptotracker 4024→7507; Energieverbruik 3994→7532; Vaste-Lasten 4096→7400; Games-Backlog 3970→7720; MW4-CAMO 3945→6379; Films-Series-Backlog 5368→5596. Alle elf binnen harde grens; vijf overige instructieblobs ongewijzigd. PT 7/7 en Toolbox 6/6 lokaal PASS op identieke blobs. Films F-I01–07 PASS, F-R01–03 verwerkt; overige vijf gecorrigeerde apps ter gerichte herreview. Games Backlog voorlopig geen afzonderlijk ChatGPT-project volgens opdrachtgever; instructies behouden voor later aan te maken project, geen huidige installatie. Volledige live bronvergelijking en externe Claude/HTML/UX blijven open waar niet toegankelijk. Geen normaanwijzing.

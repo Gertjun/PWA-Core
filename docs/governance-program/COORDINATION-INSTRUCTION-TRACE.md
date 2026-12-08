@@ -73,3 +73,21 @@ PT 7283, Films 5368 Unicode/UTF-16 incl. LF. Eigenaarreview beide opvolgteksten 
 
 ## Lokale reviewopvolging — 8 december 2026
 PT-I01–07 lokaal PASS op 2eb97b8aaedac814e7155fdb11636ab2531d9f6f: [bron](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7507638990); PT-instructieblob ongewijzigd. Films F-I01–07 herreview open, geen nieuwe wijziging. Toolbox [ET-I01–06](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7507944362) koppelen één-op-één aan de zes paragrafen onder Aanvullende harde domein- en vrijgavegrenzen: I01 faseregime/ET-D18 en bronpoort; I02 SI/quantity-kind, referenties en onzekerheden; I03 snapshots, historie, geaccepteerd schema en 200k/750k-capaciteitsbudget, QR/update/privacy; I04 UX, bewijs, voortgang, ET-D12/15 en Pages-allowlist; I05 ET-D21–25/W10-01–12, offline zelfstandigheid, hashpariteit, IPC, rechten/SBOM, aparte autorisaties; I06 officiële Core én Template, identiteit, allowlist, andere apps, archivering/assets en NOTES/WISHLIST. Toolbox 7952 tekens, volledige vorige tekst behouden; eigenaar toetst alle zes regels en expliciete verwijzing naar lokaal schema. Governance: eigen live projectinstructies vergeleken; unieke app-identiteit, QR, veilige updates, trace, MES-lessen (buiten scope) en overgang naar beheer expliciet. 4777 tekens. Geen aanpassing aan live instellingen. Onafhankelijke review en ontbrekende lokale live instructies blijven open.
+
+## Gebundelde lokale correcties — 8 december 2026
+Zie [reviewbronnen en beperkingen](COORDINATION-AUDIT-CORRECTIONS.md#gebundelde-lokale-eigenaarreviews--8-december-2026). Bestaande teksten behouden; zes gerichte toevoegingen. Instructieparagrafen gekoppeld aan bevindingen:
+| App / IDs | Trace in opvolgtekst |
+|---|---|
+| Films F-R01/02/03 | Kwaliteit officiële Core/Template en gepinde bestanden; domein geen verzonnen historie, optionele diensten; samenwerking andere apps uitgesloten |
+| CT-I10/11/12/13/14 | D32/D36 legacy, DATA_V/data.v, EUR/id/mod; D88; D86–90 grafieken/kas/conflict/mutatietijd; IR02/03/08 D72/73 IMP; bronhiërarchie, sessiedocumenten, W/tools/wish.py |
+| EV-I01/02/03/04/05/06/07 | legacy-identifiers; appidentiteit/schema-5/recordledger; CSP/validator/privacy; W39/meetdekking/referenties; D53/IR08; release- en testpoorten; D51/52 en pincontracten |
+| VL-I01/02/03/04/05/06 | VL-REL-01, ook --alleen-wishlist; D20/test-only; IMP-D4/oudere clients; D21 tweecode/rollback; manifest/bronhiërarchie; sessiedocs/IR08 |
+| MW4-I05/11/12/13/14 | manifest/identiteit/pin; WP5A-R01; lokaal D1 vs IMP-D1/D5, 10%, T5 en W-punten; D13/14/ARCHITECTUUR/sessie; IR08/conflictstop |
+| GB-I01 | D12 en manifest/identiteit/officiële releases; AGENTS en ARCHITECTUUR |
+| GB-I02 | D1/D11 (verwijderhistorie), schema 9, gameInfo/seed/tombstones/migratie; ARCHITECTUUR, fase-6 |
+| GB-I03 | D5, scores/datum/unieke kaarten, WP6.10/IMP-D2 geen fictieve historie; DECISIONS, ontwerp en fase-6 |
+| GB-I04 | CSP, h/textContent, saveFile, toegelaten metadata, D14 HTML/UX en IR08; ARCHITECTUUR, AGENTS |
+| GB-I05 | WP5A-R01, exacte head/release, lokale tests; AGENTS/CLAUDE |
+| GB-I06 | lokaal D1 vs IMP-D1/D2/D5, 10%, IMP-T5/T6/WP9.6/9.10, W17/W20; EXCEPTIONS, fase-6/ROADMAP |
+| GB-I07 | D13/D14, twee D11 onderscheiden, W-nummers, sessiedocumentatie; DECISIONS/CLAUDE |
+CT-I15, EV-N01/02, VL twee NOT RUN, MW4-I15/16, GB-N01/02 blijven onbeslist wegens niet-toegankelijke bronnen; Films externe richtlijnen eveneens niet afgetekend. Geen heropening eerdere PASS zonder concrete regressie. Geen wijziging van PT/Toolbox; toekomstige Games-projectinstructie-installatie apart autoriseren en actuele context toetsen.
