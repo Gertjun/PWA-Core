@@ -178,3 +178,22 @@ Alle acht applicatiereviews ontvangen (Games GitHub-review vanuit Governance; la
 
 ## GOV-P05 akkoord en centrale reviewvoorbereiding
 Organisatorische keuze formeel bevestigd door opdrachtgever (8 december): negen projecten, elf instructiesets; geen aparte Core/Template-projecten nu. [Besluit](PROGRAMMA-EN-NULMETING.md#gov-p05--opdrachtgeverbesluit-8-december-2026). Acht app-instructies lokaal akkoord, 33/33 correcties PASS; ongewijzigd. Centrale Core/Template expliciete lokale bronregels aangevuld, ter onafhankelijke review, Governance ongewijzigd. Geen volledige live-bronvergelijking vier apps, externe bronnen/IR08, C1/C2/C5/C6, WP5 R05/acceptatie, WP6/WP7 open. Formele 60% en bestaande gewichten ongewijzigd.
+
+## Formele acceptatie WP5 en actuele stand — 8 december 2026
+
+Opdrachtgever accepteert WP5 – Applicatie-integratie formeel op [commit 6c866cf7e967a6fa4db00d633e1d1978c0087caf](https://github.com/Gertjun/PWA-Core/commit/6c866cf7e967a6fa4db00d633e1d1978c0087caf), tree 68ce696c89e86fa11cdd908700262fdf3ff78172, inclusief de onafhankelijke eindbeoordeling en WP5B-R05 PASS. Bron: expliciete opdrachtgeversverklaring in de onafhankelijke Governance-reviewchat van 8 december 2026; commit/tree en branchhead via GitHub API bevestigd. De eerdere stand 60% en open R05 zijn historische snapshots. Alle acht historische WP5-kandidaten en drie werkelijke WP5b-toepassingen vallen binnen de beoordeelde scope. Geen merge of normaanwijzing geïmpliceerd.
+
+| WP | Gewicht | Formele stand |
+|---|---:|---|
+| WP1 | 15% | geaccepteerd |
+| WP2 | 15% | geaccepteerd |
+| WP3 | 20% | geaccepteerd |
+| WP4 | 10% | geaccepteerd |
+| WP5 | 20% | geaccepteerd |
+| WP6 | 15% | open; bewijscontroles |
+| WP7 | 5% | open; voorbereiding |
+| WP-C | ongewogen | open |
+
+**Actueel formeel totaal 80%.** Oorspronkelijke gewichten en criteria ongewijzigd. Onafhankelijk oordeel WP-C op geaccepteerde basis: C1 NOT RUN, C2 PASS, C3/C4 PASS uitsluitend governance, C5/C6 FAIL. GOV-P05 akkoord; 33/33 gebundelde correcties lokaal PASS, 8/8 appsets inhoudelijk akkoord; 11/11 sets binnen 8000, centrale drie sets positief op beschikbare bronnen, volledige live/externe brontrace niet afgesloten. Zie [validatie](COORDINATION-VALIDATION.md#onafhankelijke-eindbeoordeling-en-resterend-bewijs--8-december-2026) en [afrondingsroute](PROGRAMMA-AFRONDING.md#resterende-route-na-formele-wp5-acceptatie).
+
+Opdrachtgever autoriseert uitsluitend resterende bewijscontroles WP-C/WP6 en voorbereiding WP7, zonder heropening eerdere PASS tenzij aantoonbare regressie. Exclusieve schrijfoverdracht bevestigd aan G-COORD-CHAT-20261208-REVIEW-01; zie [handoff](COORDINATION-HANDOFF.md#centrale-schrijfoverdracht-na-onafhankelijke-review--8-december-2026). Geen nieuwe WP, herweging, runtimeontwikkeling, CI-dispatch, merges, releases, publicatie, normaanwijzing of installatie. Geen nieuwe lokale autorisaties; D33/multipart/apps gaan binnen bestaande scope onafhankelijk door.

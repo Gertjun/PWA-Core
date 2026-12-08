@@ -82,3 +82,20 @@ Basis 108cd479ff841332e11e2f43dc7cdce76046bb44 / 5cbada71107a377c77453403f258601
 
 ## GOV-P05 en centrale instructievoorbereiding
 Basis 5448d1e080e2824e7f82f161034855cfa4db4492 / 857343af4989f7f6f00c31142fd1ab59f6dfe7c1. GOV-P05 expliciet akkoord geregistreerd. Twee centrale instructies aangevuld; bestaande tekst volledig behouden. PWA-Core 5753 Unicode/UTF-16 incl. LF; PWA-Template 5540 Unicode/UTF-16 incl. LF. 11/11 harde grens; geen volledige hash, v-SemVer of elf-cijferige CI-id in gewijzigde instructies. Acht appblobs en Governance ongewijzigd. Auteurcontrole, onafhankelijke centrale toets vereist. Beoogde delta uitsluitend negen Markdownpaden, geen CI of runtime. Formeel 60%.
+
+## Onafhankelijke eindbeoordeling en resterend bewijs — 8 december 2026
+
+Registratie van de voorafgaande afzonderlijke leesgerichte eindbeoordeling (deze chat vóór schrijfoverdracht) op 6c866cf7e967a6fa4db00d633e1d1978c0087caf / 68ce696c89e86fa11cdd908700262fdf3ff78172. Vergelijking met oorspronkelijke WP5-basis 63b2abce2198433289ab804805d01a1df5173ed8: 22 Markdown toegevoegd, 3 gewijzigd, nul verwijderd, 98/98 niet-Markdown identiek, historische passages van de drie gewijzigde bestanden volledig behouden. Acht historische appkandidaten: 1395/1395 niet-Markdown identiek aan eigen bases; drie werkelijke WP5b-toepassingen: 345/345 identiek; R05 PASS na toets van zes nader gewijzigde toepassingspaden. WP5 oorspronkelijke criteria PASS; opdrachtgever accepteert formeel, zie [status](PROGRAMMA-STATUS.md#formele-acceptatie-wp5-en-actuele-stand--8-december-2026). Geen nieuwe app- of runtimeacceptatie.
+
+| Criterium | Onafhankelijk oordeel | Grens |
+|---|---|---|
+| AC-C1 | NOT RUN | Tien repos, refs, pins, CI en open status gelezen; volledige actuele bron-/eigenaarsverificatie niet afgerond |
+| AC-C2 | PASS | Werkelijke administratieve handoffs en register, geen technische mutex |
+| AC-C3 | PASS | Uitsluitend governanceontwerp; F01/AC4 FAIL en andere runtime/securitypoorten behouden |
+| AC-C4 | PASS | Uitsluitend governanceprotocol; geen runtimeproef |
+| AC-C5 | FAIL | 11/11 harde lengtegrens, lokale inhoud positief; volledige brontrace ontbreekt |
+| AC-C6 | FAIL | Onafhankelijke review uitgevoerd; resterende criteria, formele acceptatie en expliciete aanwijzing niet voltooid |
+
+AUD-C01/C02/C03 PASS; AUD-C04 FAIL; AUD-C05 NOT RUN; AUD-N01–06 positief binnen eerdere vastgelegde scope (C-PERF eigenaar/basis open; geen nieuwe volledige historische Template-review). Geen eerdere PASS heropenen zonder concrete regressie. Elf instructies onafhankelijk gemeten (Unicode-codepoints/UTF-16 incl. LF gelijk): Governance 4777, Core 5753, Template 5540, Crypto 7507, Energie 7532, VL 7425, Games 7720, MW4 6379, Films 5596, PT 7283, Toolbox 7952. 11/11 harde grens, 0/11 streefgrens; behoud harde eisen prevaleert. Acht appblobs en centrale drie sets inhoudelijk positief voor beschikbare bronnen; geen installatiebewijs. CT-I15, EV-N01/02, VL-R20/21, MW4-I15/16, GB-N01/02 en overige externe beperkingen blijven open, IR08 niet gesloten. Games geen oude live set, vergelijking NVT. GOV-P05 uitsluitend organisatorisch akkoord.
+
+Na opdrachtgeveracceptatie tien relevante repository-branchheads opnieuw gelezen, geen verschuiving ten opzichte van reviewrefs. Geen nieuwe CI, geen nieuwe volledige bronaudit of onafhankelijke aftekening op opvolgcommit. Resterend C1/C5/C6 en WP6/WP7 volgens bestaande criteria, geen nieuwe WP.

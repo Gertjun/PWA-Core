@@ -271,3 +271,7 @@ Dit is gerichte auteurscontrole (geen volledige semantische onafhankelijkheid); 
 
 ## Precisering bronvergelijking Films
 De eerdere kwalificatie "alleen opmaakverschil" bij AGENTS is onvoldoende precies: [lokale broncorrectie](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-7497691583) bevestigt correctie van foutieve tree-verwijzing naar exacte geaccepteerde WP5b-brontree e76d28edcc8534b6ff68e09755663a4d4a8d8a5f. Geen runtimewijziging; laat onafhankelijke R05-review de exacte inhoudelijke broncorrectie en behoud van overige regels toetsen. Eerdere historische tekst behouden, geen nieuwe PASS.
+
+## Formele WP5-acceptatie — 8 december 2026
+
+Onafhankelijke centrale eindbeoordeling op 6c866cf7e967a6fa4db00d633e1d1978c0087caf / 68ce696c89e86fa11cdd908700262fdf3ff78172: R01–R04 behouden, R05 PASS, drie daadwerkelijke toepassingen bevestigd inclusief gerichte opvolgcontrole (Films bron-tree correctie, PT WP2.4, Toolbox historische status en fasegrenzen). 345/345 niet-Markdown gelijk op toepassingsrefs, 1395/1395 op acht historische kandidaatvergelijkingen. Opdrachtgever accepteert WP5 formeel op exacte genoemde centrale basis inclusief R05. Eerdere open R05 en acceptatiestand zijn historisch; zie [actuele status](PROGRAMMA-STATUS.md#formele-acceptatie-wp5-en-actuele-stand--8-december-2026). Geen automatische merge van vijf stabiele appvoorstellen of Template, geen normaanwijzing of publicatie; herpeil en afzonderlijke toestemming blijven vereist. Geen nieuwe lokale writes of runtimevrijgave.
