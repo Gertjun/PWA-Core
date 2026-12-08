@@ -144,6 +144,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     go(id){scope();ui?.go(id);},
     setBadge(id,count){scope();ui?.setBadge(id,count);},
     openSettings(page){scope();ui?.openSettings(page);},
+    showShellSettings(group){scope();ui?.showShellSettings(group);},
     toast(message,kind){scope();ui?.toast(message,kind);},
     confirm(message){
       const owner=scope();

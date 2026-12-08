@@ -1078,6 +1078,60 @@ try{
       finally{await reopened.close();}
     }finally{backend.close();root.remove();}
   }
+  // Explicit app-owned settings pages in the private root. Central
+  // shortcuts never duplicate credential-bearing forms into app DOM.
+  {
+    const prefix='d33-app-settings-ui',privateText='Synthetic private settings scope';
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:privateText}});
+    const root=document.createElement('main');document.body.append(root);
+    const {createNav}=await import('/js/core/nav.js');
+    let ctx,settingsCalls=0,appCalls=0;
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),
+      initialData:()=>({schema:1,text:''}),navigation:{createNav,screens:[{id:'overview',label:'Overzicht'},{id:'other',label:'Ander scherm'}]},
+      settings:{pages:[{id:'preferences',label:'Voorkeuren'}],panel:true,render(page,node,current){
+        settingsCalls++;check(page==='preferences'&&current===ctx,'wrong settings page or context');
+        node.textContent='Synthetic settings: '+current.data.text;
+        current.showShellSettings('security');
+      }},
+      render(node,current){ctx=current;appCalls++;node.textContent=current.screen+' '+current.data.text;}});
+    const click=action=>root.querySelector('[data-action='+action+']').click();
+    const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Settings DOM timeout: '+stage);};
+    const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    const panel=()=>root.querySelector('[data-action=shell-settings-panel]');
+    try{
+      await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();await waitFor(exposed,'unlock');
+      check(panel().hidden&&ctx.screen==='overview','initial settings state');
+      ctx.showShellSettings('all');
+      check(!panel().hidden&&panel().querySelectorAll('button').length===4,'all central settings groups missing');
+      const staleGroup=panel().querySelector('[data-action=shell-group-backup]');
+      ctx.showShellSettings('security');staleGroup.click();
+      check(exposed()&&!panel().querySelector('[data-action=shell-group-backup]')&&panel().querySelectorAll('button').length===1,'retired panel action or wrong group');
+      ctx.showShellSettings(null);check(panel().hidden&&panel().childNodes.length===0,'panel did not close');
+      root.querySelector('[data-screen=settings]').click();
+      check(root.querySelector('[data-screen=settings]').getAttribute('aria-current')==='page'&&!root.textContent.includes(privateText),'settings menu left app payload');
+      click('settings-page-preferences');check(settingsCalls===1&&root.textContent.includes('Synthetic settings: '+privateText)&&!panel().hidden,'app settings not rendered');
+      const previousBack=root.querySelector('[data-action=settings-back]');
+      await ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
+      check((await ctx.getAppDeviceSettings()).synthetic===true,'settings write not confirmed');
+      click('settings-back');check(root.querySelector('[data-action=settings-page-preferences]')&&panel().hidden,'settings back did not return to menu');
+      previousBack.click();check(root.querySelector('[data-action=settings-page-preferences]'),'stale back changed page');
+      click('settings-back');check(ctx.screen==='overview'&&root.textContent.includes('overview '+privateText),'settings back did not restore app');
+      ctx.openSettings('preferences');
+      ctx.go('other');check(ctx.screen==='other'&&root.textContent.includes('other '+privateText)&&panel().hidden,'navigation did not leave settings');
+      ctx.openSettings('preferences');const retired=ctx,signal=ctx.getExternalRequestSignal();
+      const staleSecurity=panel().querySelector('[data-action=shell-group-security]');
+      window.dispatchEvent(new Event('pagehide'));
+      check(signal.aborted&&!root.textContent.includes(privateText)&&!panel(),'settings survived privacy boundary');
+      staleSecurity.click();check(!root.querySelector('form[data-action=change-password]'),'retired panel opened security');
+      await rejects(Promise.resolve().then(()=>retired.showShellSettings('all')),'IndexedVaultStorageError','SESSION_REQUIRED');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(exposed,'resume');
+      check(ctx!==retired&&panel().hidden&&(await ctx.getAppDeviceSettings()).synthetic===true,'settings resume reused old capability or lost durable settings');
+      ctx.openSettings('preferences');await host.lock();
+      check(!exposed()&&!root.textContent.includes(privateText),'settings survived lock');
+      await host.dispose();
+    }finally{root.remove();}
+  }
   // Regular backup is a durable read, distinct from unconfirmed recovery.
   {
     const storagePrefix='d33-normal-backup-ui',privateText='Synthetic confirmed backup history';
@@ -2055,7 +2109,7 @@ try{
       globalThis.fetch=extraFetch;extraRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

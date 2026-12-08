@@ -3,7 +3,7 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 7 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
+Bijgewerkt op 8 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
 
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #21. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
@@ -40,4 +40,4 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); technisch geaccepteerd op e297fdc95594d572e005e4bf913b085fd3b75386; definitieve releasekandidaat en eind-CI inclusief releasevalidator; aparte merge/tag/publicatieautorisatie vereist. Fysieke platform- en app-integratieproeven open.
 
 ## Grote kluisopslag
-- #20 **D33 / PT-D15** — [ontwerp en actuele bewijzen](docs/INDEXEDDB-VAULT-STORAGE.md), [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). Resterend M3f: volledig syncplanning-/lock-/reconnectbeleid, volledige appctx/navigatie/settings/centrale dialogs, onafhankelijke koppellink- en herstelpreviewvalidatie en aansluiting op de normale back-uproute, conflictvrijgave, update en publieke normale entry met legacy regressie. M4 integrale productie-entry storage/migratie/race/offline/stressvalidatie, M5 onafhankelijke technische eindbeoordeling, afzonderlijke release-/platformpoorten. Geen automatische appmigraties.
+- #20 **D33 / PT-D15** — [ontwerp en actuele bewijzen](docs/INDEXEDDB-VAULT-STORAGE.md), [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). Resterend M3f: volledige syncplanning/start/reconnect/lock/exit, resterende appctx/legacy settingsmapping/centrale dialogs/about, conflictvrijgave, initiële worker-versiepoort en normale entry met legacy regressie. Deelhost-koppellink, D29/D30, normale encrypted/plain export, replace, updatehandoff en aanvullende sync synthetisch beproefd; geen native bewijs. M4 integrale productie-entry storage/migratie/race/offline/stressvalidatie, M5 onafhankelijke technische eindbeoordeling, afzonderlijke release-/platformpoorten. Geen automatische appmigraties.

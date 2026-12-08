@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -41,6 +41,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     throw new TypeError('Kies één herstelroute.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
     throw new TypeError('Ongeldige navigatieconfiguratie.');
+  // Page descriptors are trusted static configuration, not vault payload.
+  const reservedPages=new Set(['all','device','sync','security','backup','danger','about']);
+  const pages=settings?.pages??[];
+  if(!Array.isArray(pages)||pages.some(p=>!p||typeof p.id!=='string'||!p.id.trim()||reservedPages.has(p.id)||
+    typeof p.label!=='string'||!p.label.trim())||new Set(pages.map(p=>p.id)).size!==pages.length||
+    (pages.length&&typeof settings?.render!=='function')||
+    (settings?.panel!==undefined&&typeof settings.panel!=='boolean'))
+    throw new TypeError('Ongeldige app-instellingenconfiguratie.');
+  const appPages=pages.map(({id,label})=>Object.freeze({id,label}));
+  const settingsRenderer=settings?.render,hasSettingsPanel=settings?.panel===true;
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()||
     (sync.delaySeconds!==undefined&&(!Number.isFinite(sync.delaySeconds)||sync.delaySeconds<0||sync.delaySeconds>2147483))))
@@ -893,21 +903,49 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
     const current=session;
-    let nav=null;
-    const appRoot=navigation?h('div',{class:'app-content'}):privateRoot;
+    let nav=null,settingsPage=null,settingsOpen=false,viewEpoch=0,panelEpoch=0;
+    const appRoot=h('div',{class:'app-content'});
+    const panel=h('section',{hidden:true,'aria-label':'Centrale instellingen',dataset:{action:'shell-settings-panel'}});
     const canAccess=()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle();
+    const active=()=>owner?.ctx===context&&canAccess();
+    const centralPages=[
+      {id:'device',label:'Apparaatinstellingen',open:()=>void openDevicePolicy()},
+      ...(syncOptions?[{id:'sync',label:'Synchronisatie',open:()=>void openConnection()}]:[]),
+      {id:'security',label:'Beveiliging',open:()=>void openSecurity()},
+      {id:'backup',label:'Back-up',open:()=>openBackup()},
+      {id:'danger',label:'Dit apparaat wissen',open:()=>void openReset()}
+    ];
+    const showShellSettings=group=>{
+      if(!hasSettingsPanel||!active())return;
+      const generation=++panelEpoch;
+      panel.replaceChildren();
+      panel.hidden=!group;
+      if(!group)return;
+      const selected=centralPages.filter(p=>group==='all'||group===p.id);
+      panel.hidden=selected.length===0;
+      for(const entry of selected)panel.append(button(entry.label,'shell-group-'+entry.id,()=>{
+        if(active()&&panelEpoch===generation&&!panel.hidden)entry.open();
+      }));
+    };
+    const leaveSettings=()=>{
+      if(!active())return;
+      settingsOpen=false;settingsPage=null;viewEpoch++;showShellSettings(null);
+      nav?.hideSettings();renderCurrent();
+    };
     const openSettings=(page)=>{
-      if(page==='security')return void openSecurity();
-      if(page==='sync'&&syncOptions)return void openConnection();
-      if(page==='backup')return openBackup();
-      auth.querySelector('[data-action=device-policy]')?.focus();
+      if(!active()||!owner.isIdle())return;
+      const central=centralPages.find(p=>p.id===page);
+      if(central)return central.open();
+      settingsPage=appPages.some(p=>p.id===page)?page:null;
+      settingsOpen=true;viewEpoch++;showShellSettings(null);
+      nav?.showSettings();renderCurrent();
     };
     const ui={
       get screen(){return nav?.screen??null;},
       get syncConfigured(){const status=current.getStorageStatus();return !!syncOptions&&syncConfigured&&!policyUnconfirmed&&!updateRequired&&!status.closed&&!status.pending&&!status.blocked;},
       go:id=>nav?.select(id),
       setBadge:(id,count)=>nav?.setBadge(id,count),
-      openSettings,
+      openSettings,showShellSettings,
       toast(message,kind='info'){notice.dataset.kind=kind;notice.textContent=String(message);},
       confirm:message=>window.confirm(message)
     };
@@ -926,20 +964,40 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
     const context=owner.ctx;
     const renderCurrent=()=>{
-      const result=render(appRoot,context);
-      if(result&&typeof result.then==='function'){
-        Promise.resolve(result).catch(()=>{});
-        throw new Error('Asynchroon renderen is niet ondersteund.');
-      }
+      if(!active())return;
+      try{
+        let result;
+        if(settingsOpen){
+          const generation=++viewEpoch;
+          const valid=()=>active()&&settingsOpen&&viewEpoch===generation;
+          const title=appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
+          const heading=h('h2',{tabindex:'-1'},title);
+          const content=h('div',{class:'stack'});
+          appRoot.replaceChildren(heading,button('Terug','settings-back',()=>{
+            if(!valid())return;
+            if(settingsPage)openSettings();else leaveSettings();
+          }),content);
+          if(settingsPage)result=settingsRenderer(settingsPage,content,context);
+          else for(const entry of [...centralPages,...appPages])content.append(button(entry.label,'settings-page-'+entry.id,()=>{
+            if(valid())openSettings(entry.id);
+          }));
+          if(valid())heading.focus({preventScroll:true});
+        }else result=render(appRoot,context);
+        if(result&&typeof result.then==='function'){
+          Promise.resolve(result).catch(()=>{});
+          throw new Error('Asynchroon renderen is niet ondersteund.');
+        }
+      }catch(error){binding?.hide();hidePrivate();showSessionControls('Kluis afgeschermd.');fail(error);throw error;}
     };
     try{
       owner.activate();
+      const layout=h('div',{},appRoot,hasSettingsPanel?panel:null);
+      privateRoot.append(layout);
       if(navigation){
-        const layout=h('div',{},appRoot);
-        privateRoot.append(layout);
         nav=navigation.createNav({screens:navigation.screens,host:layout,
-          isCurrent:()=>owner?.ctx===context&&canAccess(),
-          onChange:renderCurrent,onSettings:()=>openSettings(),onLeaveSettings:()=>{}});
+          isCurrent:active,
+          onChange:()=>{settingsOpen=false;settingsPage=null;viewEpoch++;showShellSettings(null);renderCurrent();},
+          onSettings:()=>openSettings(),onLeaveSettings:()=>{}});
       }
       renderCurrent();
       if(owner?.ctx!==context||!canAccess())return;
