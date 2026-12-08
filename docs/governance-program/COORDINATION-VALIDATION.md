@@ -99,3 +99,20 @@ Registratie van de voorafgaande afzonderlijke leesgerichte eindbeoordeling (deze
 AUD-C01/C02/C03 PASS; AUD-C04 FAIL; AUD-C05 NOT RUN; AUD-N01–06 positief binnen eerdere vastgelegde scope (C-PERF eigenaar/basis open; geen nieuwe volledige historische Template-review). Geen eerdere PASS heropenen zonder concrete regressie. Elf instructies onafhankelijk gemeten (Unicode-codepoints/UTF-16 incl. LF gelijk): Governance 4777, Core 5753, Template 5540, Crypto 7507, Energie 7532, VL 7425, Games 7720, MW4 6379, Films 5596, PT 7283, Toolbox 7952. 11/11 harde grens, 0/11 streefgrens; behoud harde eisen prevaleert. Acht appblobs en centrale drie sets inhoudelijk positief voor beschikbare bronnen; geen installatiebewijs. CT-I15, EV-N01/02, VL-R20/21, MW4-I15/16, GB-N01/02 en overige externe beperkingen blijven open, IR08 niet gesloten. Games geen oude live set, vergelijking NVT. GOV-P05 uitsluitend organisatorisch akkoord.
 
 Na opdrachtgeveracceptatie tien relevante repository-branchheads opnieuw gelezen, geen verschuiving ten opzichte van reviewrefs. Geen nieuwe CI, geen nieuwe volledige bronaudit of onafhankelijke aftekening op opvolgcommit. Resterend C1/C5/C6 en WP6/WP7 volgens bestaande criteria, geen nieuwe WP.
+
+## Formele WP6-acceptatie en geaccepteerde gerichte herbeoordeling
+
+Opdrachtgever accepteert op 8 december 2026 formeel WP6 en de positieve onafhankelijke herbeoordeling C1/AUD-C05 op adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80 / 15dd4bd859a55ea8b06110380c9ceb29375b2adb. Registratie van opdrachtgeversacceptatie, geen nieuwe onafhankelijke review door deze schrijvende sessie. De exacte elf instructies en eerdere onafhankelijke lengtemeting zijn geaccepteerd: Governance 4777, Core 5753, Template 5540, Crypto 7507, Energie 7532, VL 7425, Games 7720, MW4 6379, Films 5596, PT 7283, Toolbox 7952 codepoints/UTF-16 incl. LF. 11/11 <=8000; 0/11 binnen streefgrens, geen harde eis versoepeld. GOV-P05 en oorspronkelijke WP6-exitcriteria geaccepteerd; geen installatiebewijs. Zie [formele status](PROGRAMMA-STATUS.md#formele-wp6-acceptatie-en-actuele-programmastand--8-december-2026).
+
+| Criterium | Actuele geaccepteerde status | Begrenzing |
+|---|---|---|
+| AC-C1 / AUD-C05 | PASS | Geaccepteerde onafhankelijke gerichte herbeoordeling; geen sluiting operationele app/Core-poorten |
+| AC-C2 | PASS | Behoud eerdere onafhankelijke status; administratieve handoffs |
+| AC-C3 | PASS | Governance-only; runtime/securitypoorten behouden |
+| AC-C4 | PASS | Governance-only |
+| AC-C5 / AUD-C04 | OPEN (laatste volledige oordeel FAIL; resterende oorspronkelijke brontrace NOT RUN) | Alle andere positieve beoordelingen behouden, uitsluitend oorspronkelijke HTML/UX-richtlijninhoud/checklist ontbreekt |
+| AC-C6 | OPEN | Onafhankelijke eindtoets en acceptatieadvies afronden; formele acceptatie en expliciete normaanwijzing niet verleend |
+| WP6 | formeel geaccepteerd | Oorspronkelijke criteria, elf exacte sets, GOV-P05, geregistreerde beperkingen |
+| IR08 externe kopieën | afgehandeld, geaccepteerd | Buitengebruikstelling volgens oorspronkelijke route, geen externe inhoudsvergelijking of verwijdering, geen intrekking inhoudelijke eisen |
+
+AUD-C01/C02/C03, AUD-N01–06 en alle eerdere positieve beoordelingen ongewijzigd binnen eerdere scope. C-PERF nog zonder bevestigde onderzoekseigenaar/basis; bestaande operationele risicoregistratie, geen heropening AC-C1. Formeel 95%; WP7 vijf procent nog niet geaccepteerd. Geen nieuwe norm of bevoegdheid.

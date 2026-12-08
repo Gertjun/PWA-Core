@@ -209,3 +209,22 @@ Opdrachtgever bevestigt dat Cryptotracker, Energieverbruik, Vaste Lasten en MW4 
 ## IR08 — opdrachtgever kiest buitengebruikstelling externe kopieën
 
 Opdrachtgever bevestigt expliciet de bestaande IR08-afhandelroute: externe Claude-documentatiekopieën buiten gebruik; GitHub enige gezaghebbende documentatiebron, behoud alle bestaande veiligheids- en kwaliteitscriteria. [Besluit](../governance/EXCEPTIONS.md#ir08--expliciete-opdrachtgeverbeslissing-externe-documentatiekopieën), [brontrace](COORDINATION-INSTRUCTION-TRACE.md#ir08--opdrachtgeverbesluit-en-behoud-van-inhoudelijke-eisen). IR08 opdrachtgeverbesluit geregistreerd ter onafhankelijke bevestiging van afhandeling, geen vergelijking van onbekende externe inhoud geclaimd. Afzonderlijke oorspronkelijke HTML/UX-richtlijnen waar onbekend NOT RUN; geen vrijstelling van D53/D14, checklist of andere lokale eisen. Geen oude live instructies meer opvragen voor vijf projecten. Alle elf instructieblobs en eerdere positieve beoordelingen ongewijzigd. Gerichte onafhankelijke C1/C5/C6- en WP6-toets resteert, WP7 volgt; formeel 80%, oorspronkelijke gewichten ongewijzigd. Geen externe mutatie, normaanwijzing, installatie of overige technische autorisatie.
+
+## Formele WP6-acceptatie en actuele programmastand — 8 december 2026
+
+Opdrachtgever accepteert WP6 – Projectinstructies formeel op [commit adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80](https://github.com/Gertjun/PWA-Core/commit/adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80), tree 15dd4bd859a55ea8b06110380c9ceb29375b2adb, inclusief de elf exacte instructiesets, onafhankelijke lengtemeting, oorspronkelijke WP6-acceptatiecriteria, GOV-P05 en de vastgelegde bewijsbeperkingen. Opdrachtgever accepteert tevens de positieve onafhankelijke herbeoordeling AC-C1/AUD-C05 en de afhandeling van IR08 voor externe documentatiekopieën. Bron: expliciete opdrachtgeversverklaring in de schrijvende Governance-chat op 8 december 2026; exacte branchhead/tree rechtstreeks geverifieerd. De historische 80%-stand is vervangen door onderstaande actuele formele stand.
+
+| WP | Gewicht | Formele stand |
+|---|---:|---|
+| WP1 | 15% | geaccepteerd |
+| WP2 | 15% | geaccepteerd |
+| WP3 | 20% | geaccepteerd |
+| WP4 | 10% | geaccepteerd |
+| WP5 | 20% | geaccepteerd |
+| WP6 | 15% | geaccepteerd op bovengenoemde exacte basis |
+| WP7 | 5% | open; eindcontrole en acceptatie |
+| WP-C | ongewogen | open; uitsluitend resterende oorspronkelijke HTML/UX-brontrace C5/AUD-C04 en C6 afronding |
+
+**Formeel totaal 95%.** AC-C1/AUD-C05 PASS geaccepteerd, C2/C3/C4 PASS behouden binnen eerdere governance-scope; C5/AUD-C04 uitsluitend oorspronkelijke HTML/UX-brontrace nog open (onbekende inhoud NOT RUN; geen volledige PASS), C6 nog open (eindbeoordeling, formeel akkoord en expliciete aanwijzing niet voltooid). IR08 externe kopieën afgehandeld op opdrachtgeverbesluit; geen inhoudelijke HTML/UX-eis ingetrokken. Alle overige positieve beoordelingen behouden. Operationele C-PERF-eigenaar/basis, D33, multipart en lokale apppoorten blijven afzonderlijk open, geen nieuwe governanceacceptatievoorwaarde. Zie [validatie](COORDINATION-VALIDATION.md#formele-wp6-acceptatie-en-geaccepteerde-gerichte-herbeoordeling) en [afrondingsroute](PROGRAMMA-AFRONDING.md#laatste-5-procent--wp-c-en-wp7).
+
+Opdrachtgever autoriseert doelgerichte afronding WP-C/WP7 binnen bestaande scope; geen nieuwe WP, herweging, versoepeling criteria, runtimeontwikkeling, CI-dispatch, merge, release, publicatie, installatie of definitieve normaanwijzing. Geen heropening eerdere PASS zonder aantoonbare regressie.

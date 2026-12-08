@@ -58,3 +58,19 @@ Onafhankelijke reviewer (aparte leescontext, niet deze schrijvende sessie):
 - WP7 voorbereiding: inventariseer de al bestaande eindcontrole op consistentie/links/trace/lengte/diff, resterende risico's en onderhoud, integratie-/installatievolgorde en exacte acceptatiebasis. Definitieve integrale eindbeoordeling pas op de exacte basis met vereiste eerdere acceptaties. Geen automatische merge, publicatie of installatie.
 
 Geen nieuwe WP, herweging, wijziging aan live instellingen, externe bronnen, appbranches of criteria. Formeel 80%; alleen opdrachtgever kan WP6 (95%) en daarna WP7 (100%) accepteren. Deze voorbereiding is geen onafhankelijke aftekening.
+
+## Laatste 5 procent — WP-C en WP7
+
+WP6 formeel geaccepteerd op adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80 / 15dd4bd859a55ea8b06110380c9ceb29375b2adb. [Actuele status](PROGRAMMA-STATUS.md#formele-wp6-acceptatie-en-actuele-programmastand--8-december-2026): 95% formeel, WP-C ongewogen, WP7 5% open. C1/AUD-C05 PASS geaccepteerd, C2–4 PASS behouden, IR08 externe duplicaten afgehandeld. Alleen de oorspronkelijke HTML/UX-brontrace C5/AUD-C04 nog open; geen WP6-heropening. Zie [minimale bronroute](COORDINATION-INSTRUCTION-TRACE.md#resterende-oorspronkelijke-htmlux-brontrace-na-wp6-acceptatie). Geen nieuwe criteria of nieuwe werkpakketten.
+
+### WP7 voorbereide eindcontrole (bestaande exitcriteria)
+
+| Bestaand criterium uit WP7-nulmeting | Te toetsen op exacte opvolgcommit/tree, onafhankelijk |
+|---|---|
+| Consistentie en normhiërarchie | WP1–6 formele bronnen, WP-C-afbakening, INDEX/WORKFLOW/EXCEPTIONS, lokale verwijzingen en historische statuspassages. Alleen nieuwe delta toetsen waar eerder bewijs gelijk is. |
+| Links en trace | Controleer bereikbaarheid en exacte refs, oorspronkelijke HTML/UX-spoor, bestaande bronbeperkingen en afwijkingen; geen ontbrekende bron als PASS. |
+| Lengte en diff | Elf formeel geaccepteerde instructieblobs vergelijken; meet bij concrete wijziging opnieuw, max 8000, streefgrens niet hard. Volledige path/mode/blob-scope, 98/98 niet-Markdown behouden, geen ongeautoriseerde wijziging. |
+| Resterende risico's en onderhoud | EXCEPTIONS/DEVELOPMENT-REGISTER, bestaande WORKFLOW §5, register-/eigenaars-/releaseprotocol; C-PERF, F01/AC4/F03 en app-/fysieke poorten zichtbaar. Geen governance afhankelijkheid van technische afronding daarvan. |
+| Exacte acceptatie-/integratiebasis | Benoem geaccepteerde refs WP1–6, opvolgende WP-C/WP7-reviewkandidaat, diff en gerichte onafhankelijke bevindingen, voorstel voor opdrachtgever met afzonderlijke bevoegdheden. Geen automatische integratie. |
+
+Volgorde: (1) originele richtlijnbron verkrijgen en gericht toetsen; (2) onafhankelijke C5/AUD-C04-beoordeling en C6 technisch acceptatieadvies, uitsluitend resterende punten; (3) integrale WP7-eindcontrole volgens bovenstaande bestaande eisen, op exacte kandidaat met voorafgaande vereiste acceptaties; (4) formeel voorstel WP-C/WP7, 100% uitsluitend na opdrachtgeveracceptatie. Expliciete normaanwijzing blijft afzonderlijk voorbehouden, geen C6 PASS vóór voldaan aan eigen oorspronkelijke criterium. Eventuele governance-/app-docintegratie en installatievolgorde pas uitvoeren na afzonderlijk akkoord; geen runtime, merge, release, publicatie, installatie of definitieve normaanwijzing. Deze voorbereiding is auteurswerk en geen onafhankelijke WP7-review.
