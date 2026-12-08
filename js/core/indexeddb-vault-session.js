@@ -300,6 +300,67 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return core.restoreBackup(candidate,password);
     },signal);
   }
+  // Replacement can change the DEK. Prepare the complete candidate in
+  // isolated memory before touching the durable record or credential.
+  async function replaceBackup(envelope,password,{expectedRevision,confirmed,signal}={}){
+    requireReady();
+    if(restoreMode!=='replace'||summarizeRestore!==undefined||confirmed!==true)
+      throw new TypeError('Vervangend herstel vereist expliciete toestemming en replace-modus.');
+    if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+    const incoming=cloneJson(envelope);
+    return exclusive(async()=>{
+      let staged,temporary,committing=false;
+      try{
+        await checkCurrent(signal);
+        if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+        resetOffer=null;
+        const previousBiometric=readBiometric();
+        const previousSettings=await core.getDeviceSettings({strict:true});
+        const prefix='d33-restore-'+crypto.randomUUID();
+        temporary=memoryStorage();
+        for(const [field,suffix] of Object.entries(fields))
+          if(durable.snapshot[field]!==null)temporary.setItem(prefix+':'+suffix,durable.snapshot[field]);
+        staged=createVault({storagePrefix:prefix,kdfIterations,storage:temporary,validatePayload,reconcilePayload,restoreMode:'replace'});
+        await staged.unlockWithKey(core.getDataKey());
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const result=await staged.restoreBackup(incoming,password);
+        // Keep the original encrypted settings bytes on same-key restores;
+        // on a new key encrypt the original settings with that key.
+        if(!result.sameKey&&durable.snapshot.device!==null)await staged.setDeviceSettings(previousSettings);
+        await staged.flush();
+        if(durable.snapshot.device!==null)await staged.getDeviceSettings({strict:true});
+        const candidate=Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,temporary.getItem(prefix+':'+suffix)]));
+        await staged.dispose();staged=null;temporary.clear();
+        await checkCurrent(signal);
+        assertBiometricUnchanged(previousBiometric);
+        if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        // A credential for the old key must never be published alongside
+        // the new record. Fail safely: a later failed IDB commit can leave
+        // password access only, never an old-key credential with new data.
+        if(!result.sameKey&&previousBiometric!==null){
+          storage.removeItem(biometricKey);
+          assertBiometricUnchanged(null);
+        }
+        committing=true;
+        const saved=await backend.commit(expectedRevision,candidate,{...options,signal});
+        // No old capability survives the confirmed replacement. Reopen
+        // only through startup using the restored password (or same key).
+        await core.dispose();
+        durable=saved;retirePrivateState();backend.close();await lock.release();
+        return Object.freeze({sameKey:result.sameKey,durableRevision:saved.revision,closed:true});
+      }catch(error){
+        // An acknowledgement can be uncertain after transaction completion.
+        // Never continue with a possibly stale authenticated memory state.
+        if(committing){
+          try{await checkCurrent();}catch(conflict){recordError(conflict);blocked=true;}
+        }
+        if(error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError)recordError(error);
+        throw error;
+      }finally{
+        try{if(staged)await staged.dispose();}finally{temporary?.clear();}
+      }
+    });
+  }
   async function prepareRestorePreview(envelope,password,{signal}={}){
     const candidate=cloneJson(envelope);
     let preview;
@@ -493,7 +554,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
   return Object.freeze({getData,getEnvelope,readBackup,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
-    mergeBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
+    mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }

@@ -1214,6 +1214,70 @@ try{
       finally{await reopened.close();}
     }finally{backend.close();root.remove();}
   }
+  // Replacement staging is separate from the live vault and persists all
+  // encrypted fields together. Different-key credentials are retired first.
+  {
+    const prefix='d33-replace-staged',validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    const oldText='Synthetic old replacement',newText='Synthetic new replacement',nextPassword='Synthetic replacement password';
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:oldText}});
+    const source=createVault({...options,storagePrefix:'d33-replace-source',storage:memory()});
+    await source.create(nextPassword,{schema:1,text:newText});
+    const envelope=source.getEnvelope();await source.dispose();
+    const owner=await openIndexedVaultSession({...options,password:pw});
+    await owner.updateDeviceSettings(()=>({autoLockMinutes:0,synthetic:'retain original settings'}));
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const credentialKey=prefix+':biometric';
+    localStorage.setItem(credentialKey,'synthetic-old-key-registration');
+    const args={expectedRevision:before.revision,confirmed:true};
+    try{
+      await rejects(owner.replaceBackup(envelope,nextPassword,{...args,confirmed:false}),'TypeError');
+      await rejects(owner.replaceBackup(envelope,nextPassword,{...args,expectedRevision:'stale'}),'StorageRevisionConflictError');
+      await rejects(owner.replaceBackup(envelope,'Incorrect password',args),'WrongPasswordError');
+      const aborted=new AbortController();aborted.abort();
+      await rejects(owner.replaceBackup(envelope,nextPassword,{...args,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&localStorage.getItem(credentialKey)==='synthetic-old-key-registration','rejected restore changed durable data or credential');
+      const remove=Storage.prototype.removeItem;
+      try{
+        Storage.prototype.removeItem=function(key){if(key===credentialKey)throw new DOMException('synthetic denied','SecurityError');return remove.call(this,key);};
+        await rejects(owner.replaceBackup(envelope,nextPassword,args),'SecurityError');
+      }finally{Storage.prototype.removeItem=remove;}
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&owner.getData().text===oldText,'credential failure changed record');
+      const put=IDBObjectStore.prototype.put;
+      try{
+        IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+        await rejects(owner.replaceBackup(envelope,nextPassword,args),'IndexedVaultStorageError','QUOTA');
+      }finally{IDBObjectStore.prototype.put=put;}
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&owner.getData().text===oldText&&!owner.getStorageStatus().pending,'failed staged replacement installed or became pending');
+      check(localStorage.getItem(credentialKey)===null,'old key credential retained after attempted replacement');
+      check((await owner.getDeviceSettings()).synthetic==='retain original settings','failed replacement lost old settings');
+      const result=await owner.replaceBackup(envelope,nextPassword,args);
+      check(result.closed&&!result.sameKey&&owner.getStorageStatus().closed,'confirmed replacement did not retire old session');
+      await rejects(Promise.resolve().then(()=>owner.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
+      const after=await backend.read();
+      check(after.revision===result.durableRevision&&after.revision!==before.revision,'replacement revision not durable');
+      check(after.snapshot.deviceId===before.snapshot.deviceId&&after.snapshot.device!==before.snapshot.device,'device identity/settings not retained and reencrypted');
+      const meta=JSON.parse(after.snapshot.sync);check(meta.dirty&&meta.force&&meta.keyDirty,'replacement sync intent lost');
+      await rejects(openIndexedVaultSession({...options,password:pw}),'WrongPasswordError');
+      const reopened=await openIndexedVaultSession({...options,password:nextPassword});
+      try{
+        check(reopened.getData().text===newText&&(await reopened.getDeviceSettings()).synthetic==='retain original settings','replacement lost data or settings');
+        check(!reopened.isPasskeyEnrolled(),'old key credential survived');
+        const sameEnvelope=reopened.getEnvelope(),sameBefore=await backend.read();
+        localStorage.setItem(credentialKey,'synthetic-same-key-registration');
+        const sameResult=await reopened.replaceBackup(sameEnvelope,nextPassword,{expectedRevision:sameBefore.revision,confirmed:true});
+        const sameAfter=await backend.read();
+        check(sameResult.sameKey&&sameResult.closed&&sameAfter.snapshot.device===sameBefore.snapshot.device,'same-key restore changed settings');
+        check(localStorage.getItem(credentialKey)==='synthetic-same-key-registration','same-key restore removed credential');
+      }finally{if(!reopened.getStorageStatus().closed)await reopened.close();}
+      const final=await openIndexedVaultSession({...options,password:nextPassword});
+      try{check(final.getData().text===newText&&(await final.getDeviceSettings()).synthetic==='retain original settings','same-key reopen failed');}
+      finally{await final.close();}
+    }finally{
+      if(!owner.getStorageStatus().closed)await owner.close();
+      localStorage.removeItem(credentialKey);backend.close();
+    }
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -1738,7 +1802,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

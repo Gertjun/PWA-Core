@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: afzonderlijke transactionele vervangingskandidaat met herencryptie van apparaatinstellingen en veilige credentialvolgorde; nog geen UI-route.
+
 - D33: expliciete, revisiegebonden D29-samenvoeging zonder D30-opt-in; D30-preview blijft verplicht waar ingesteld, geen vervangingsroute.
 
 - D33: gelijktijdige zichtbare heropenverzoeken delen één revisiecontrole; privacy-intrekking blijft van kracht.

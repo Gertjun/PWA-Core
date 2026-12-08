@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15: opt-in transactionele IndexedDB-opslag, [concept-PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 8 december 2026: M3f.8x.1 `7fe49825fc93b74bca3179f2ad73953e8b5b0ff4`, [CI 48002014319](https://github.com/Gertjun/PWA-Core/actions/runs/48002014319) 253/253 Node en vier Chromium-suites groen, inclusief normale versleutelde back-up, D30-preview, veilige updates en gelijktijdige reveal. Expliciete D29-samenvoeging zonder preview (M3f.8y) in kandidaat, exacte CI vereist. Normale IndexedDB-entry, resterende settings/sync/restore/conflictroutes, M4/M5 en fysieke platformacceptatie open. Publieke IndexedDB-selectie blokkeert; officiële apppins ongewijzigd.
+- D33 / PT-D15: opt-in transactionele IndexedDB-opslag, [concept-PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 8 december 2026: M3f.8y `899d85599f7cfa233b4f1764da9d482bebc0a94d`, [CI 48002446452](https://github.com/Gertjun/PWA-Core/actions/runs/48002446452) 253/253 Node en vier Chromium-suites groen, inclusief normale back-up, D29/D30 en updates. Geïsoleerde replace-restore (M3f.8z) in kandidaat, exacte CI vereist. Normale IndexedDB-entry, resterende settings/sync/restore/conflictroutes, M4/M5 en fysieke platformacceptatie open. Publieke IndexedDB-selectie blokkeert; officiële apppins ongewijzigd.
 
 ## Principes
 
