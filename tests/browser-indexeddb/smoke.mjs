@@ -1109,7 +1109,8 @@ try{
       check(exposed()&&!panel().querySelector('[data-action=shell-group-backup]')&&panel().querySelectorAll('button').length===1,'retired panel action or wrong group');
       ctx.showShellSettings(null);check(panel().hidden&&panel().childNodes.length===0,'panel did not close');
       root.querySelector('[data-screen=settings]').click();
-      check(root.querySelector('[data-screen=settings]').getAttribute('aria-current')==='page'&&!root.textContent.includes(privateText),'settings menu left app payload');
+      check(root.querySelector('button[data-screen=settings]').getAttribute('aria-current')==='page','settings navigation not selected');
+      check(!root.textContent.includes(privateText),'settings menu left app payload');
       click('settings-page-preferences');check(settingsCalls===1&&root.textContent.includes('Synthetic settings: '+privateText)&&!panel().hidden,'app settings not rendered');
       const previousBack=root.querySelector('[data-action=settings-back]');
       await ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
