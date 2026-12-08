@@ -209,3 +209,6 @@ M3f.8o exact `17fc234e37c93c61d81261513ce911b33f5ba6a4` / tree `e675ed0662a1e8b9
 
 ### M3f.8q — binnenkomende koppellink in deelhost
 De deelhost verwijdert de binnenkomende koppelparameter via het bestaande Core-contract vóór kluisinspectie. V3 gebruikt een fragment. Een V3-code in de query wordt afgewezen en verwijderd. Een geldige link vult uitsluitend het actuele koppel- of hervataanbod in. Bij een actieve kluis wordt geen vervangingsactie aangeboden. Afscherming trekt het aanbod in en wist de invoer. Opslagwijziging en remote GET vereisen de bestaande expliciete formulieractie en transactiebewaking. Normale shell-entry, echte camerastart en exacte onafhankelijke CI staan open.
+
+### M3f.8r — sessiegebonden appnavigatie in deelhost
+M3f.8p/q exact `465079bb08ab03f449127e470bfedb6e319b5d80` / tree `9e485dc4e0a445ef2789303aeb2da8a24e084cfe`, [CI 47994790293](https://github.com/Gertjun/PWA-Core/actions/runs/47994790293) groen. De deelhost kan de bestaande Core-navigatie gebruiken. Actuele appcontext biedt nu screen, go, setBadge, toast, synchrone confirm en enkele instellingenroutes. Verouderde appcontext en navigatieknoppen bereiken de nieuwe sessieweergave niet. De normale entry, overige instellingen en volledige appcontext blijven open. Exacte onafhankelijke CI vereist.

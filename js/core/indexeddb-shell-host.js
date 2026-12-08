@@ -32,11 +32,13 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync,restorePreview=false}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,sync,restorePreview=false,navigation}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
+  if(navigation!==undefined&&typeof navigation?.createNav!=='function')
+    throw new TypeError('Ongeldige navigatieconfiguratie.');
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()||
     (sync.delaySeconds!==undefined&&(!Number.isFinite(sync.delaySeconds)||sync.delaySeconds<0||sync.delaySeconds>2147483))))
@@ -708,21 +710,49 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
     const current=session;
-    owner=createIndexedVaultAppContext({session:current,canAccess:()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle(),
+    let nav=null;
+    const appRoot=navigation?h('div',{class:'app-content'}):privateRoot;
+    const canAccess=()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle();
+    const openSettings=(page)=>{
+      if(page==='security')return void openSecurity();
+      if(page==='sync'&&syncOptions)return void openConnection();
+      if(page==='backup'&&restorePreview)return openRestorePreview();
+      auth.querySelector('[data-action=device-policy]')?.focus();
+    };
+    const ui={
+      get screen(){return nav?.screen??null;},
+      go:id=>nav?.select(id),
+      setBadge:(id,count)=>nav?.setBadge(id,count),
+      openSettings,
+      toast(message,kind='info'){notice.dataset.kind=kind;notice.textContent=String(message);},
+      confirm:message=>window.confirm(message)
+    };
+    owner=createIndexedVaultAppContext({session:current,canAccess,ui,
       onStorageFault:error=>storageFault(error,current),
       onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
       onDataCommitted:()=>scheduleAutoSync(current),
       onSettingsStarted:()=>beginPolicyWrite(current),
       onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
       onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
-    try{
-      owner.activate();
-      const result=render(privateRoot,owner.ctx);
+    const context=owner.ctx;
+    const renderCurrent=()=>{
+      const result=render(appRoot,context);
       if(result&&typeof result.then==='function'){
         Promise.resolve(result).catch(()=>{});
         throw new Error('Asynchroon renderen is niet ondersteund.');
       }
-      if(!canShow()||session!==current||closing)throw new Error('Geen actuele sessie.');
+    };
+    try{
+      owner.activate();
+      if(navigation){
+        const layout=h('div',{},appRoot);
+        privateRoot.append(layout);
+        nav=navigation.createNav({screens:navigation.screens,host:layout,
+          isCurrent:()=>owner?.ctx===context&&canAccess(),
+          onChange:renderCurrent,onSettings:()=>openSettings(),onLeaveSettings:()=>{}});
+      }
+      renderCurrent();
+      if(owner?.ctx!==context||!canAccess())return;
       privateRoot.hidden=false;notice.textContent='';showSessionControls();
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }

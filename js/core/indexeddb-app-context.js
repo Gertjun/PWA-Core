@@ -7,7 +7,7 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{}}={}){
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},ui}={}){
   if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve(),queued=0;
@@ -122,7 +122,17 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     update,
     flush:()=>enqueue(async owner=>{const result=await session.flush({signal:owner.signal});check(owner);return result;}),
     getStorageStatus:()=>{scope();return session.getStorageStatus();},
-    getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal
+    getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal,
+    get screen(){scope();return ui?.screen??null;},
+    go(id){scope();ui?.go(id);},
+    setBadge(id,count){scope();ui?.setBadge(id,count);},
+    openSettings(page){scope();ui?.openSettings(page);},
+    toast(message,kind){scope();ui?.toast(message,kind);},
+    confirm(message){
+      const owner=scope();
+      const accepted=ui?.confirm(message)===true;
+      return accepted&&controller===owner&&!owner.signal.aborted&&canAccess();
+    }
   });
   return Object.freeze({ctx,activate,suspend,retire,drain,isIdle:()=>queued===0});
 }

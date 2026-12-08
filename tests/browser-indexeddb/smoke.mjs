@@ -9,6 +9,7 @@ try{
   const u=new URL(route.request().url());
   if(u.origin!==origin)return route.abort();
   if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic D33 probe</title>'});
+  if(u.pathname==='/js/config.js')return route.fulfill({contentType:'text/javascript',body:"export const APP={name:'Synthetic D33',version:'0.0.0',storagePrefix:'d33-nav-fixture'};"});
   if(/^\/js\/core\/[a-z0-9-]+\.js$/.test(u.pathname))return route.fulfill({contentType:'text/javascript',body:await readFile('.'+u.pathname,'utf8')});
   return route.fulfill({status:404,body:''});
  });
@@ -505,10 +506,12 @@ try{
     const options={storagePrefix:'d33-dom-host',kdfIterations:100000,validatePayload:appOptions.validatePayload};
     const startup=createIndexedVaultStartup(options);
     const hostRoot=document.createElement('main');document.body.append(hostRoot);
+    const {createNav}=await import('/js/core/nav.js');
+    const screens=[{id:'overview',label:'Overzicht'},{id:'library',label:'Bibliotheek'}];
     let initialCalls=0,renderCalls=0,latestContext;const exports=[];
-    const host=createIndexedVaultShellHost({root:hostRoot,startup,minPasswordLength:12,
+    const host=createIndexedVaultShellHost({root:hostRoot,startup,minPasswordLength:12,navigation:{createNav,screens},
       initialData:()=>{initialCalls++;return {schema:1,text:'Private DOM fixture'};},
-      render(root,ctx){renderCalls++;latestContext=ctx;root.textContent=ctx.data.text;},
+      render(root,ctx){renderCalls++;latestContext=ctx;root.textContent=ctx.screen+' '+ctx.data.text;},
       saveRecovery:async(name,text)=>{exports.push({name,text});}});
     const waitFor=async(fn)=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('DOM host timeout');};
     const choose=action=>hostRoot.querySelector('form[data-action="'+action+'"]');
@@ -530,14 +533,35 @@ try{
     submit('open',{password:pw});
     await waitFor(()=>hostRoot.querySelector('section[aria-label="Applicatie"]').hidden===false);
     check(renderCalls===1&&hostRoot.textContent.includes('Private DOM fixture'),'authenticated render missing');
+    check(latestContext.screen==='overview','initial screen missing');
+    latestContext.go('library');
+    check(renderCalls===2&&latestContext.screen==='library'&&hostRoot.textContent.includes('library Private DOM fixture'),'navigation did not rerender');
+    latestContext.setBadge('library',3);
+    check(hostRoot.querySelector('button[data-screen=library] .app-nav-badge').textContent==='3','nav badge missing');
+    const nativeConfirm=window.confirm;
+    try{
+      window.confirm=()=>false;check(latestContext.confirm('Synthetic confirm')===false,'cancel was not a synchronous boolean');
+      window.confirm=()=>true;check(latestContext.confirm('Synthetic confirm')===true,'confirmation was not a synchronous boolean');
+    }finally{window.confirm=nativeConfirm;}
+    latestContext.toast('Synthetic notice');
+    check(hostRoot.textContent.includes('Synthetic notice'),'context toast missing');
+    const retiredButton=hostRoot.querySelector('button[data-screen=overview]');
+    const oldLayout=retiredButton.closest('nav').parentElement;
+    const retiredCollapse=oldLayout.querySelector('.app-nav-collapse');
     const priorContext=latestContext,signal=priorContext.getExternalRequestSignal();
     window.dispatchEvent(new Event('pagehide'));
     check(signal.aborted&&!hostRoot.textContent.includes('Private DOM fixture'),'pagehide left plaintext DOM or live signal');
     await rejects(Promise.resolve().then(()=>priorContext.data),'IndexedVaultStorageError','SESSION_REQUIRED');
     window.dispatchEvent(new Event('pageshow'));
-    await waitFor(()=>renderCalls===2);
+    await waitFor(()=>renderCalls===3);
     check(latestContext!==priorContext&&hostRoot.textContent.includes('Private DOM fixture'),'resume reused retired app context');
     await rejects(Promise.resolve().then(()=>priorContext.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await rejects(Promise.resolve().then(()=>priorContext.go('library')),'IndexedVaultStorageError','SESSION_REQUIRED');
+    const collapsed=localStorage.getItem('d33-nav-fixture:nav-collapsed');
+    retiredButton.click();
+    retiredCollapse.click();
+    check(localStorage.getItem('d33-nav-fixture:nav-collapsed')===collapsed,'retired navigation changed preferences');
+    check(renderCalls===3&&!oldLayout.isConnected&&!hostRoot.textContent.includes('Synthetic notice'),'retired UI was reused');
     await latestContext.update(d=>{d.text='Durable DOM update';});
     const put=IDBObjectStore.prototype.put;
     try{
@@ -968,8 +992,9 @@ try{
     const backupJson=JSON.stringify(backup.getEnvelope());
     await backup.dispose();
     const root=document.createElement('main');document.body.append(root);
+    let activeContext;
     const host=createIndexedVaultShellHost({root,startup,restorePreview:true,initialData:()=>({schema:1,text:''}),
-      render(node,ctx){node.textContent=ctx.data.text;}});
+      render(node,ctx){activeContext=ctx;node.textContent=ctx.data.text;}});
     const backend=await openIndexedVaultStorage({storagePrefix});
     const click=action=>root.querySelector('[data-action='+action+']').click();
     const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Restore preview DOM timeout: '+root.textContent);};
@@ -980,8 +1005,9 @@ try{
       unlock.elements.password.value=pw;unlock.requestSubmit();
       await waitFor(exposed);
       const before=await backend.read();
-      const prepare=async(password=pw)=>{
-        click('restore-preview');
+      const prepare=async(password=pw,fromApp=false)=>{
+        if(fromApp)activeContext.openSettings('backup');
+        else click('restore-preview');
         const form=root.querySelector('form[data-action=prepare-restore-preview]'),files=new DataTransfer();
         files.items.add(new File([backupJson],'encrypted-backup.json',{type:'application/json'}));
         form.elements.restoreFile.files=files.files;
@@ -989,7 +1015,7 @@ try{
         form.requestSubmit();
         check(form.elements.restorePassword.value===''&&form.elements.restoreFile.files.length===0,'restore form retained file or password');
       };
-      await prepare();
+      await prepare(pw,true);
       await waitFor(()=>root.textContent.includes('Het wachtwoord is onjuist.'));
       check((await backend.read()).revision===before.revision,'bad backup password wrote a revision');
       const confirmButton=()=>root.querySelector('[data-action=confirm-restore-preview]');
