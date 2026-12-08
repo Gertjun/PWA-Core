@@ -47,9 +47,12 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
     typeof version!=='string'||!version.trim()||typeof reload!=='function')
     throw new TypeError('Onvolledige IndexedDB-update-interface.');
   banner.hidden=true;button.disabled=true;status.textContent='';versionWarning.hidden=true;
-  if(!serviceWorker)return Object.freeze({registration:null,dispose(){}});
+  if(!serviceWorker){
+    versionWarning.hidden=false;versionWarning.textContent='Service worker niet beschikbaar; opstart niet bevestigd.';
+    return Object.freeze({registration:null,startVerified:async()=>false,dispose(){}});
+  }
   let registration=null,offered=null,disposed=false,requesting=false,terminal=false,external=false;
-  let observedController=serviceWorker.controller;
+  let observedController=serviceWorker.controller,versionObservation=null,versionWaiter=null,starting=null,started=false;
   const watched=new Map();
   const handoff=createIndexedVaultUpdateHandoff({prepareUpdate:()=>host.prepareUpdate(),
     readWaiting:()=>registration?.waiting,readController:()=>serviceWorker.controller,reload});
@@ -73,16 +76,66 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   function requestVersion(){
     try{serviceWorker.controller?.postMessage({type:'GET_VERSION'});}catch{/* No version acknowledgement. */}
   }
+  function verified(controller){
+    return !!controller&&controller===serviceWorker.controller&&controller===observedController&&
+      versionObservation?.controller===controller&&versionObservation.matches===true&&
+      !disposed&&!terminal&&!requesting;
+  }
+  function settleVersionWaiter(){
+    if(!versionWaiter)return;
+    const controller=serviceWorker.controller;
+    if(disposed||terminal||requesting)return versionWaiter.finish(null);
+    if(controller&&controller===observedController&&versionObservation?.controller===controller)
+      versionWaiter.finish(verified(controller)?controller:null);
+  }
+  function waitForVersion(timeoutMs){
+    return new Promise(resolve=>{
+      let timer;
+      const finish=controller=>{
+        clearTimeout(timer);versionWaiter=null;resolve(controller);
+      };
+      versionWaiter={finish};
+      timer=setTimeout(()=>{
+        if(!disposed&&!terminal){
+          versionWarning.hidden=false;versionWarning.textContent='Versiebevestiging ontbreekt. Controleer de appversie en probeer opnieuw.';
+        }
+        finish(null);
+      },timeoutMs);
+      requestVersion();settleVersionWaiter();
+    });
+  }
+  // Entry integration must use this route, not call host.start directly.
+  // Timeout or a mismatched controller never initiates an auth offer.
+  // Only an explicit subsequent request may retry a failed verification.
+  function startVerified({timeoutMs=5000}={}){
+    if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||
+      typeof host.start!=='function')return Promise.reject(new TypeError('Ongeldige geverifieerde opstartinterface.'));
+    if(starting)return starting;
+    if(disposed||terminal||requesting||!registration)return Promise.resolve(false);
+    if(started)return Promise.resolve(verified(serviceWorker.controller));
+    const operation=async()=>{
+      const controller=await waitForVersion(timeoutMs);
+      if(!verified(controller))return false;
+      await host.start();
+      started=true;
+      return verified(controller);
+    };
+    starting=operation().finally(()=>{starting=null;});
+    return starting;
+  }
   function onMessage(event){
     if(disposed||!serviceWorker.controller||event.source!==serviceWorker.controller||event.data?.type!=='VERSION')return;
     const matches=event.data.version===version;
+    versionObservation={controller:event.source,matches};
     versionWarning.hidden=matches;
     versionWarning.textContent=matches?'':'De actieve service worker heeft een andere appversie.';
+    settleVersionWaiter();
   }
   function onControllerChange(){
     if(disposed)return;
     const previous=observedController,current=serviceWorker.controller;
     observedController=current;
+    if(current!==previous)versionObservation=null;
     let own=false;
     try{own=handoff.controllerChanged();}catch{
       terminal=true;banner.hidden=false;button.disabled=true;
@@ -96,11 +149,11 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
         status.textContent='Kluisafscherming niet bevestigd. Laat dit tabblad open en controleer de kluisstatus.';
       }
     }
-    requestVersion();refresh();
+    requestVersion();settleVersionWaiter();refresh();
   }
   async function onClick(){
     if(disposed||requesting||terminal||!offered)return;
-    const target=offered;requesting=true;button.disabled=true;
+    const target=offered;requesting=true;button.disabled=true;settleVersionWaiter();
     status.textContent='Kluis veilig vergrendelen…';
     try{
       const result=await handoff.request(target);
@@ -120,7 +173,7 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
     }
   }
   function dispose(){
-    if(disposed)return;disposed=true;offered=null;handoff.dispose();
+    if(disposed)return;disposed=true;offered=null;handoff.dispose();settleVersionWaiter();
     button.removeEventListener('click',onClick);button.disabled=true;banner.hidden=true;
     serviceWorker.removeEventListener('controllerchange',onControllerChange);
     serviceWorker.removeEventListener('message',onMessage);
@@ -133,8 +186,8 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   button.addEventListener('click',onClick);
   try{registration=await serviceWorker.register(scriptURL);}
   catch{dispose();status.textContent='Service worker registreren mislukt.';banner.hidden=false;
-    return Object.freeze({registration:null,dispose});}
+    return Object.freeze({registration:null,startVerified:async()=>false,dispose});}
   registration.addEventListener('updatefound',updateFound);
   watch(registration.installing);watch(registration.waiting);requestVersion();refresh();
-  return Object.freeze({registration,dispose});
+  return Object.freeze({registration,startVerified,dispose});
 }

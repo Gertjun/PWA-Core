@@ -102,3 +102,53 @@ test('external activation during preparation retires host without sending or rep
  assert.equal(f.retirements,1);assert.deepEqual(f.sent,[]);assert.equal(f.reloads,0);
  assert.match(f.status.textContent,/herlaad niet/);assert.equal(f.button.disabled,true);binding.dispose();
 });
+
+function versionMessage(sw,source,version){
+ const event=new Event('message');
+ Object.defineProperties(event,{source:{value:source},data:{value:{type:'VERSION',version}}});
+ sw.dispatchEvent(event);
+}
+
+test('verified start waits for first controller and its exact version; duplicate calls share one start',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ const f=bindingFixture();let starts=0;f.options.host.start=async()=>{starts++;};
+ const b=await registerIndexedVaultUpdates(f.options);
+ const pending=b.startVerified({timeoutMs:1000});
+ assert.equal(b.startVerified({timeoutMs:1000}),pending);
+ versionMessage(f.sw,f.worker,'1');assert.equal(starts,0);
+ f.change(f.old);versionMessage(f.sw,f.worker,'1');assert.equal(starts,0);
+ versionMessage(f.sw,f.old,'1');
+ assert.equal(await pending,true);assert.equal(starts,1);
+ assert.equal(await b.startVerified(),true);assert.equal(starts,1);b.dispose();
+});
+
+test('missing or wrong version fails closed; only explicit retry starts',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ const f=bindingFixture();let starts=0;f.options.host.start=async()=>{starts++;};
+ f.change(f.old);const b=await registerIndexedVaultUpdates(f.options);
+ const timed=b.startVerified({timeoutMs:15});
+ versionMessage(f.sw,f.worker,'1');
+ assert.equal(await timed,false);assert.equal(starts,0);assert.match(f.versionWarning.textContent,/Versiebevestiging ontbreekt/);
+ const wrong=b.startVerified({timeoutMs:1000});versionMessage(f.sw,f.old,'2');
+ assert.equal(await wrong,false);assert.equal(starts,0);assert.match(f.versionWarning.textContent,/andere appversie/);
+ versionMessage(f.sw,f.old,'1');assert.equal(starts,0);
+ assert.equal(await b.startVerified(),true);assert.equal(starts,1);b.dispose();
+});
+
+test('controller change, disposal and unavailable registration prevent startup',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ const f=bindingFixture();let starts=0;f.options.host.start=async()=>{starts++;};
+ f.change(f.old);const b=await registerIndexedVaultUpdates(f.options);
+ const pending=b.startVerified({timeoutMs:1000});
+ versionMessage(f.sw,f.old,'1');f.change(f.worker);
+ assert.equal(await pending,false);assert.equal(starts,0);assert.equal(f.retirements,1);
+ assert.equal(await b.startVerified(),false);b.dispose();
+ const g=bindingFixture();g.options.host.start=async()=>{starts++;};
+ const disposed=await registerIndexedVaultUpdates(g.options),wait=disposed.startVerified({timeoutMs:1000});
+ disposed.dispose();assert.equal(await wait,false);
+ const missing=await registerIndexedVaultUpdates({...g.options,serviceWorker:null});
+ assert.equal(await missing.startVerified(),false);
+ g.sw.register=async()=>{throw Error('registration failed');};
+ const failed=await registerIndexedVaultUpdates(g.options);
+ assert.equal(await failed.startVerified(),false);assert.equal(starts,0);
+});

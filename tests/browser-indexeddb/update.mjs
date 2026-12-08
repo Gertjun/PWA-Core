@@ -76,6 +76,32 @@ globalThis.runUpdateScenario=async(scenario)=>{
   return {scenario,reloads,active:await globalThis.activeVersion()};
  }finally{navigator.serviceWorker.removeEventListener('controllerchange',onChange);handoff.dispose();}
 };
+globalThis.runInitialVersionGate=async()=>{
+ await setVersion('1');
+ const reg=await navigator.serviceWorker.register('/sw.js');
+ await navigator.serviceWorker.ready;await wait(()=>!!navigator.serviceWorker.controller);
+ const root=document.createElement('main'),banner=document.createElement('section'),button=document.createElement('button'),
+  status=document.createElement('p'),versionWarning=document.createElement('p');
+ banner.append(button,status);document.body.append(root,banner,versionWarning);
+ let starts=0,retirements=0;
+ const host={start:async()=>{starts++;root.textContent='Synthetic auth offer';},
+  prepareUpdate:async()=>true,retireForExternalUpdate:()=>{retirements++;root.replaceChildren();}};
+ const wrong=await registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version:'2',scriptURL:'/sw.js'});
+ try{
+  check(await wrong.startVerified({timeoutMs:5000})===false&&starts===0&&!root.textContent,'Mismatched worker started auth');
+  check(!versionWarning.hidden,'Mismatch warning missing');
+ }finally{wrong.dispose();}
+ const correct=await registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version:'1',scriptURL:'/sw.js'});
+ try{
+  check(await correct.startVerified({timeoutMs:5000})&&starts===1&&root.textContent==='Synthetic auth offer','Verified worker failed to start');
+  check(await correct.startVerified()&&starts===1,'Verified startup repeated');
+  await setVersion('2');await reg.update();await wait(()=>!!reg.waiting);
+  reg.waiting.postMessage({type:'SKIP_WAITING'});
+  await wait(()=>retirements===1);
+  check(await correct.startVerified()===false&&!root.textContent,'Retired worker reopened auth');
+  return {starts,retirements,mismatchBlocked:true,active:await globalThis.activeVersion()};
+ }finally{correct.dispose();}
+};
 globalThis.verifyHostReopen=async()=>{
  const {openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
  const session=await openIndexedVaultSession({storagePrefix:'d33-worker-host',kdfIterations:100000,
@@ -104,7 +130,7 @@ globalThis.runHostUpdateScenario=async(scenario='host')=>{
   const reg=binding.registration;check(!!reg,'Worker registration failed');
   await navigator.serviceWorker.ready;await wait(()=>!!navigator.serviceWorker.controller);
   const old=navigator.serviceWorker.controller;
-  await host.start();
+  check(await binding.startVerified({timeoutMs:5000}),'Active worker version was not confirmed');
   const form=root.querySelector('form[data-action=open]');check(!!form,'Open form missing');
   form.elements.namedItem('password').value=password;form.requestSubmit();
   await wait(()=>!!ctx&&root.querySelector('section[aria-label=Applicatie]')?.hidden===false);
@@ -207,6 +233,16 @@ if(process.argv.includes('--serve')){
     await page.reload();await page.waitForFunction(()=>typeof globalThis.activeVersion==='function');
     assert.equal(await page.evaluate(()=>globalThis.activeVersion()),expected.active);
     console.log('D33_WORKER_HANDOFF',JSON.stringify(actual));
+   }finally{await context.close();}
+  }
+  {
+   const context=await browser.newContext({serviceWorkers:'allow'});
+   try{
+    const page=await context.newPage();await page.goto(origin+'/');
+    await page.waitForFunction(()=>typeof globalThis.runInitialVersionGate==='function');
+    const actual=await page.evaluate(()=>globalThis.runInitialVersionGate());
+    assert.deepEqual(actual,{starts:1,retirements:1,mismatchBlocked:true,active:'2'});
+    console.log('D33_WORKER_VERSION_GATE',JSON.stringify(actual));
    }finally{await context.close();}
   }
   for(const scenario of ['host','external']){

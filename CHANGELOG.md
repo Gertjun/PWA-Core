@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: geverifieerde initiële worker-opstart via expliciete startVerified, fail-closed bij ontbrekende of afwijkende actieve versie; normale entry nog niet aangesloten.
+
 - D33: generiek instellingenmenu in de deelhost, optionele app-eigen instellingenpagina's en sessiegebonden groepspaneel met bestaande centrale routes.
 
 - D33: aanvullende sync vernieuwt actuele appweergave bij gewijzigde payloadrevisie, ook na een latere bestandsleesfout; metadata-only veroorzaakt geen hertekening.
