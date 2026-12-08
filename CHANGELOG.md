@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: expliciete onversleutelde export van bevestigde app-data, met privacywaarschuwing en revisiecontrole; geen apparaatinstellingen.
+
 - D33: expliciete vervangingsinterface in de deelhost, met herstelkopieoptie en verplichte herauthenticatie; gescheiden van D29/D30.
 
 - D33: afzonderlijke transactionele vervangingskandidaat met herencryptie van apparaatinstellingen en veilige credentialvolgorde; nog geen UI-route.

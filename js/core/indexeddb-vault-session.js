@@ -550,10 +550,20 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return Object.freeze({revision:durable.revision,text:durable.snapshot.envelope});
     },signal);
   }
+  function readPlainExport({expectedRevision,confirmed,signal}={}){
+    requireReady();
+    if(confirmed!==true)throw new TypeError('Onversleutelde export vereist expliciete bevestiging.');
+    if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+    return readOperation(()=>{
+      if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+      if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+      return Object.freeze({revision:durable.revision,text:JSON.stringify(core.getData(),null,2)});
+    },signal);
+  }
   const getStorageStatus=()=>({durableRevision:durable.revision,closed,pending:pending||(core?.getStorageStatus().pending??false),busy,blocked,lastError:lastError&&{...lastError}});
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
-  return Object.freeze({getData,getEnvelope,readBackup,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+  return Object.freeze({getData,getEnvelope,readBackup,readPlainExport,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});

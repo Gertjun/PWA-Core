@@ -242,6 +242,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
     replaceAuth(h('p',{},'Bewaar een versleutelde kopie van de bevestigde kluis. Apparaatinstellingen en passkeys worden niet geëxporteerd.'),
       button('Versleutelde back-up bewaren','save-backup',()=>{if(valid())void exportBackup(captured);}),
+      button('Onversleutelde gegevens exporteren','plain-export',()=>{if(valid())openPlainExport(captured);}),
       (restorePreview||restoreMerge)?button('Back-up samenvoegen','backup-restore',()=>{
         if(valid()){if(restorePreview)openRestorePreview();else openMergeRestore();}
       }):null,
@@ -249,21 +250,36 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       button('Annuleren','cancel-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Back-up geannuleerd.');}}),
       button('Vergrendelen','lock',()=>void lock()));
   }
-  async function exportBackup(captured){
+  function openPlainExport(previous){
+    if(settingsOffer!==previous||busy||closing||updateRequired||!canShow()||!enforceIdle())return;
+    const current=previous.session;
+    if(session!==current||current.getStorageStatus().durableRevision!==previous.revision)return;
+    const captured=Object.freeze({session:current,revision:previous.revision});
+    settingsOffer=captured;
+    const check=h('input',{type:'checkbox',name:'confirmPlainExport',required:true});
+    const valid=()=>settingsOffer===captured&&session===current&&!busy&&!closing&&!updateRequired&&
+      canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
+    replaceAuth(h('p',{role:'alert'},'Deze export is NIET versleuteld. Iedereen met het bestand kan je gegevens lezen. Bewaar het bestand alleen op een veilige locatie.'),
+      h('label',{},check,' Ik begrijp dat dit bestand leesbare kluisgegevens bevat.'),
+      button('Onversleutelde export bevestigen','confirm-plain-export',()=>{if(valid()&&check.checked)void exportBackup(captured,true);}),
+      button('Annuleren','cancel-plain-export',()=>{if(valid()){hidePrivate();showSessionControls('Export geannuleerd.');}}),
+      button('Vergrendelen','lock',()=>void lock()));
+  }
+  async function exportBackup(captured,plain=false){
     if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
     const current=captured.session,controller=new AbortController();
     busy=true;attempt=controller;settingsOffer=null;
     const live=()=>session===current&&!closing&&!updateRequired&&!controller.signal.aborted&&canShow()&&enforceIdle();
-    replaceAuth(h('p',{},'Versleutelde back-up voorbereiden.'),button('Vergrendelen','lock',()=>void lock()));
+    replaceAuth(h('p',{},plain?'Onversleutelde export voorbereiden.':'Versleutelde back-up voorbereiden.'),button('Vergrendelen','lock',()=>void lock()));
     let message='';
     try{
       await Promise.all([...draining]);
       if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
-      const backup=await current.readBackup({signal:controller.signal});
+      const backup=await (plain?current.readPlainExport({expectedRevision:captured.revision,confirmed:true,signal:controller.signal}):current.readBackup({signal:controller.signal}));
       if(!live()||backup.revision!==captured.revision||current.getStorageStatus().durableRevision!==backup.revision)return;
       // Do not retry or report a download as confirmed by the file picker.
-      await saveBackup('kluis-backup.json',backup.text);
-      if(live())message='Controleer zelf of je de versleutelde back-up hebt opgeslagen.';
+      await saveBackup(plain?'kluis-export-onversleuteld.json':'kluis-backup.json',backup.text);
+      if(live())message=plain?'Controleer zelf of je de onversleutelde export veilig hebt opgeslagen.':'Controleer zelf of je de versleutelde back-up hebt opgeslagen.';
     }catch(error){if(live())message=errorText(error);}
     finally{
       if(attempt===controller)attempt=null;

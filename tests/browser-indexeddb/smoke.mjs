@@ -1086,10 +1086,17 @@ try{
     const initial=await openIndexedVaultSession({...options,password:pw});
     await initial.updateDeviceSettings(()=>({autoLockMinutes:0,synthetic:'private settings excluded'}));
     const exact=await initial.readBackup();
+    const exportArgs={expectedRevision:exact.revision,confirmed:true};
+    await rejects(Promise.resolve().then(()=>initial.readPlainExport({...exportArgs,confirmed:false})),'TypeError');
+    await rejects(Promise.resolve().then(()=>initial.readPlainExport({...exportArgs,expectedRevision:'stale'})),'StorageRevisionConflictError');
+    const plain=await initial.readPlainExport(exportArgs);
+    check(plain.revision===exact.revision&&JSON.parse(plain.text).text===privateText&&!plain.text.includes('private settings excluded'),'plaintext export scope incorrect');
     const aborted=new AbortController();aborted.abort();
     await rejects(initial.readBackup({signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+    await rejects(initial.readPlainExport({...exportArgs,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
     await initial.close();
     await rejects(initial.readBackup(),'IndexedVaultStorageError','SESSION_REQUIRED');
+    await rejects(Promise.resolve().then(()=>initial.readPlainExport(exportArgs)),'IndexedVaultStorageError','SESSION_REQUIRED');
     const backend=await openIndexedVaultStorage({storagePrefix});
     const before=await backend.read();
     check(exact.revision===before.revision&&exact.text===before.snapshot.envelope,'backup was not exact durable bytes');
@@ -1132,13 +1139,33 @@ try{
       finally{await restored.dispose();}
       check(JSON.stringify(await backend.read())===JSON.stringify(before),'backup wrote durable state');
       click('reveal');await waitFor(exposed);
+      const preparePlain=()=>{ctx.openSettings('backup');click('plain-export');return root.querySelector('[data-action=confirm-plain-export]');};
+      const cancelledPlain=preparePlain();cancelledPlain.click();
+      check(exports.length===1&&root.textContent.includes('NIET versleuteld'),'plaintext export without confirmation or warning');
+      root.querySelector('[name=confirmPlainExport]').checked=true;
+      click('cancel-plain-export');cancelledPlain.click();check(exports.length===1,'cancelled plaintext export');
+      click('reveal');await waitFor(exposed);
+      const stalePlain=preparePlain();root.querySelector('[name=confirmPlainExport]').checked=true;
+      window.dispatchEvent(new Event('pagehide'));stalePlain.click();check(exports.length===1,'privacy retired plaintext export');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(exposed,'plain privacy resume');
+      const acceptedPlain=preparePlain();root.querySelector('[name=confirmPlainExport]').checked=true;
+      acceptedPlain.click();window.dispatchEvent(new Event('pagehide'));
+      await new Promise(resolve=>setTimeout(resolve,30));check(exports.length===1,'late plaintext export crossed privacy boundary');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(()=>exposed()||!!root.querySelector('[data-action=reveal]'));
+      if(!exposed()){click('reveal');await waitFor(exposed,'plain late resume');}
+      const finalPlain=preparePlain();root.querySelector('[name=confirmPlainExport]').checked=true;
+      finalPlain.click();finalPlain.click();
+      await waitFor(()=>root.textContent.includes('Controleer zelf of je de onversleutelde export'),'plain export');
+      check(exports.length===2&&exports[1].name==='kluis-export-onversleuteld.json'&&exports[1].text===plain.text,'duplicate or incorrect plaintext export');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'plaintext export wrote durable state');
+      click('reveal');await waitFor(exposed);
       const put=IDBObjectStore.prototype.put;
       try{
         IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
         await rejects(ctx.update(d=>{d.text='Unconfirmed backup fixture';}),'IndexedVaultStorageError','QUOTA');
       }finally{IDBObjectStore.prototype.put=put;}
       check(!root.querySelector('[data-action=backup-menu]')&&!!root.querySelector('[data-action=export-vault]'),'pending confused regular and recovery backup');
-      accepted.click();check(exports.length===1,'stale backup could export pending');
+      accepted.click();finalPlain.click();check(exports.length===2,'stale backup or plaintext export could export pending');
       click('retry-storage');await waitFor(()=>root.textContent.includes('Opslag bevestigd.'));
       await host.dispose();
     }finally{backend.close();root.remove();}
@@ -1929,7 +1956,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
