@@ -46,7 +46,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
   const syncDelayMs=(sync?.delaySeconds??0)*1000;
   let updateRequired=false,mutationEpoch=0;
-  let updateHandoff=false;
+  let updateHandoff=false,externalUpdate=false;
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
@@ -170,8 +170,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     epoch++;offer=null;startup.invalidate();attempt?.abort();attempt=null;
   }
   function idleMessage(message='Controleer de actuele kluisstatus.'){
-    auth.hidden=false;replaceAuth(h('p',{},message),
-      button('Status controleren','inspect',()=>void refresh()));
+    auth.hidden=false;
+    if(externalUpdate){
+      replaceAuth(h('p',{role:'status'},'Oude appversie geblokkeerd. Controleer of alle kluishandelingen zijn afgerond voordat je de app opnieuw opent.'));
+      return;
+    }
+    replaceAuth(h('p',{},message),button('Status controleren','inspect',()=>void refresh()));
   }
   function showSessionControls(message=''){
     auth.hidden=false;replaceAuth(h('p',{},message||'Kluis geopend.'),
@@ -802,6 +806,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       fail(error);showSessionControls('Kluis blijft afgeschermd. Laat dit tabblad open en probeer opnieuw te vergrendelen.');
     }finally{busy=false;lockRequest=null;request.resolve();}
   }
+  function retireForExternalUpdate(){
+    if(externalUpdate||disposed)return;
+    // The browser may activate a worker without this document's consent.
+    // Revoke the old document, never discard pending data or reload it.
+    externalUpdate=true;updateHandoff=true;updateRequired=true;invalidate();
+    if(session)void lock();
+    else{hidePrivate();idleMessage();}
+  }
   async function prepareUpdate(){
     if(updateHandoff||busy||lockRequest||!canShow()||(owner&&!owner.isIdle()))return false;
     const status=session?.getStorageStatus();
@@ -809,8 +821,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     updateHandoff=true;
     invalidate();
     if(session)await lock();
-    if(session||!canShow()){
-      updateHandoff=false;
+    if(session||!canShow()||externalUpdate){
+      if(!externalUpdate)updateHandoff=false;
       return false;
     }
     hidePrivate();
@@ -935,7 +947,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
-  return Object.freeze({start:()=>inspectLink(true),lock,prepareUpdate,async dispose(){
+  return Object.freeze({start:()=>inspectLink(true),lock,prepareUpdate,retireForExternalUpdate,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
     disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);

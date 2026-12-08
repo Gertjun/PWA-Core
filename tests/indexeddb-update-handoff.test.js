@@ -69,3 +69,36 @@ test('dispose or uncertain close rejects further update activity',async()=>{
   const h=fixture();assert.equal(await h.handoff.request(h.worker),'sent');h.handoff.dispose();
   h.controller=h.worker;assert.equal(h.handoff.controllerChanged(),false);
 });
+
+function bindingFixture(prepareUpdate=async()=>true){
+ const sw=new EventTarget(),registration=new EventTarget(),button=new EventTarget();
+ const banner={},status={},versionWarning={};let retirements=0,reloads=0;
+ const old={state:'activated',postMessage(){}};
+ const sent=[],worker={state:'installed',postMessage:value=>sent.push(value),addEventListener(){},removeEventListener(){}};
+ sw.controller=null;registration.waiting=worker;sw.register=async()=>registration;
+ const change=controller=>{sw.controller=controller;sw.dispatchEvent(new Event('controllerchange'));};
+ return {sw,registration,button,banner,status,versionWarning,old,worker,sent,change,
+  options:{host:{prepareUpdate,retireForExternalUpdate(){retirements++;}},banner,button,status,versionWarning,version:'1',serviceWorker:sw,reload:()=>{reloads++;}},
+  get retirements(){return retirements;},get reloads(){return reloads;}};
+}
+
+test('first controller is not an external update; later controller retires the host once',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ const f=bindingFixture(),binding=await registerIndexedVaultUpdates(f.options);
+ f.change(f.old);assert.equal(f.retirements,0);assert.equal(f.button.disabled,false);
+ f.change({state:'activated',postMessage(){}});assert.equal(f.retirements,1);
+ assert.equal(f.button.disabled,true);assert.match(f.status.textContent,/herlaad niet/);
+ f.change(f.worker);assert.equal(f.retirements,1);assert.equal(f.reloads,0);
+ binding.dispose();f.change(f.old);assert.equal(f.retirements,1);
+});
+
+test('external activation during preparation retires host without sending or replacing status',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ let finish;const f=bindingFixture(()=>new Promise(resolve=>{finish=resolve;}));
+ const binding=await registerIndexedVaultUpdates(f.options);f.change(f.old);
+ f.button.dispatchEvent(new Event('click'));assert.equal(typeof finish,'function');
+ f.change({state:'activated',postMessage(){}});finish(true);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.retirements,1);assert.deepEqual(f.sent,[]);assert.equal(f.reloads,0);
+ assert.match(f.status.textContent,/herlaad niet/);assert.equal(f.button.disabled,true);binding.dispose();
+});

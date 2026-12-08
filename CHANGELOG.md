@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: een onverwachte controllerwissel trekt de oude IndexedDB-host in zonder automatische reload of pending-discard; herstel blijft beschikbaar.
+
 - D33: afzonderlijke IndexedDB-updatebinding biedt expliciete service-workerupdate na bevestigde kluissluiting, status en controllergebonden versiecontrole; normale app-entry nog niet aangesloten.
 
 - D33: geïsoleerde updatecoördinator bindt een expliciete overdracht aan dezelfde wachtende worker en controller; nog niet aangesloten op de reguliere service-workerroute.

@@ -86,7 +86,7 @@ globalThis.verifyHostReopen=async()=>{
   return session.getStorageStatus().durableRevision;
  }finally{await session.close();}
 };
-globalThis.runHostUpdateScenario=async()=>{
+globalThis.runHostUpdateScenario=async(scenario='host')=>{
  const {initializeIndexedVault,createIndexedVaultStartup,openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
  const {createIndexedVaultShellHost}=await import('/js/core/indexeddb-shell-host.js');
  const options={storagePrefix:'d33-worker-host',kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
@@ -128,6 +128,27 @@ globalThis.runHostUpdateScenario=async()=>{
   }finally{IDBObjectStore.prototype.put=originalPut;}
   check(rejected,'Quota fault not exercised');
   check(!root.textContent.includes('Synthetic pending mutation'),'Pending payload exposed');await denied();
+  if(scenario==='external'){
+   // Simulate another client activating the waiting worker while this
+   // document still owns an unconfirmed encrypted snapshot.
+   target.postMessage({type:'SKIP_WAITING'});
+   await wait(()=>navigator.serviceWorker.controller===target&&status.textContent.includes('herlaad niet'));
+   await wait(()=>root.textContent.includes('Kluis blijft afgeschermd.'));
+   check(reloads===0&&button.disabled,'External activation reloaded or reoffered update');
+   let blocked=false;
+   try{const opened=await openIndexedVaultSession({...options,password});await opened.close();}
+   catch(error){blocked=error.name==='SessionLockBusyError';}
+   check(blocked,'Pending session lost its exclusive lock');
+   check(!root.textContent.includes('Synthetic pending mutation'),'External activation exposed pending payload');
+   root.querySelector('[data-action=retry-storage]').click();
+   await wait(()=>!root.querySelector('[data-action=retry-storage]')&&root.querySelector('[data-action=lock]'));
+   root.querySelector('[data-action=lock]').click();
+   await wait(()=>root.textContent.includes('Oude appversie geblokkeerd.'));
+   const revision=await globalThis.verifyHostReopen();
+   await host.start();check(!root.querySelector('form[data-action=open]'),'Externally retired document can reopen');
+   check(reloads===0,'External activation caused a late reload');
+   return {scenario,reloads,active:await globalThis.activeVersion(),revision,denied:2};
+  }
   root.querySelector('[data-action=retry-storage]').click();
   await wait(()=>!root.querySelector('[data-action=retry-storage]')&&root.querySelector('[data-action=reveal]'));
   const retired=ctx;
@@ -188,16 +209,18 @@ if(process.argv.includes('--serve')){
     console.log('D33_WORKER_HANDOFF',JSON.stringify(actual));
    }finally{await context.close();}
   }
-  const context=await browser.newContext({serviceWorkers:'allow'});
-  try{
-   const page=await context.newPage();await page.goto(origin+'/');
-   await page.waitForFunction(()=>typeof globalThis.runHostUpdateScenario==='function');
-   const actual=await page.evaluate(()=>globalThis.runHostUpdateScenario());
-   assert.equal(actual.scenario,'host');assert.equal(actual.reloads,1);assert.equal(actual.active,'2');assert.equal(actual.denied,2);
-   await page.reload();await page.waitForFunction(()=>typeof globalThis.verifyHostReopen==='function');
-   assert.equal(await page.evaluate(()=>globalThis.activeVersion()),'2');
-   assert.equal(await page.evaluate(()=>globalThis.verifyHostReopen()),actual.revision);
-   console.log('D33_WORKER_HOST_HANDOFF',JSON.stringify(actual));
-  }finally{await context.close();}
+  for(const scenario of ['host','external']){
+   const context=await browser.newContext({serviceWorkers:'allow'});
+   try{
+    const page=await context.newPage();await page.goto(origin+'/');
+    await page.waitForFunction(()=>typeof globalThis.runHostUpdateScenario==='function');
+    const actual=await page.evaluate(s=>globalThis.runHostUpdateScenario(s),scenario);
+    assert.equal(actual.scenario,scenario);assert.equal(actual.reloads,scenario==='host'?1:0);assert.equal(actual.active,'2');assert.equal(actual.denied,2);
+    await page.reload();await page.waitForFunction(()=>typeof globalThis.verifyHostReopen==='function');
+    assert.equal(await page.evaluate(()=>globalThis.activeVersion()),'2');
+    assert.equal(await page.evaluate(()=>globalThis.verifyHostReopen()),actual.revision);
+    console.log('D33_WORKER_HOST_HANDOFF',JSON.stringify(actual));
+   }finally{await context.close();}
+  }
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 }

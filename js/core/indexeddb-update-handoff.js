@@ -43,12 +43,13 @@ export function createIndexedVaultUpdateHandoff({prepareUpdate,readWaiting,readC
 // keep the host as the sole authority for durable session closure.
 export async function registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version,
   serviceWorker=globalThis.navigator?.serviceWorker,scriptURL='./sw.js',reload=()=>location.reload()}={}){
-  if(typeof host?.prepareUpdate!=='function'||!banner||!button||!status||!versionWarning||
+  if(typeof host?.prepareUpdate!=='function'||typeof host?.retireForExternalUpdate!=='function'||!banner||!button||!status||!versionWarning||
     typeof version!=='string'||!version.trim()||typeof reload!=='function')
     throw new TypeError('Onvolledige IndexedDB-update-interface.');
   banner.hidden=true;button.disabled=true;status.textContent='';versionWarning.hidden=true;
   if(!serviceWorker)return Object.freeze({registration:null,dispose(){}});
-  let registration=null,offered=null,disposed=false,requesting=false,terminal=false;
+  let registration=null,offered=null,disposed=false,requesting=false,terminal=false,external=false;
+  let observedController=serviceWorker.controller;
   const watched=new Map();
   const handoff=createIndexedVaultUpdateHandoff({prepareUpdate:()=>host.prepareUpdate(),
     readWaiting:()=>registration?.waiting,readController:()=>serviceWorker.controller,reload});
@@ -80,9 +81,20 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   }
   function onControllerChange(){
     if(disposed)return;
-    try{handoff.controllerChanged();}catch{
+    const previous=observedController,current=serviceWorker.controller;
+    observedController=current;
+    let own=false;
+    try{own=handoff.controllerChanged();}catch{
       terminal=true;banner.hidden=false;button.disabled=true;
       status.textContent='De update is geactiveerd. Open de app opnieuw.';
+    }
+    if(previous&&current!==previous&&!own&&!external){
+      external=true;terminal=true;offered=null;handoff.dispose();
+      banner.hidden=false;button.disabled=true;
+      status.textContent='Andere appversie actief. Volg de kluismelding; herlaad niet bij onbevestigde opslag.';
+      try{host.retireForExternalUpdate();}catch{
+        status.textContent='Kluisafscherming niet bevestigd. Laat dit tabblad open en controleer de kluisstatus.';
+      }
     }
     requestVersion();refresh();
   }
@@ -92,7 +104,7 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
     status.textContent='Kluis veilig vergrendelen…';
     try{
       const result=await handoff.request(target);
-      if(disposed)return;
+      if(disposed||external)return;
       if(result==='sent'){
         terminal=true;status.textContent='Kluis vergrendeld. De update wordt geactiveerd.';
       }else if(result==='not-ready'||result==='unavailable'||result==='busy'){
@@ -101,7 +113,7 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
         terminal=true;status.textContent='Kluis vergrendeld, update niet bevestigd. Open de app opnieuw.';
       }
     }catch{
-      if(!disposed){terminal=true;status.textContent='Update niet bevestigd. Controleer de kluisstatus voordat je de app opnieuw opent.';}
+      if(!disposed&&!external){terminal=true;status.textContent='Update niet bevestigd. Controleer de kluisstatus voordat je de app opnieuw opent.';}
     }finally{
       requesting=false;
       if(!disposed){if(terminal){banner.hidden=false;button.disabled=true;}else refresh();}
