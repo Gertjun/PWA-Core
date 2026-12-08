@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: expliciete conflictherstelinterface met afzonderlijke versleutelde kopieën, gebruikersbevestiging en nieuwe authenticatie.
+
 - D33: afzonderlijke, expliciete conflictvrijgave op sessieniveau na voorbereiding van beide versleutelde herstelversies; nog geen UI-route.
 
 - D33: expliciete deelhost-lifecycle voor geconfigureerde opstart-/reconnectsync, offline abort en intrekking van stale reconnects; geen netwerk bij vergrendelde sessie.

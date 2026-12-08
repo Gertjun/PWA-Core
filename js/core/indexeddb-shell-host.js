@@ -69,7 +69,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
   let reconnectOffer=null,syncAttempt=null;
-  let pairTimer=null,resetPrepared=null,restorePrepared=null;
+  let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -196,6 +196,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const previous=resetPrepared;resetPrepared=null;
       if(!previous.session.getStorageStatus().closed)previous.session.cancelReset(previous.confirmation);
     }
+    if(conflictPrepared){
+      const previous=conflictPrepared;conflictPrepared=null;
+      if(!previous.session.getStorageStatus().closed)previous.session.cancelConflictRelease(previous.confirmation);
+    }
     covered=true;privateRoot.hidden=true;retireContext();
     notice.textContent='';
     for(const dialog of privateRoot.querySelectorAll('dialog[open]'))dialog.close();
@@ -221,6 +225,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(status.pending&&!status.blocked)auth.append(button('Opslag opnieuw proberen','retry-storage',()=>void recover('retry')));
       auth.append(button('Versleutelde kluisherstelkopie','export-vault',()=>void recover('vault')),
         button('Versleutelde instellingenherstelkopie','export-device',()=>void recover('device')));
+      if(status.blocked){const current=session;auth.append(button('Conflictherstel voorbereiden','prepare-conflict',()=>{if(session===current)void openConflictRelease();}));}
     }else if(updateRequired){
       auth.append(h('p',{role:'alert'},'Werk de app bij voordat je de kluis opnieuw toont of synchroniseert.'));
     }else if(!closing){
@@ -263,6 +268,75 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
     }catch(error){if(!controller.signal.aborted)fail(error);}
     finally{if(attempt===controller)attempt=null;finishBusy();if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');}
+  }
+  async function openConflictRelease(){
+    if(!session||busy||lockRequest||!canShow()||!session.getStorageStatus().blocked)return;
+    const current=session;busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    showSessionControls('Versleutelde conflictherstelkopieën voorbereiden.');
+    const live=()=>session===current&&!lockRequest&&!controller.signal.aborted&&canShow();
+    let prepared;
+    try{
+      await Promise.all([...draining]);
+      if(!live())return;
+      prepared=await current.prepareConflictRelease({signal:controller.signal});
+      if(!live()){current.cancelConflictRelease(prepared.confirmation);return;}
+      const captured={session:current,confirmation:prepared.confirmation,copies:prepared.copies,saved:new Set()};
+      conflictPrepared=captured;settingsOffer=captured;
+      const valid=()=>conflictPrepared===captured&&settingsOffer===captured&&session===current&&
+        !busy&&!lockRequest&&canShow()&&current.getStorageStatus().blocked&&!current.getStorageStatus().closed;
+      const confirmation=h('input',{type:'checkbox',name:'confirmConflictCopies',disabled:true});
+      const word=field('Typ VRIJGEVEN om te bevestigen','conflictWord','text',{autocomplete:'off',spellcheck:'false'});
+      const release=button('Oude sessie vrijgeven','confirm-conflict',()=>{
+        if(valid()&&captured.saved.size===captured.copies.length&&confirmation.checked&&word.input.value==='VRIJGEVEN')void releaseConflict(captured);
+      });
+      release.disabled=true;
+      const controls=captured.copies.map((copy,i)=>{
+        const save=button(copy.name,'save-conflict-'+i,async()=>{
+          if(!valid()||captured.saved.has(i))return;
+          const exporting=new AbortController();busy=true;attempt=exporting;save.disabled=true;
+          try{
+            await saveRecovery(copy.name,copy.text);
+            if(conflictPrepared!==captured||session!==current||exporting.signal.aborted||!canShow()||lockRequest)return;
+            captured.saved.add(i);save.textContent=copy.name+' — aangeboden';
+            if(captured.saved.size===captured.copies.length){confirmation.disabled=false;release.disabled=false;}
+          }catch(error){if(conflictPrepared===captured&&!exporting.signal.aborted&&canShow())fail(error);}
+          finally{
+            if(attempt===exporting)attempt=null;finishBusy();
+            if(conflictPrepared===captured&&!captured.saved.has(i))save.disabled=false;
+          }
+        });return save;
+      });
+      replaceAuth(h('p',{role:'alert'},'De lokale sessie en de opgeslagen kluis verschillen. Bewaar alle aangeboden versleutelde kopieën en controleer of ze daadwerkelijk zijn opgeslagen. Vrijgeven sluit de oude sessie zonder de opslag te overschrijven. Daarna moet je opnieuw ontgrendelen; gebruik zo nodig het wachtwoord van de opgeslagen kluis. Een oude passkey kan onbruikbaar zijn.'),
+        ...controls,h('label',{},confirmation,' Ik heb alle herstelkopieën daadwerkelijk en veilig bewaard.'),
+        word.element,release,button('Annuleren','cancel-conflict',()=>{
+          if(valid()){hidePrivate();showSessionControls('Conflictherstel geannuleerd. Kluis blijft afgeschermd.');}
+        }),button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){if(live())fail(error);}
+    finally{
+      if(attempt===controller)attempt=null;finishBusy();
+      if(session===current&&!conflictPrepared&&!lockRequest)showSessionControls('Kluis blijft afgeschermd.');
+    }
+  }
+  async function releaseConflict(captured){
+    if(conflictPrepared!==captured||settingsOffer!==captured||session!==captured.session||busy||lockRequest||!canShow()||
+      captured.saved.size!==captured.copies.length)return;
+    const current=captured.session,controller=new AbortController();
+    busy=true;attempt=controller;conflictPrepared=null;settingsOffer=null;
+    replaceAuth(h('p',{},'Oude sessie vrijgeven…'),button('Vergrendelen','lock',()=>void lock()));
+    let success=false;
+    try{
+      await current.confirmConflictRelease(captured.confirmation,{confirmed:true,signal:controller.signal});
+      success=current.getStorageStatus().closed;
+    }catch(error){if(!controller.signal.aborted&&canShow())fail(error);}
+    finally{
+      if(attempt===controller)attempt=null;finishBusy();
+      if(session===current&&!current.getStorageStatus().closed&&!lockRequest)showSessionControls('Kluis blijft afgeschermd.');
+    }
+    if(success||current.getStorageStatus().closed){
+      await lock();
+      if(!session&&canShow()&&!externalUpdate)notice.textContent='Oude sessie vrijgegeven. Ontgrendel opnieuw en herstel alleen na bewuste controle van de kopieën.';
+    }
   }
   function openBackup(){
     if(!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
@@ -1065,7 +1139,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     try{
       await Promise.all([...draining]);
       if(session!==request.session)throw new Error('Kluis is intussen gewijzigd.');
-      if(session.getStorageStatus().blocked){
+      if(!session.getStorageStatus().closed&&session.getStorageStatus().blocked){
         showSessionControls('De opslag is geblokkeerd. Bewaar eerst versleutelde herstelkopieën.');return;
       }
       if(!session.getStorageStatus().closed)await session.close();

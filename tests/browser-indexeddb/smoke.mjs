@@ -1554,6 +1554,67 @@ try{
       localStorage.removeItem(credentialKey);backend.close();
     }
   }
+  // Explicit conflict release UI with genuine durable storage.
+  {
+    const prefix='d33-conflict-release-ui',validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Synthetic conflict UI base'}});
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const source=createVault({...opts,storagePrefix:'d33-conflict-release-ui-source',storage:memory()});
+    const otherPassword='Synthetic external conflict UI password';
+    await source.create(otherPassword,{schema:1,text:'Synthetic conflict UI external'});
+    const externalEnvelope=JSON.stringify(source.getEnvelope());await source.dispose();
+    const root=document.createElement('main');document.body.append(root);
+    let ctx,failSave=true;const exports=[];
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(opts),initialData:()=>({schema:1,text:''}),
+      render(node,current){ctx=current;node.textContent=current.data.text;},saveRecovery:async(name,text)=>{
+        if(failSave){failSave=false;throw Error('Synthetic export failure');}exports.push({name,text});
+      }});
+    const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Conflict UI timeout: '+stage);};
+    const click=action=>root.querySelector('[data-action='+action+']').click();
+    const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    const unlock=secret=>{const form=root.querySelector('form[data-action=open]');form.elements.password.value=secret;form.requestSubmit();};
+    const prepare=async()=>{click('prepare-conflict');await waitFor(()=>root.querySelector('[data-action=save-conflict-0]'),'prepare');};
+    try{
+      await host.start();unlock(pw);await waitFor(exposed,'unlock');const retired=ctx;
+      const nativePut=IDBObjectStore.prototype.put;
+      try{
+        IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+        await rejects(ctx.update(d=>{d.text='Synthetic conflict UI pending';}),'IndexedVaultStorageError','QUOTA');
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      await waitFor(()=>root.querySelector('[data-action=retry-storage]'),'pending');
+      const external=await backend.commit(before.revision,{...before.snapshot,envelope:externalEnvelope},{storage:localStorage,hasSession:()=>true});
+      click('retry-storage');await waitFor(()=>root.querySelector('[data-action=prepare-conflict]'),'blocked');
+      check(!exposed()&&!root.textContent.includes('Synthetic conflict UI pending'),'blocked plaintext');
+      await prepare();
+      check(root.querySelector('[data-action=confirm-conflict]').disabled,'release enabled before exports');
+      click('save-conflict-0');
+      await waitFor(()=>!root.querySelector('[data-action=save-conflict-0]').disabled,'failed export retry');
+      check(exports.length===0&&root.querySelector('[data-action=confirm-conflict]').disabled,'failed export enabled release');
+      const staleSave=root.querySelector('[data-action=save-conflict-0]');
+      window.dispatchEvent(new Event('pagehide'));staleSave.click();
+      window.dispatchEvent(new Event('pageshow'));
+      await waitFor(()=>root.querySelector('[data-action=prepare-conflict]'),'privacy resume');
+      check(exports.length===0&&!root.querySelector('[data-action=confirm-conflict]'),'privacy-retired offer survived');
+      await prepare();click('cancel-conflict');
+      check(!root.querySelector('[data-action=confirm-conflict]'),'cancelled offer survived');
+      await prepare();
+      for(let i=0;i<3;i++){click('save-conflict-'+i);await waitFor(()=>exports.length===i+1,'save '+i);}
+      await waitFor(()=>!root.querySelector('[data-action=confirm-conflict]').disabled,'all offered');
+      check(exports[2].text===external.snapshot.envelope,'external UI copy not exact');
+      click('confirm-conflict');check(!root.querySelector('[data-action=inspect]'),'release without confirmation');
+      root.querySelector('[name=confirmConflictCopies]').checked=true;
+      root.querySelector('[name=conflictWord]').value='VRIJGEVEN';
+      const accepted=root.querySelector('[data-action=confirm-conflict]');accepted.click();accepted.click();
+      await waitFor(()=>root.textContent.includes('Oude sessie vrijgegeven.'),'release');
+      check(!exposed()&&JSON.stringify(await backend.read())===JSON.stringify(external),'release wrote external or revealed');
+      await rejects(Promise.resolve().then(()=>retired.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      click('inspect');await waitFor(()=>root.querySelector('form[data-action=open]'),'fresh auth');
+      unlock(otherPassword);await waitFor(exposed,'fresh unlock');
+      check(ctx!==retired&&ctx.data.text==='Synthetic conflict UI external','fresh context missing');
+      await host.dispose();
+    }finally{backend.close();root.remove();}
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -2248,7 +2309,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
