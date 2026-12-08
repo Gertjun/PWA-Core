@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: geïsoleerde updatecoördinator bindt een expliciete overdracht aan dezelfde wachtende worker en controller; nog niet aangesloten op de reguliere service-workerroute.
+
 - D33: voorbereiding van een app-update vereist een vrijgegeven kluissessie en bevestigde opslag. Het huidige document blijft daarna vergrendeld.
 
 - D33: sessiegebonden appnavigatie, badges, meldingen, synchrone bevestiging en routes naar beveiliging, verbinding en herstelpreview in de deelhost.
