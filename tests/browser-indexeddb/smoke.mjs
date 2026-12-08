@@ -268,6 +268,9 @@ try{
   const gate=createIndexedVaultExposureGate({session:finalApp,setCovered:value=>{covered=value;},canReveal:()=>visible});
   check(covered,'gate initially exposed');
   check(await gate.reveal()&&!covered,'verified session did not reveal');
+  const repeatedReveal=gate.reveal();
+  check(gate.reveal()===repeatedReveal,'simultaneous reveal did not share its verified read');
+  check(await repeatedReveal&&!covered,'simultaneous reveal lost exposure');
   const lateReveal=gate.reveal();gate.hide();
   check(!await lateReveal&&covered,'cancelled reveal exposed data');
   visible=false;check(!await gate.reveal()&&covered,'hidden document exposed');
@@ -290,7 +293,8 @@ try{
     session:{flush:()=>new Promise(resolve=>{finish=resolve;}),getStorageStatus:()=>({durableRevision:'synthetic'})},
     setCovered:value=>{lateCovered=value;},canReveal:()=>true
   });
-  const slow=lateGate.reveal();lateGate.dispose();let drained=false;
+  const slow=lateGate.reveal();check(lateGate.reveal()===slow,'duplicate reveal replaced slow confirmation');
+  lateGate.dispose();let drained=false;
   const pendingDrain=lateGate.drain().then(()=>{drained=true;});
   await Promise.resolve();check(!drained,'gate drain acknowledged before ignored abort completed');
   finish({durableRevision:'synthetic'});
@@ -1095,7 +1099,7 @@ try{
       initialData:()=>({schema:1,text:''}),render(node,context){ctx=context;node.textContent=context.data.text;},
       saveBackup:async(name,text)=>{exports.push({name,text});}});
     const click=action=>root.querySelector('[data-action='+action+']').click();
-    const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Backup DOM timeout');};
+    const waitFor=async(fn,stage='unspecified')=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Backup DOM timeout: '+stage);};
     const exposed=()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false;
     try{
       await host.start();const unlock=root.querySelector('form[data-action=open]');
@@ -1117,7 +1121,7 @@ try{
       check(exports.length===0,'late export crossed privacy boundary');
       window.dispatchEvent(new Event('pageshow'));
       await waitFor(()=>exposed()||!!root.querySelector('[data-action=reveal]'));
-      if(!exposed()){click('reveal');await waitFor(exposed);}
+      if(!exposed()){click('reveal');await waitFor(exposed,'manual and resume reveal');}
       ctx.openSettings('backup');const accepted=root.querySelector('[data-action=save-backup]');
       accepted.click();accepted.click();
       await waitFor(()=>root.textContent.includes('Controleer zelf of je de versleutelde back-up'));

@@ -551,7 +551,7 @@ export function createIndexedVaultStartup({storagePrefix,kdfIterations,validateP
 export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}){
   if(typeof session?.flush!=='function'||typeof session?.getStorageStatus!=='function'||
     typeof setCovered!=='function'||typeof canReveal!=='function')throw new TypeError('Privacygrens vereist sessie, afscherming en zichtbaarheid.');
-  let attempt=null,disposed=false;
+  let attempt=null,disposed=false,activeReveal=null;
   const inFlight=new Set();
   function hide(){
     const previous=attempt;
@@ -578,8 +578,12 @@ export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}
     }
   }
   function reveal(){
-    const operation=performReveal();inFlight.add(operation);
-    const retire=()=>inFlight.delete(operation);
+    // A user click and a browser resume may request the same visible epoch.
+    // Share its read; do not abort it and start a competing storage read.
+    // hide() retires attempt, so a later privacy epoch cannot reuse it.
+    if(attempt&&activeReveal)return activeReveal;
+    const operation=performReveal();activeReveal=operation;inFlight.add(operation);
+    const retire=()=>{inFlight.delete(operation);if(activeReveal===operation)activeReveal=null;};
     void operation.then(retire,retire);
     return operation;
   }
