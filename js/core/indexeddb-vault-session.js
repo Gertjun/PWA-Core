@@ -492,7 +492,9 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       for(const [key,time] of Object.entries(collectDeletions(current)))
         state.deletions[key]=Math.max(Number(state.deletions[key])||0,Number(time)||0);
       const input=cloneJson(current);
-      if(before!==JSON.stringify(state.deletions))input[SYSTEM_KEY]=state;
+      const capturedDeletions=before!==JSON.stringify(state.deletions);
+      const retainLedger=!!current[SYSTEM_KEY]||capturedDeletions;
+      if(capturedDeletions)input[SYSTEM_KEY]=cloneJson(state);
       const migrated=migrate(input);
       if(migrated&&typeof migrated.then==='function'){
         Promise.resolve(migrated).catch(()=>{});
@@ -501,7 +503,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       const next=cloneJson(migrated);
       if(!next||typeof next!=='object'||Array.isArray(next)||next.schema!==schemaVersion)
         throw new TypeError('Migratie levert geen ondersteund schema op.');
-      if(current[SYSTEM_KEY]||input[SYSTEM_KEY])next[SYSTEM_KEY]=mergeSyncStates(state,next[SYSTEM_KEY]);
+      if(retainLedger)next[SYSTEM_KEY]=mergeSyncStates(state,next[SYSTEM_KEY]);
       if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
       const changed=JSON.stringify(next)!==JSON.stringify(current);
       if(changed)await core.setData(next);

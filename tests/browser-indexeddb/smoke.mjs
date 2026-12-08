@@ -1624,7 +1624,7 @@ try{
     const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
     const current=await openIndexedVaultSession({...opts,password:pw});
     let migrationCalls=0;
-    const migrate=d=>{migrationCalls++;return {...d,schema:2,entries:d.entries.filter(x=>!x.deleted)};};
+    const migrate=d=>{migrationCalls++;if(d.__pwaSync){d.__pwaSync.deletions={};delete d.__pwaSync;}return {...d,schema:2,entries:d.entries.filter(x=>!x.deleted)};};
     try{
       await rejects(current.prepareLocalPayload({schemaVersion:2,migrate:()=>({schema:2,entries:[]})}),'PayloadValidationError');
       check(JSON.stringify(await backend.read())===JSON.stringify(before)&&!current.getStorageStatus().pending,'invalid migration wrote partial ledger or payload');
@@ -1643,7 +1643,7 @@ try{
         await host.start();unlock();await waitFor(()=>rendered===1,'migrate');
         check(ctx.data.entries.length===1&&ctx.data.entries[0].id==='keep'&&ctx.data.__pwaSync.deletions['entries:gone']===123,'local migration lost prior deletion history or app data');
         const migrated=await backend.read();
-        check(migrated.revision!==before.revision&&JSON.parse(migrated.snapshot.envelope).wrappedKey.ct===JSON.parse(before.snapshot.envelope).wrappedKey.ct&&migrated.snapshot.device===before.snapshot.device&&migrated.snapshot.deviceId===before.snapshot.deviceId,'migration changed key or device identity');
+        check(migrated.revision!==before.revision&&JSON.stringify(JSON.parse(migrated.snapshot.envelope).wrappedKey)===JSON.stringify(JSON.parse(before.snapshot.envelope).wrappedKey)&&JSON.stringify(JSON.parse(migrated.snapshot.envelope).kdf)===JSON.stringify(JSON.parse(before.snapshot.envelope).kdf)&&migrated.snapshot.device===before.snapshot.device&&migrated.snapshot.deviceId===before.snapshot.deviceId,'migration changed key or device identity');
         await host.lock();await host.start();unlock();await waitFor(()=>rendered===2,'idempotent reopen');
         check(JSON.stringify(await backend.read())===JSON.stringify(migrated),'idempotent migration wrote another record');
         await host.lock();await host.dispose();
