@@ -7,8 +7,8 @@ const APP_SETTINGS_KEY='__pwaAppSettingsV1';
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 
-export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},ui}={}){
-  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
+export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},onUpdateRequired=()=>{},ui,sync}={}){
+  if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof onUpdateRequired!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
   let controller=null,retired=false,chain=Promise.resolve(),queued=0;
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
@@ -40,6 +40,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
       try{check(owner);return await operation(owner);}
       catch(error){
         const status=session.getStorageStatus();
+        if(error?.name==='UpdateRequiredError'&&!status.closed)onUpdateRequired();
         if(!status.closed&&(status.pending||status.blocked)){
           try{onStorageFault(error);}finally{throw error;}
         }
@@ -122,6 +123,12 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     update,
     flush:()=>enqueue(async owner=>{const result=await session.flush({signal:owner.signal});check(owner);return result;}),
     getStorageStatus:()=>{scope();return session.getStorageStatus();},
+    get syncConfigured(){scope();return ui?.syncConfigured===true;},
+    readSyncFile(path){return enqueue(async owner=>{
+      if(!sync||ui?.syncConfigured!==true||!globalThis.navigator?.onLine)return null;
+      const result=await session.readSyncFile(path,{...sync,signal:owner.signal});
+      check(owner);return result;
+    });},
     getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal,
     get screen(){scope();return ui?.screen??null;},
     go(id){scope();ui?.go(id);},

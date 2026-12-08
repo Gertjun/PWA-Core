@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: sessiegebonden app-context syncConfigured en readSyncFile na bevestigde kluissynchronisatie; ingetrokken context krijgt geen late resultaten.
+
 - D33: expliciete onversleutelde export van bevestigde app-data, met privacywaarschuwing en revisiecontrole; geen apparaatinstellingen.
 
 - D33: expliciete vervangingsinterface in de deelhost, met herstelkopieoptie en verplichte herauthenticatie; gescheiden van D29/D30.

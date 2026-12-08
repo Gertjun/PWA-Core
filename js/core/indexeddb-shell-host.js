@@ -56,7 +56,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
-  let autoTimer=null,autoEpoch=0,autoEnabled=false,policyUnconfirmed=false;
+  let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
   let pairTimer=null,resetPrepared=null,restorePrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
@@ -82,7 +82,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function applySyncSettings(current,settings){
     if(session!==current||closing)return;
-    cancelAutoSync();autoEnabled=settings?.autoSync===true&&!!settings?.github?.token;
+    cancelAutoSync();syncConfigured=!!settings?.github?.token;autoEnabled=settings?.autoSync===true&&syncConfigured;
   }
   function scheduleAutoSync(current){
     cancelAutoSync();
@@ -904,13 +904,15 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     };
     const ui={
       get screen(){return nav?.screen??null;},
+      get syncConfigured(){const status=current.getStorageStatus();return !!syncOptions&&syncConfigured&&!policyUnconfirmed&&!updateRequired&&!status.closed&&!status.pending&&!status.blocked;},
       go:id=>nav?.select(id),
       setBadge:(id,count)=>nav?.setBadge(id,count),
       openSettings,
       toast(message,kind='info'){notice.dataset.kind=kind;notice.textContent=String(message);},
       confirm:message=>window.confirm(message)
     };
-    owner=createIndexedVaultAppContext({session:current,canAccess,ui,
+    owner=createIndexedVaultAppContext({session:current,canAccess,ui,sync:syncOptions,
+      onUpdateRequired:()=>{if(session===current){updateRequired=true;binding?.hide();hidePrivate();showSessionControls('Synchronisatie vereist een nieuwere appversie.');}},
       onStorageFault:error=>storageFault(error,current),
       onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
       onDataCommitted:()=>scheduleAutoSync(current),
@@ -944,7 +946,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
-    session=opened;autoEnabled=false;policyUnconfirmed=false;cancelAutoSync();
+    session=opened;autoEnabled=false;syncConfigured=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
       canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
       abortRequests:()=>retireContext(),onError:fail});

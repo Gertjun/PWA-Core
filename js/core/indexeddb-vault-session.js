@@ -430,9 +430,8 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return createPairing({syncConfig,dataKey:core.getDataKey(),context:storagePrefix,appUrl});
     },signal);
   }
-  function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
-    const config=cloneJson(settings);
-    return mutate(async()=>{
+  async function runSync({settings,merge,migrate,schemaVersion,appName,signal}){
+      const config=cloneJson(settings);
       // Private adapter: the generic validated sync engine can see only
       // the Core methods it needs, with async durability on flush/ack.
       const adapter={
@@ -455,6 +454,27 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
         }
       };
       return createSync({vault:adapter,appName}).syncNow({settings:config,merge,migrate,schemaVersion,signal});
+  }
+  function syncNow({settings,merge,migrate,schemaVersion,appName,signal}={}){
+    const config=cloneJson(settings);
+    return mutate(()=>runSync({settings:config,merge,migrate,schemaVersion,appName,signal}),signal);
+  }
+  // Serialize the confirmed vault sync and auxiliary GET within one
+  // session operation. No caller-supplied repository or credential.
+  function readSyncFile(path,{merge,migrate,schemaVersion,appName,signal}={}){
+    if(typeof path!=='string'||!path.trim()||path.startsWith('/')||
+      path.split('/').some(part=>!part||part==='.'||part==='..'))
+      throw new TypeError('Ongeldig synchronisatiebestandspad.');
+    return mutate(async()=>{
+      const settings=(await core.getDeviceSettings({strict:true}))?.github;
+      if(!settings?.token||!globalThis.navigator?.onLine)return null;
+      await runSync({settings,merge,migrate,schemaVersion,appName,signal});
+      await persistCandidate(signal);
+      await checkCurrent(signal);
+      if(!globalThis.navigator?.onLine)return null;
+      const result=await createClient({...settings,path,signal}).getText();
+      await checkCurrent(signal);
+      return result;
     },signal);
   }
   function retryFlush({signal}={}){
@@ -566,7 +586,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   return Object.freeze({getData,getEnvelope,readBackup,readPlainExport,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
 
 

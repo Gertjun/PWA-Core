@@ -1748,6 +1748,7 @@ try{
     const waitFor=async fn=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Sync DOM timeout');};
     await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();
     await waitFor(()=>rendered===1);
+    check(ctx.syncConfigured===true,'confirmed sync config missing');
     const beforeStatus={gets,puts};root.querySelector('[data-action=sync-status]').click();
     await waitFor(()=>rendered===2&&root.textContent.includes('wachten op synchronisatie'));
     check(gets===beforeStatus.gets&&puts===beforeStatus.puts,'status read used network');
@@ -1780,6 +1781,33 @@ try{
     const settingsChange=ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
     check(!root.textContent.includes('Synchronisatie bevestigd.'),'settings mutation retained stale confirmation');
     await settingsChange;
+    // Additional app file is read only after confirmed sync from the stored target.
+    const normalFetch=globalThis.fetch,extraPath='derived-synthetic.json';
+    const extraUrl=networkOrigin.replace(/[^/]+$/,extraPath)+'?ref=main';
+    let auxiliaryReads=0,auxiliarySignal,releaseAux,reachAux;
+    try{
+      globalThis.fetch=async(url,opt)=>{
+        if(url!==extraUrl)return normalFetch(url,opt);
+        check(opt.method==='GET'&&opt.headers.Authorization==='Bearer synthetic-only','auxiliary request target/credential mismatch');
+        auxiliaryReads++;auxiliarySignal=opt.signal;
+        check((await (async()=>{const store=await openIndexedVaultStorage({storagePrefix:client});try{return JSON.parse((await store.read()).snapshot.sync).dirty;}finally{store.close();}})())===false,'auxiliary GET before confirmed sync');
+        if(releaseAux){reachAux();await new Promise(r=>{releaseAux=r;});}
+        return Response.json({sha:'synthetic-derived',encoding:'base64',content:btoa('synthetic text')});
+      };
+      const beforeAux=gets;
+      const extra=await ctx.readSyncFile(extraPath);
+      check(extra.sha==='synthetic-derived'&&extra.text==='synthetic text'&&gets>beforeAux&&auxiliaryReads===1,'auxiliary result or prior sync missing');
+      await rejects(ctx.readSyncFile('../foreign.json'),'TypeError');
+      check(auxiliaryReads===1,'invalid path read');
+      let entered;const reached=new Promise(r=>entered=r);reachAux=entered;releaseAux=()=>{};
+      const retired=ctx,late=retired.readSyncFile(extraPath);const rejected=rejects(late,'IndexedVaultStorageError','ABORTED');
+      await reached;window.dispatchEvent(new Event('pagehide'));
+      check(auxiliarySignal.aborted&&!root.textContent.includes('host-private-change'),'auxiliary request not revoked');
+      releaseAux();await rejected;
+      window.dispatchEvent(new Event('pageshow'));
+      await waitFor(()=>root.querySelector('section[aria-label="Applicatie"]').hidden===false);
+      await rejects(retired.readSyncFile(extraPath),'IndexedVaultStorageError','SESSION_REQUIRED');
+    }finally{globalThis.fetch=normalFetch;}
     // Lock must synchronously revoke exposure and cancel an active sync,
     // without releasing the Web Lock while a request ignores abort.
     let releaseGet,enteredGet;
@@ -1956,7 +1984,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
