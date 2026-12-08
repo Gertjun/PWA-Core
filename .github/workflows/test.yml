@@ -33,6 +33,7 @@ jobs:
           node --experimental-default-type=module --check tests/acceptance/js/config.js
           node --check tests/browser-indexeddb/smoke.mjs
           node --check tests/browser-indexeddb/offline.mjs
+          node --check tests/browser-indexeddb/update.mjs
       - name: Controleer manifest en allowlist
         run: node tools/manifest.mjs verify
       - name: Valideer distributiegereed releasemanifest
@@ -58,3 +59,6 @@ jobs:
 
       - name: D33 offline cold start via service worker
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/offline.mjs
+
+      - name: D33 expliciete service-workerhandoff
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/update.mjs
