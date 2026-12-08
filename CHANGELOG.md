@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: expliciete, revisiegebonden D29-samenvoeging zonder D30-opt-in; D30-preview blijft verplicht waar ingesteld, geen vervangingsroute.
+
 - D33: gelijktijdige zichtbare heropenverzoeken delen één revisiecontrole; privacy-intrekking blijft van kracht.
 
 - D33: normale versleutelde back-up in deelhost leest uitsluitend de bevestigde envelop; herstelpreview opt-in en pending-recovery blijven gescheiden.

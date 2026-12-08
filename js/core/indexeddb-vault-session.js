@@ -287,6 +287,19 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return await mutate(()=>core.commitDataUpdate(handle,candidate),signal);
     }finally{core?.cancelDataUpdate(handle);}
   }
+  // Non-preview D29 merge only. A preview-enabled session must never
+  // bypass D30; replacement/key changes need a separate safe route.
+  async function mergeBackup(envelope,password,{expectedRevision,signal}={}){
+    requireReady();
+    if(restoreMode!=='merge'||summarizeRestore!==undefined)
+      throw new TypeError('Deze kluis vereist een andere herstelroute.');
+    if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+    const candidate=cloneJson(envelope);
+    return mutate(()=>{
+      if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+      return core.restoreBackup(candidate,password);
+    },signal);
+  }
   async function prepareRestorePreview(envelope,password,{signal}={}){
     const candidate=cloneJson(envelope);
     let preview;
@@ -480,7 +493,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
   return Object.freeze({getData,getEnvelope,readBackup,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
-    prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
+    mergeBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }

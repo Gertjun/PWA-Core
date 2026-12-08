@@ -32,11 +32,13 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,navigation}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,navigation}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
+  if(typeof restorePreview!=='boolean'||typeof restoreMerge!=='boolean'||(restorePreview&&restoreMerge))
+    throw new TypeError('Kies één herstelroute.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
     throw new TypeError('Ongeldige navigatieconfiguratie.');
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
@@ -240,7 +242,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
     replaceAuth(h('p',{},'Bewaar een versleutelde kopie van de bevestigde kluis. Apparaatinstellingen en passkeys worden niet geëxporteerd.'),
       button('Versleutelde back-up bewaren','save-backup',()=>{if(valid())void exportBackup(captured);}),
-      restorePreview?button('Back-up samenvoegen','backup-restore',()=>{if(valid())openRestorePreview();}):null,
+      (restorePreview||restoreMerge)?button('Back-up samenvoegen','backup-restore',()=>{
+        if(valid()){if(restorePreview)openRestorePreview();else openMergeRestore();}
+      }):null,
       button('Annuleren','cancel-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Back-up geannuleerd.');}}),
       button('Vergrendelen','lock',()=>void lock()));
   }
@@ -259,6 +263,53 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       // Do not retry or report a download as confirmed by the file picker.
       await saveBackup('kluis-backup.json',backup.text);
       if(live())message='Controleer zelf of je de versleutelde back-up hebt opgeslagen.';
+    }catch(error){if(live())message=errorText(error);}
+    finally{
+      if(attempt===controller)attempt=null;
+      finishBusy();
+      if(session===current&&!closing&&!lockRequest&&canShow()){
+        showSessionControls('Kluis afgeschermd.');
+        if(message&&live())notice.textContent=message;
+      }
+    }
+  }
+  function openMergeRestore(){
+    if(!restoreMerge||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked||status.busy||(owner&&!owner.isIdle()))return;
+    binding?.hide();hidePrivate();
+    const captured=Object.freeze({session:current,revision:status.durableRevision});
+    settingsOffer=captured;
+    const valid=()=>settingsOffer===captured&&session===current&&!busy&&!closing&&!updateRequired&&
+      canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
+    const file=field('Versleutelde back-up','restoreFile','file',{accept:'.json,application/json',required:true});
+    const password=field('Wachtwoord van de back-up','restorePassword','password',{autocomplete:'off',required:true});
+    const confirmation=h('input',{type:'checkbox',name:'confirmMerge',required:true});
+    const form=h('form',{class:'stack',dataset:{action:'merge-backup'},onSubmit:event=>{
+      event.preventDefault();
+      if(!valid()||!confirmation.checked)return;
+      const selected=file.input.files[0],secret=password.input.value;
+      if(selected&&secret)void mergeBackup(captured,selected,secret);
+    }},file.element,password.element,h('label',{},confirmation,' Ik wil deze back-up samenvoegen.'),
+      h('button',{type:'submit',class:'btn btn-primary'},'Samenvoegen bevestigen'));
+    replaceAuth(h('p',{},'Voeg deze back-up samen met je lokale kluis. Je huidige wachtwoord en passkey blijven behouden. Een latere synchronisatie kan meer wijzigingen toevoegen.'),
+      form,button('Annuleren','cancel-merge-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Samenvoegen geannuleerd.');}}),
+      button('Vergrendelen','lock',()=>void lock()));
+  }
+  async function mergeBackup(captured,file,password){
+    if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=captured.session,controller=new AbortController();
+    busy=true;attempt=controller;settingsOffer=null;
+    const live=()=>session===current&&!closing&&!updateRequired&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    replaceAuth(h('p',{},'Back-up samenvoegen.'),button('Vergrendelen','lock',()=>void lock()));
+    let message='';
+    try{
+      await Promise.all([...draining]);
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      const envelope=JSON.parse(await file.text());
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      await current.mergeBackup(envelope,password,{expectedRevision:captured.revision,signal:controller.signal});
+      if(live())message='Back-up lokaal samengevoegd. Toon de kluis opnieuw om het resultaat te bekijken.';
     }catch(error){if(live())message=errorText(error);}
     finally{
       if(attempt===controller)attempt=null;

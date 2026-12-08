@@ -1143,6 +1143,77 @@ try{
       await host.dispose();
     }finally{backend.close();root.remove();}
   }
+  // Merge without D30 is an explicit opt-in; the same session API must
+  // refuse both the default replacement mode and preview-enabled bypass.
+  {
+    const storagePrefix='d33-direct-merge-ui',localText='Synthetic local merge',remoteText='Synthetic incoming merge';
+    const validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const options={storagePrefix,kdfIterations:100000,validatePayload,restoreMode:'merge',
+      reconcilePayload:(current,incoming)=>({...current,text:current.text+' + '+incoming.text})};
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:localText}});
+    const source=createVault({storagePrefix:'d33-direct-merge-source',storage:memory(),kdfIterations:100000,validatePayload});
+    const otherPassword='Synthetic merge source password';
+    await source.create(otherPassword,{schema:1,text:remoteText});
+    const envelope=source.getEnvelope();await source.dispose();
+    const original=await openIndexedVaultSession({...options,password:pw});
+    await original.updateDeviceSettings(()=>({autoLockMinutes:0,synthetic:'retain device settings'}));
+    const exact=original.getStorageStatus().durableRevision;
+    await rejects(original.mergeBackup(envelope,otherPassword,{expectedRevision:'stale'}),'StorageRevisionConflictError');
+    await rejects(original.mergeBackup(envelope,'Wrong synthetic password',{expectedRevision:exact}),'WrongPasswordError');
+    check(original.getStorageStatus().durableRevision===exact,'wrong password or stale merge wrote');
+    await original.close();
+    const preview=await openIndexedVaultSession({...options,summarizeRestore:()=>[{label:'Aantal',value:1}],password:pw});
+    await rejects(preview.mergeBackup(envelope,otherPassword,{expectedRevision:exact}),'TypeError');await preview.close();
+    const replaceSession=await openIndexedVaultSession({storagePrefix,kdfIterations:100000,validatePayload,password:pw});
+    await rejects(replaceSession.mergeBackup(envelope,otherPassword,{expectedRevision:exact}),'TypeError');await replaceSession.close();
+    const backend=await openIndexedVaultStorage({storagePrefix}),before=await backend.read();
+    const root=document.createElement('main');document.body.append(root);
+    let ctx;
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),restoreMerge:true,
+      initialData:()=>({schema:1,text:''}),render(node,context){ctx=context;node.textContent=context.data.text;}});
+    const click=action=>root.querySelector('[data-action='+action+']').click();
+    const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Direct merge DOM timeout: '+stage);};
+    const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    const prepare=()=>{
+      click('backup-menu');click('backup-restore');
+      const form=root.querySelector('form[data-action=merge-backup]'),files=new DataTransfer();
+      files.items.add(new File([JSON.stringify(envelope)],'merge.json',{type:'application/json'}));
+      form.elements.restoreFile.files=files.files;form.elements.restorePassword.value=otherPassword;
+      return form;
+    };
+    try{
+      await host.start();const unlock=root.querySelector('form[data-action=open]');
+      unlock.elements.password.value=pw;unlock.requestSubmit();await waitFor(exposed,'unlock');
+      const cancelled=prepare();
+      cancelled.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'unconfirmed merge wrote');
+      cancelled.elements.confirmMerge.checked=true;
+      click('cancel-merge-backup');cancelled.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'cancelled merge wrote');
+      const stale=prepare();stale.elements.confirmMerge.checked=true;
+      window.dispatchEvent(new Event('pagehide'));
+      stale.dispatchEvent(new Event('submit',{cancelable:true}));
+      window.dispatchEvent(new Event('pageshow'));await waitFor(exposed,'privacy resume');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'privacy-retired merge wrote');
+      const accepted=prepare();accepted.elements.confirmMerge.checked=true;
+      accepted.requestSubmit();accepted.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(accepted.elements.restorePassword.value===''&&accepted.elements.restoreFile.files.length===0,'retained file or password');
+      await waitFor(()=>root.textContent.includes('Back-up lokaal samengevoegd.'),'commit');
+      check(!exposed(),'merge exposed before conscious reveal');
+      const after=await backend.read();
+      check(after.revision!==exact&&JSON.parse(after.snapshot.sync).dirty,'merge not durable or dirty');
+      check(after.snapshot.device===before.snapshot.device&&after.snapshot.deviceId===before.snapshot.deviceId,'merge changed device settings or identity');
+      const a=JSON.parse(after.snapshot.envelope),b=JSON.parse(before.snapshot.envelope);
+      check(JSON.stringify(a.wrappedKey)===JSON.stringify(b.wrappedKey)&&JSON.stringify(a.kdf)===JSON.stringify(b.kdf),'merge replaced active key wrapping');
+      click('reveal');await waitFor(exposed,'reveal');
+      check(ctx.data.text===localText+' + '+remoteText,'merge lost data or repeated');
+      await host.dispose();
+      await rejects(openIndexedVaultSession({...options,password:otherPassword}),'WrongPasswordError');
+      const reopened=await openIndexedVaultSession({...options,password:pw});
+      try{check(reopened.getData().text===localText+' + '+remoteText&&(await reopened.getDeviceSettings()).synthetic==='retain device settings','merge changed credentials or lost history');}
+      finally{await reopened.close();}
+    }finally{backend.close();root.remove();}
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -1667,7 +1738,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
