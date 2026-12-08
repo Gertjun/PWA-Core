@@ -495,10 +495,61 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
         lastSyncAt:Number.isSafeInteger(time)&&time>0&&time<=8.64e15?time:null});
     },signal);
   }
+  let conflictOffer=null;
+  function sameConflictRecord(a,b){
+    return a.revision===b.revision&&a.migrationId===b.migrationId&&a.sourceKind===b.sourceKind&&same(a.snapshot,b.snapshot);
+  }
+  // Release is deliberately distinct from retry, reset or normal close.
+  // Only an active record with the valid migration marker is eligible.
+  // Export both encrypted versions; never attempt to repair either here.
+  async function prepareConflictRelease({signal}={}){
+    return exclusive(async()=>{
+      conflictOffer=null;
+      if(!blocked)throw new IndexedVaultStorageError('SESSION_REQUIRED');
+      const external=await backend.readMigrated({...options,signal});
+      const localEnvelope=JSON.stringify(await core.createRecoveryEnvelope(),null,2);
+      const localDevice=JSON.stringify(await core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),null,2);
+      const current=await backend.readMigrated({...options,signal});
+      if(!sameConflictRecord(external,current))throw new StorageRevisionConflictError();
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      const confirmation=Object.freeze({});
+      const copies=[
+        {name:'kluis-conflict-lokaal.json',text:localEnvelope},
+        {name:'apparaatinstellingen-conflict-lokaal.json',text:localDevice},
+        {name:'kluis-conflict-opslag.json',text:external.snapshot.envelope}
+      ];
+      if(external.snapshot.device!==null)copies.push({name:'apparaatinstellingen-conflict-opslag.json',text:external.snapshot.device});
+      conflictOffer={confirmation,external,localRevision:core.getRevision(),localSnapshot:snapshot()};
+      return Object.freeze({confirmation,localRevision:durable.revision,externalRevision:external.revision,copies:Object.freeze(copies.map(Object.freeze))});
+    },{allowPending:true,allowBlocked:true});
+  }
+  function cancelConflictRelease(confirmation){
+    requireOpen();
+    if(conflictOffer?.confirmation!==confirmation)return false;
+    conflictOffer=null;return true;
+  }
+  async function confirmConflictRelease(confirmation,{confirmed,signal}={}){
+    return exclusive(async()=>{
+      const prepared=conflictOffer;
+      conflictOffer=null; // consume even on stale, failed or denied confirmation
+      if(!blocked||confirmed!==true||!prepared||prepared.confirmation!==confirmation)
+        throw new IndexedVaultStorageError('RESET_CONFIRMATION');
+      const current=await backend.readMigrated({...options,signal});
+      if(!sameConflictRecord(prepared.external,current)||core.getRevision()!==prepared.localRevision||
+        !same(prepared.localSnapshot,snapshot()))throw new StorageRevisionConflictError();
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      // dispose flushes only private memory. No IDB commit, deletion,
+      // marker change, credential change or remote request is performed.
+      // If disposal fails the blocked session and recovery stay available.
+      await core.dispose();
+      retirePrivateState();backend.close();await lock.release();
+      return Object.freeze({closed:true,externalRevision:current.revision});
+    },{allowPending:true,allowBlocked:true});
+  }
   let resetOffer=null;
   function retirePrivateState(){
     // Only after successful disposal. Keep diagnostic revision, not the snapshot.
-    resetOffer=null;
+    resetOffer=null;conflictOffer=null;
     memory.clear();
     durable={revision:durable.revision};
     core=null;
@@ -586,6 +637,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   const createRecoveryEnvelope=()=>exclusive(()=>core.createRecoveryEnvelope(),{allowPending:true,allowBlocked:true});
   const createDeviceSettingsRecovery=()=>exclusive(async()=>core.createDeviceSettingsRecovery(await core.getDeviceSettings({strict:true})),{allowPending:true,allowBlocked:true});
   return Object.freeze({getData,getDataRevision,getEnvelope,readBackup,readPlainExport,getStorageStatus,beginDataUpdate,commitDataUpdate,cancelDataUpdate:handle=>core?.cancelDataUpdate(handle)??false,
+    prepareConflictRelease,cancelConflictRelease,confirmConflictRelease,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
     changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});

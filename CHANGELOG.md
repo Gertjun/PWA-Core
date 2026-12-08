@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- D33: afzonderlijke, expliciete conflictvrijgave op sessieniveau na voorbereiding van beide versleutelde herstelversies; nog geen UI-route.
+
 - D33: expliciete deelhost-lifecycle voor geconfigureerde opstart-/reconnectsync, offline abort en intrekking van stale reconnects; geen netwerk bij vergrendelde sessie.
 
 - D33: geverifieerde initiële worker-opstart via expliciete startVerified, fail-closed bij ontbrekende of afwijkende actieve versie; normale entry nog niet aangesloten.

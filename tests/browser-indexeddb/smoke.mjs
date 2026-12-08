@@ -1487,6 +1487,73 @@ try{
       localStorage.removeItem(credentialKey);backend.close();
     }
   }
+  // Explicit conflict release, separate from ordinary retry/close.
+  {
+    const prefix='d33-conflict-release',validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const opts={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    await initializeIndexedVault({...opts,mode:'create',password:pw,initialData:{schema:1,text:'Synthetic conflict base'}});
+    const owner=await openIndexedVaultSession({...opts,password:pw});
+    await owner.updateDeviceSettings(()=>({autoLockMinutes:0,synthetic:'local device'}));
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const source=createVault({...opts,storagePrefix:'d33-conflict-release-source',storage:memory()});
+    const otherPassword='Synthetic external conflict password';
+    await source.create(otherPassword,{schema:1,text:'Synthetic external data'});
+    await source.setDeviceSettings({autoLockMinutes:0,synthetic:'external device'});
+    const externalEnvelope=JSON.stringify(source.getEnvelope());
+    const externalSettings=JSON.stringify(await source.createDeviceSettingsRecovery(await source.getDeviceSettings({strict:true})));
+    await source.dispose();
+    const markerKey=prefix+':vault',marker=localStorage.getItem(markerKey);
+    const credentialKey=prefix+':biometric';
+    localStorage.setItem(credentialKey,'synthetic-conflict-credential');
+    const pending=owner.beginDataUpdate(),nativePut=IDBObjectStore.prototype.put;
+    try{
+      await rejects(owner.prepareConflictRelease(),'IndexedVaultStorageError','SESSION_REQUIRED');
+      try{
+        IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+        await rejects(owner.commitDataUpdate(pending,{schema:1,text:'Synthetic pending conflict'}),'IndexedVaultStorageError','QUOTA');
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      check(owner.getStorageStatus().pending,'fixture did not retain pending data');
+      // Inject an external record in the isolated fixture, bypassing the
+      // genuine exclusive lock only in the direct test backend call.
+      let external=await backend.commit(before.revision,{...before.snapshot,envelope:externalEnvelope,device:externalSettings},{storage:localStorage,hasSession:()=>true});
+      await rejects(owner.retryFlush(),'StorageRevisionConflictError');
+      check(owner.getStorageStatus().blocked&&owner.getStorageStatus().pending,'fixture did not create blocked pending owner');
+      await rejects(owner.close(),'IndexedVaultStorageError','PENDING');
+      let offer=await owner.prepareConflictRelease();
+      check(offer.localRevision===before.revision&&offer.externalRevision===external.revision&&offer.copies.length===4,'wrong conflict offer');
+      check(offer.copies[2].text===external.snapshot.envelope&&offer.copies[3].text===external.snapshot.device,'external copies not exact');
+      check(!JSON.stringify(offer.copies).includes('Synthetic pending conflict')&&!JSON.stringify(offer.copies).includes('external device'),'conflict copies leaked plaintext');
+      const recovered=createVault({...opts,storagePrefix:'d33-conflict-release-recovered',storage:memory()});
+      try{await recovered.importEnvelope(JSON.parse(offer.copies[0].text),pw);check(recovered.getData().text==='Synthetic pending conflict','local recovery omitted pending data');}
+      finally{await recovered.dispose();}
+      await rejects(owner.confirmConflictRelease(offer.confirmation,{confirmed:false}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      await rejects(owner.confirmConflictRelease(offer.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      offer=await owner.prepareConflictRelease();check(owner.cancelConflictRelease(offer.confirmation),'cancel failed');
+      await rejects(owner.confirmConflictRelease(offer.confirmation,{confirmed:true}),'IndexedVaultStorageError','RESET_CONFIRMATION');
+      offer=await owner.prepareConflictRelease();
+      external=await backend.commit(external.revision,{...external.snapshot,sync:'{"dirty":true}'},{storage:localStorage,hasSession:()=>true});
+      await rejects(owner.confirmConflictRelease(offer.confirmation,{confirmed:true}),'StorageRevisionConflictError');
+      check(owner.getStorageStatus().blocked&&!owner.getStorageStatus().closed,'stale offer released owner');
+      localStorage.removeItem(markerKey);
+      await rejects(owner.prepareConflictRelease(),'IndexedVaultStorageError','MIGRATION_MARKER');
+      check(owner.getStorageStatus().blocked&&!owner.getStorageStatus().closed,'marker loss released owner');
+      localStorage.setItem(markerKey,marker); // synthetic fixture only
+      offer=await owner.prepareConflictRelease();
+      const aborted=new AbortController();aborted.abort();
+      await rejects(owner.confirmConflictRelease(offer.confirmation,{confirmed:true,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      offer=await owner.prepareConflictRelease();
+      await rejects(openIndexedVaultSession({...opts,password:otherPassword}),'SessionLockBusyError');
+      const result=await owner.confirmConflictRelease(offer.confirmation,{confirmed:true});
+      check(result.closed&&owner.getStorageStatus().closed,'confirmed release left owner open');
+      check(JSON.stringify(await backend.read())===JSON.stringify(external)&&localStorage.getItem(markerKey)===marker&&localStorage.getItem(credentialKey)==='synthetic-conflict-credential','conflict release wrote external record, marker or credential');
+      const reopened=await openIndexedVaultSession({...opts,password:otherPassword});
+      try{check(reopened.getData().text==='Synthetic external data'&&(await reopened.getDeviceSettings()).synthetic==='external device','external candidate not preserved');}
+      finally{await reopened.close();}
+    }finally{
+      if(!owner.getStorageStatus().closed&&!owner.getStorageStatus().pending)await owner.close();
+      localStorage.removeItem(credentialKey);backend.close();
+    }
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -2181,7 +2248,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
