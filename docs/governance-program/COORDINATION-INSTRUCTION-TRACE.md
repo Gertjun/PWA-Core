@@ -91,3 +91,6 @@ Zie [reviewbronnen en beperkingen](COORDINATION-AUDIT-CORRECTIONS.md#gebundelde-
 | GB-I06 | lokaal D1 vs IMP-D1/D2/D5, 10%, IMP-T5/T6/WP9.6/9.10, W17/W20; EXCEPTIONS, fase-6/ROADMAP |
 | GB-I07 | D13/D14, twee D11 onderscheiden, W-nummers, sessiedocumentatie; DECISIONS/CLAUDE |
 CT-I15, EV-N01/02, VL twee NOT RUN, MW4-I15/16, GB-N01/02 blijven onbeslist wegens niet-toegankelijke bronnen; Films externe richtlijnen eveneens niet afgetekend. Geen heropening eerdere PASS zonder concrete regressie. Geen wijziging van PT/Toolbox; toekomstige Games-projectinstructie-installatie apart autoriseren en actuele context toetsen.
+
+## Lokale opvolgresultaten
+Zie [exacte blobs, reviews en bewijsbeperkingen](COORDINATION-AUDIT-CORRECTIONS.md#lokale-opvolgreviews--8-december-2026). 32/33 gebundelde correcties onafhankelijk lokaal PASS, uitsluitend VL-I04 nog open; D21-toevoeging "zonder PIN of wachtwoord" in opvolgblob 552baca1661f0ae972525feff74087dcab359045, 7425 tekens. Zeven overige appblobs niet wijzigen of heropenen zonder concrete regressie. Games nieuw afzonderlijk ChatGPT-project zonder vorige live set, historische vergelijking NVT; geen installatiebewijs. CT-I15, EV-N01/02, MW4-I15/16, VL-R20/21, GB-N01/02 en overige niet-toegankelijke externe bronnen blijven open. Geen centrale AC-C5 PASS.

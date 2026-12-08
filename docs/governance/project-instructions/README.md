@@ -8,7 +8,7 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 | [PWA-Template](PWA-Template.md) | 3997 | 3997 |
 | [Cryptotracker](Cryptotracker.md) | 7507 | 7507 |
 | [Energieverbruik](Energieverbruik.md) | 7532 | 7532 |
-| [Vaste-Lasten](Vaste-Lasten.md) | 7400 | 7400 |
+| [Vaste-Lasten](Vaste-Lasten.md) | 7425 | 7425 |
 | [Games-Backlog](Games-Backlog.md) | 7720 | 7720 |
 | [MW4-CAMO](MW4-CAMO.md) | 6379 | 6379 |
 | [Films-Series-Backlog](Films-Series-Backlog.md) | 5596 | 5596 |
@@ -26,3 +26,5 @@ Vervolg bronvergelijking 6 december: expliciet uniek sessielabel en scope in bes
 8 december: PT [7/7 lokaal PASS](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-7507638990) op 2eb97b8aaedac814e7155fdb11636ab2531d9f6f; PT-blob ongewijzigd. Toolbox [ET-I01–06](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3#issuecomment-7507944362) verwerkt (7952/7952), Governance lokale vergelijking verwerkt (4777/4777); negen andere teksten ongewijzigd. Nog niet installeren. Voorgestelde installatievolgorde na acceptatie en normaanwijzing: Governance; Core/Template uitsluitend indien opdrachtgever afzonderlijke projectcontexten kiest (GOV-P05); acht bestaande apps na eigen beoordeling. Zie [afrondingsroute](../../governance-program/PROGRAMMA-AFRONDING.md).
 
 8 december — gebundelde eigenaarcorrecties: Cryptotracker 4024→7507; Energieverbruik 3994→7532; Vaste-Lasten 4096→7400; Games-Backlog 3970→7720; MW4-CAMO 3945→6379; Films-Series-Backlog 5368→5596. Alle elf binnen harde grens; vijf overige instructieblobs ongewijzigd. PT 7/7 en Toolbox 6/6 lokaal PASS op identieke blobs. Films F-I01–07 PASS, F-R01–03 verwerkt; overige vijf gecorrigeerde apps ter gerichte herreview. Games Backlog voorlopig geen afzonderlijk ChatGPT-project volgens opdrachtgever; instructies behouden voor later aan te maken project, geen huidige installatie. Volledige live bronvergelijking en externe Claude/HTML/UX blijven open waar niet toegankelijk. Geen normaanwijzing.
+
+8 december — alle acht lokale opvolgreviews ontvangen; zeven apps inhoudelijk akkoord, 32/33 gebundelde correcties PASS; VL-I04 enige gerichte tekstcorrectie open, opvolgblob 552baca1661f0ae972525feff74087dcab359045 (7425 tekens). Alle elf binnen harde grens; 2/11 binnen streefgrens. Games afzonderlijk ChatGPT-project inmiddels aangemaakt, zonder eerdere live set; geen installatiebewijs. [Reviews en beperkingen](../../governance-program/COORDINATION-AUDIT-CORRECTIONS.md#lokale-opvolgreviews--8-december-2026). Geen normaanwijzing.
