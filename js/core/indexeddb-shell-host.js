@@ -32,12 +32,12 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,navigation}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
-  if(typeof restorePreview!=='boolean'||typeof restoreMerge!=='boolean'||(restorePreview&&restoreMerge))
+  if([restorePreview,restoreMerge,restoreReplace].some(value=>typeof value!=='boolean')||[restorePreview,restoreMerge,restoreReplace].filter(Boolean).length>1)
     throw new TypeError('Kies één herstelroute.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
     throw new TypeError('Ongeldige navigatieconfiguratie.');
@@ -245,6 +245,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       (restorePreview||restoreMerge)?button('Back-up samenvoegen','backup-restore',()=>{
         if(valid()){if(restorePreview)openRestorePreview();else openMergeRestore();}
       }):null,
+      restoreReplace?button('Kluis vervangen met back-up','backup-replace',()=>{if(valid())openReplaceRestore();}):null,
       button('Annuleren','cancel-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Back-up geannuleerd.');}}),
       button('Vergrendelen','lock',()=>void lock()));
   }
@@ -272,6 +273,75 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         if(message&&live())notice.textContent=message;
       }
     }
+  }
+  function openReplaceRestore(){
+    if(!restoreReplace||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked||status.busy||(owner&&!owner.isIdle()))return;
+    binding?.hide();hidePrivate();
+    const captured=Object.freeze({session:current,revision:status.durableRevision});
+    settingsOffer=captured;
+    const valid=()=>settingsOffer===captured&&session===current&&!busy&&!closing&&!updateRequired&&
+      canShow()&&enforceIdle()&&current.getStorageStatus().durableRevision===captured.revision;
+    const file=field('Versleutelde back-up','restoreFile','file',{accept:'.json,application/json',required:true});
+    const password=field('Wachtwoord van de back-up','restorePassword','password',{autocomplete:'off',required:true});
+    const confirmation=h('input',{type:'checkbox',name:'confirmReplace',required:true});
+    const word=field('Typ VERVANGEN om te bevestigen','replaceWord','text',{autocomplete:'off',spellcheck:'false',required:true});
+    const form=h('form',{class:'stack',dataset:{action:'replace-backup'},onSubmit:event=>{
+      event.preventDefault();
+      if(!valid()||!confirmation.checked||word.input.value!=='VERVANGEN')return;
+      const selected=file.input.files[0],secret=password.input.value;
+      if(selected&&secret)void replaceBackup(captured,selected,secret);
+    }},file.element,password.element,
+      h('label',{},confirmation,' Ik heb mijn herstelkopie gecontroleerd of kies bewust geen herstelkopie te bewaren. Ik wil mijn kluis vervangen.'),
+      word.element,h('button',{type:'submit',class:'btn btn-primary'},'Vervangen bevestigen'));
+    replaceAuth(h('p',{role:'alert'},'Deze herstelroute vervangt lokale gegevens. Niet-gesynchroniseerde gegevens kunnen verloren gaan. Bij de volgende synchronisatie kunnen ook externe gegevens wijzigen. Je gebruikt hierna het wachtwoord van de back-up. Bij een andere sleutel moet je de passkey opnieuw instellen, ook als het opslaan van de vervangende kluis daarna mislukt.'),
+      button('Huidige versleutelde back-up bewaren','replace-recovery',async()=>{
+        if(!valid())return;
+        const controller=new AbortController();busy=true;attempt=controller;
+        const live=()=>settingsOffer===captured&&session===current&&!closing&&!updateRequired&&
+          !controller.signal.aborted&&canShow()&&enforceIdle();
+        try{
+          await Promise.all([...draining]);
+          if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+          const backup=await current.readBackup({signal:controller.signal});
+          if(!live()||backup.revision!==captured.revision)return;
+          await saveBackup('kluis-voor-vervangen.json',backup.text);
+          if(live())notice.textContent='Controleer zelf of je de versleutelde herstelkopie hebt opgeslagen.';
+        }catch(error){if(live())fail(error);}
+        finally{
+          if(attempt===controller)attempt=null;finishBusy();
+          if(settingsOffer!==captured&&session===current&&!closing&&!lockRequest&&canShow())showSessionControls('Kluis afgeschermd.');
+        }
+      }),form,
+      button('Annuleren','cancel-replace-backup',()=>{if(settingsOffer===captured&&!busy){hidePrivate();showSessionControls('Vervangen geannuleerd. Kluis behouden.');}}),
+      button('Vergrendelen','lock',()=>void lock()));
+  }
+  async function replaceBackup(captured,file,password){
+    if(settingsOffer!==captured||busy||closing||updateRequired||session!==captured.session||!canShow()||!enforceIdle())return;
+    const current=captured.session,controller=new AbortController();
+    busy=true;attempt=controller;settingsOffer=null;
+    const live=()=>session===current&&!closing&&!updateRequired&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    replaceAuth(h('p',{},'Vervangende kluis voorbereiden.'),button('Vergrendelen','lock',()=>void lock()));
+    let message='',locking;
+    try{
+      await Promise.all([...draining]);
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      const envelope=JSON.parse(await file.text());
+      if(!live()||current.getStorageStatus().durableRevision!==captured.revision)return;
+      await current.replaceBackup(envelope,password,{expectedRevision:captured.revision,confirmed:true,signal:controller.signal});
+      if(live())message='Vervangende kluis lokaal opgeslagen. Ontgrendel opnieuw met het wachtwoord van de back-up.';
+    }catch(error){if(live())message=errorText(error);}
+    finally{
+      if(current.getStorageStatus().closed)locking=lock();
+      if(attempt===controller)attempt=null;
+      finishBusy();
+      if(!locking&&session===current&&!closing&&!lockRequest&&canShow()){
+        showSessionControls('Kluis afgeschermd.');
+        if(message&&live())notice.textContent=message;
+      }
+    }
+    if(locking){await locking;if(!session&&canShow()&&message)notice.textContent=message;}
   }
   function openMergeRestore(){
     if(!restoreMerge||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;

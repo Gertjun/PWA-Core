@@ -1278,6 +1278,65 @@ try{
       localStorage.removeItem(credentialKey);backend.close();
     }
   }
+  // Explicit replacement UI; no route to this operation for merge-mode
+  // hosts, and a successful commit requires new authentication.
+  {
+    const prefix='d33-replace-ui',validatePayload=d=>d?.schema===1&&typeof d.text==='string';
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload};
+    const oldText='Synthetic UI old replacement',newText='Synthetic UI restored replacement',nextPassword='Synthetic UI replacement password';
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:oldText}});
+    const source=createVault({...options,storagePrefix:'d33-replace-ui-source',storage:memory()});
+    await source.create(nextPassword,{schema:1,text:newText});
+    const envelope=source.getEnvelope();await source.dispose();
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix}),before=await backend.read();
+    const root=document.createElement('main');document.body.append(root);
+    let ctx;const exports=[];
+    const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),restoreReplace:true,
+      initialData:()=>({schema:1,text:''}),render(node,context){ctx=context;node.textContent=context.data.text;},
+      saveBackup:async(name,text)=>{exports.push({name,text});}});
+    const click=action=>root.querySelector('[data-action='+action+']').click();
+    const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Replace DOM timeout: '+stage);};
+    const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    const unlock=secret=>{const form=root.querySelector('form[data-action=open]');form.elements.password.value=secret;form.requestSubmit();};
+    const prepare=()=>{
+      click('backup-menu');check(!root.querySelector('[data-action=backup-restore]'),'replacement host exposed merge');
+      click('backup-replace');
+      const form=root.querySelector('form[data-action=replace-backup]'),files=new DataTransfer();
+      files.items.add(new File([JSON.stringify(envelope)],'replace.json',{type:'application/json'}));
+      form.elements.restoreFile.files=files.files;form.elements.restorePassword.value=nextPassword;
+      return form;
+    };
+    const confirm=form=>{form.elements.confirmReplace.checked=true;form.elements.replaceWord.value='VERVANGEN';};
+    try{
+      await host.start();unlock(pw);await waitFor(exposed,'unlock');
+      const cancelled=prepare();
+      cancelled.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'unconfirmed replace wrote');
+      click('replace-recovery');await waitFor(()=>root.textContent.includes('Controleer zelf of je de versleutelde herstelkopie'),'backup export');
+      check(exports.length===1&&exports[0].text===before.snapshot.envelope,'pre-replace backup mismatch');
+      confirm(cancelled);click('cancel-replace-backup');cancelled.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'cancelled replace wrote');
+      const stale=prepare();confirm(stale);
+      window.dispatchEvent(new Event('pagehide'));
+      stale.dispatchEvent(new Event('submit',{cancelable:true}));
+      window.dispatchEvent(new Event('pageshow'));await waitFor(exposed,'privacy resume');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before),'privacy-retired replace wrote');
+      const accepted=prepare();confirm(accepted);
+      const retired=ctx;
+      accepted.requestSubmit();accepted.dispatchEvent(new Event('submit',{cancelable:true}));
+      check(accepted.elements.restorePassword.value===''&&accepted.elements.restoreFile.files.length===0,'replacement form retained secrets');
+      await waitFor(()=>root.textContent.includes('Vervangende kluis lokaal opgeslagen.'),'commit');
+      check(!exposed()&&!root.textContent.includes(newText)&&!root.textContent.includes(oldText),'replacement revealed payload automatically');
+      await rejects(Promise.resolve().then(()=>retired.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      const after=await backend.read();check(after.revision!==before.revision&&JSON.parse(after.snapshot.sync).dirty,'replacement missing durable sync intent');
+      click('inspect');await waitFor(()=>root.querySelector('form[data-action=open]'),'new unlock offer');
+      unlock(pw);await waitFor(()=>root.textContent.includes('Het wachtwoord is onjuist.'),'old password rejection');
+      click('inspect');await waitFor(()=>root.querySelector('form[data-action=open]'),'retry unlock offer');
+      unlock(nextPassword);await waitFor(exposed,'new password unlock');
+      check(ctx!==retired&&ctx.data.text===newText,'new authenticated replacement missing');
+      await host.dispose();
+    }finally{backend.close();root.remove();}
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -1802,7 +1861,7 @@ try{
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
   }finally{globalThis.fetch=nativeFetch;}
-  return {stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
