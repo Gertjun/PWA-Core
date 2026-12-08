@@ -38,3 +38,91 @@ export function createIndexedVaultUpdateHandoff({prepareUpdate,readWaiting,readC
   function dispose(){phase='disposed';target=null;previous=null;}
   return Object.freeze({request,controllerChanged,dispose});
 }
+
+// Register the app-owned worker, expose only an explicit update offer and
+// keep the host as the sole authority for durable session closure.
+export async function registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version,
+  serviceWorker=globalThis.navigator?.serviceWorker,scriptURL='./sw.js',reload=()=>location.reload()}={}){
+  if(typeof host?.prepareUpdate!=='function'||!banner||!button||!status||!versionWarning||
+    typeof version!=='string'||!version.trim()||typeof reload!=='function')
+    throw new TypeError('Onvolledige IndexedDB-update-interface.');
+  banner.hidden=true;button.disabled=true;status.textContent='';versionWarning.hidden=true;
+  if(!serviceWorker)return Object.freeze({registration:null,dispose(){}});
+  let registration=null,offered=null,disposed=false,requesting=false,terminal=false;
+  const watched=new Map();
+  const handoff=createIndexedVaultUpdateHandoff({prepareUpdate:()=>host.prepareUpdate(),
+    readWaiting:()=>registration?.waiting,readController:()=>serviceWorker.controller,reload});
+  function refresh(){
+    if(disposed||requesting||terminal)return;
+    const worker=registration?.waiting;
+    offered=worker?.state==='installed'&&serviceWorker.controller&&worker!==serviceWorker.controller?worker:null;
+    banner.hidden=!offered;button.disabled=!offered;
+  }
+  function watch(worker){
+    if(!worker||watched.has(worker))return;
+    const changed=()=>{
+      refresh();
+      if(worker.state==='redundant'||worker.state==='activated'){
+        worker.removeEventListener('statechange',changed);watched.delete(worker);
+      }
+    };
+    watched.set(worker,changed);worker.addEventListener('statechange',changed);
+  }
+  function updateFound(){watch(registration?.installing);refresh();}
+  function requestVersion(){
+    try{serviceWorker.controller?.postMessage({type:'GET_VERSION'});}catch{/* No version acknowledgement. */}
+  }
+  function onMessage(event){
+    if(disposed||!serviceWorker.controller||event.source!==serviceWorker.controller||event.data?.type!=='VERSION')return;
+    const matches=event.data.version===version;
+    versionWarning.hidden=matches;
+    versionWarning.textContent=matches?'':'De actieve service worker heeft een andere appversie.';
+  }
+  function onControllerChange(){
+    if(disposed)return;
+    try{handoff.controllerChanged();}catch{
+      terminal=true;banner.hidden=false;button.disabled=true;
+      status.textContent='De update is geactiveerd. Open de app opnieuw.';
+    }
+    requestVersion();refresh();
+  }
+  async function onClick(){
+    if(disposed||requesting||terminal||!offered)return;
+    const target=offered;requesting=true;button.disabled=true;
+    status.textContent='Kluis veilig vergrendelen…';
+    try{
+      const result=await handoff.request(target);
+      if(disposed)return;
+      if(result==='sent'){
+        terminal=true;status.textContent='Kluis vergrendeld. De update wordt geactiveerd.';
+      }else if(result==='not-ready'||result==='unavailable'||result==='busy'){
+        status.textContent=result==='not-ready'?'Bijwerken kan nog niet. Rond de kluishandeling af of herstel de opslag en probeer opnieuw.':'Controleer het updateaanbod en probeer opnieuw.';
+      }else{
+        terminal=true;status.textContent='Kluis vergrendeld, update niet bevestigd. Open de app opnieuw.';
+      }
+    }catch{
+      if(!disposed){terminal=true;status.textContent='Update niet bevestigd. Controleer de kluisstatus voordat je de app opnieuw opent.';}
+    }finally{
+      requesting=false;
+      if(!disposed){if(terminal){banner.hidden=false;button.disabled=true;}else refresh();}
+    }
+  }
+  function dispose(){
+    if(disposed)return;disposed=true;offered=null;handoff.dispose();
+    button.removeEventListener('click',onClick);button.disabled=true;banner.hidden=true;
+    serviceWorker.removeEventListener('controllerchange',onControllerChange);
+    serviceWorker.removeEventListener('message',onMessage);
+    registration?.removeEventListener('updatefound',updateFound);
+    for(const [worker,handler] of watched)worker.removeEventListener('statechange',handler);
+    watched.clear();
+  }
+  serviceWorker.addEventListener('controllerchange',onControllerChange);
+  serviceWorker.addEventListener('message',onMessage);
+  button.addEventListener('click',onClick);
+  try{registration=await serviceWorker.register(scriptURL);}
+  catch{dispose();status.textContent='Service worker registreren mislukt.';banner.hidden=false;
+    return Object.freeze({registration:null,dispose});}
+  registration.addEventListener('updatefound',updateFound);
+  watch(registration.installing);watch(registration.waiting);requestVersion();refresh();
+  return Object.freeze({registration,dispose});
+}

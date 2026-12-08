@@ -1,12 +1,14 @@
-// D33 synthetic real-browser worker handoff. No vault or production data.
+// D33 synthetic real-browser worker handoff. Synthetic vault data only.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 
 let version='1';
 const helper=await readFile(new URL('../../js/core/indexeddb-update-handoff.js',import.meta.url),'utf8');
+const manifest=JSON.parse(await readFile(new URL('../../core-manifest.json',import.meta.url),'utf8'));
+const corePaths=new Set(manifest.allowlist.filter(path=>path.startsWith('js/core/')).map(path=>'/'+path));
 const pageSource=`
-import {createIndexedVaultUpdateHandoff} from '/handoff.js';
+import {createIndexedVaultUpdateHandoff,registerIndexedVaultUpdates} from '/handoff.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const wait=async(predicate)=>{
  const deadline=performance.now()+15000;
@@ -74,6 +76,72 @@ globalThis.runUpdateScenario=async(scenario)=>{
   return {scenario,reloads,active:await globalThis.activeVersion()};
  }finally{navigator.serviceWorker.removeEventListener('controllerchange',onChange);handoff.dispose();}
 };
+globalThis.verifyHostReopen=async()=>{
+ const {openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
+ const session=await openIndexedVaultSession({storagePrefix:'d33-worker-host',kdfIterations:100000,
+  validatePayload:d=>d?.schema===1&&typeof d.text==='string',password:'Synthetic D33 worker password'});
+ try{
+  const data=session.getData(),settings=await session.getDeviceSettings();
+  check(data.text==='Synthetic pending mutation'&&settings.synthetic==='preserved','Durable data/settings lost');
+  return session.getStorageStatus().durableRevision;
+ }finally{await session.close();}
+};
+globalThis.runHostUpdateScenario=async()=>{
+ const {initializeIndexedVault,createIndexedVaultStartup,openIndexedVaultSession}=await import('/js/core/indexeddb-vault-session.js');
+ const {createIndexedVaultShellHost}=await import('/js/core/indexeddb-shell-host.js');
+ const options={storagePrefix:'d33-worker-host',kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+ const password='Synthetic D33 worker password';
+ await initializeIndexedVault({...options,mode:'create',password,initialData:{schema:1,text:'Synthetic private fixture'}});
+ const root=document.createElement('main'),banner=document.createElement('section'),button=document.createElement('button'),
+  status=document.createElement('p'),versionWarning=document.createElement('p');
+ button.textContent='Bijwerken';banner.append(button,status);document.body.append(root,banner,versionWarning);
+ let ctx,reloads=0;
+ const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),initialData:()=>({schema:1,text:'unused'}),
+  render(node,context){ctx=context;node.textContent=context.data.text;}});
+ await setVersion('1');
+ const binding=await registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version:'1',scriptURL:'/sw.js',reload:()=>{reloads++;}});
+ try{
+  const reg=binding.registration;check(!!reg,'Worker registration failed');
+  await navigator.serviceWorker.ready;await wait(()=>!!navigator.serviceWorker.controller);
+  const old=navigator.serviceWorker.controller;
+  await host.start();
+  const form=root.querySelector('form[data-action=open]');check(!!form,'Open form missing');
+  form.elements.namedItem('password').value=password;form.requestSubmit();
+  await wait(()=>!!ctx&&root.querySelector('section[aria-label=Applicatie]')?.hidden===false);
+  await ctx.setDeviceSettings({synthetic:'preserved',autoLockMinutes:0});
+  await ctx.update(d=>{d.text='Synthetic durable mutation';});
+  await setVersion('2');await reg.update();
+  await wait(()=>!!reg.waiting&&!banner.hidden&&!button.disabled);
+  const target=reg.waiting;
+  const denied=async()=>{
+   button.click();await wait(()=>!button.disabled&&status.textContent.includes('Bijwerken kan nog niet'));
+   check(reg.waiting===target&&navigator.serviceWorker.controller===old&&reloads===0,'Denied update activated');
+  };
+  let release;
+  const mutation=ctx.update(async d=>{await new Promise(resolve=>{release=resolve;});return d;});
+  await wait(()=>typeof release==='function');await denied();release();await mutation;
+  const originalPut=IDBObjectStore.prototype.put;
+  let rejected=false;
+  try{
+   IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+   try{await ctx.update(d=>{d.text='Synthetic pending mutation';});}catch(error){rejected=error.code==='QUOTA';}
+  }finally{IDBObjectStore.prototype.put=originalPut;}
+  check(rejected,'Quota fault not exercised');
+  check(!root.textContent.includes('Synthetic pending mutation'),'Pending payload exposed');await denied();
+  root.querySelector('[data-action=retry-storage]').click();
+  await wait(()=>!root.querySelector('[data-action=retry-storage]')&&root.querySelector('[data-action=reveal]'));
+  const retired=ctx;
+  button.click();await wait(()=>navigator.serviceWorker.controller===target&&reloads===1);
+  check(button.disabled&&status.textContent.includes('Kluis vergrendeld'),'Update status not terminal');
+  check(!root.textContent.includes('Synthetic durable mutation')&&!root.textContent.includes('Synthetic pending mutation'),'Private data survived update');
+  let inaccessible=false;try{void retired.data;}catch(error){inaccessible=error.code==='SESSION_REQUIRED';}
+  check(inaccessible,'Retired context still live');
+  const revision=await globalThis.verifyHostReopen();
+  await host.start();check(!root.querySelector('form[data-action=open]'),'Old document can reopen');
+  await wait(()=>!versionWarning.hidden);check(versionWarning.textContent.includes('andere appversie'),'Version mismatch missing');
+  return {scenario:'host',reloads,active:await globalThis.activeVersion(),revision,denied:2};
+ }finally{binding.dispose();await host.dispose();}
+};
 `;
 const server=createServer(async(req,res)=>{
  const reply=(type,body)=>res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
@@ -86,10 +154,14 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/')return reply('text/html','<!doctype html><meta charset="utf-8"><title>Synthetic D33 update</title><script type="module" src="/fixture.js"></script>');
  if(req.url==='/fixture.js')return reply('text/javascript',pageSource);
  if(req.url==='/handoff.js')return reply('text/javascript',helper);
+ if(corePaths.has(req.url))return reply('text/javascript',await readFile(new URL('../..'+req.url,import.meta.url),'utf8'));
  if(req.url==='/sw.js')return reply('text/javascript',`const VERSION=${JSON.stringify(version)};
  self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
  self.addEventListener('message',event=>{
-  if(event.data?.type==='GET_VERSION')event.ports[0]?.postMessage(VERSION);
+  if(event.data?.type==='GET_VERSION'){
+   if(event.ports[0])event.ports[0].postMessage(VERSION);
+   else event.source?.postMessage({type:'VERSION',version:VERSION});
+  }
   if(event.data?.type==='SKIP_WAITING')event.waitUntil(self.skipWaiting());
  });`);
  res.writeHead(404).end();
@@ -116,5 +188,16 @@ if(process.argv.includes('--serve')){
     console.log('D33_WORKER_HANDOFF',JSON.stringify(actual));
    }finally{await context.close();}
   }
+  const context=await browser.newContext({serviceWorkers:'allow'});
+  try{
+   const page=await context.newPage();await page.goto(origin+'/');
+   await page.waitForFunction(()=>typeof globalThis.runHostUpdateScenario==='function');
+   const actual=await page.evaluate(()=>globalThis.runHostUpdateScenario());
+   assert.equal(actual.scenario,'host');assert.equal(actual.reloads,1);assert.equal(actual.active,'2');assert.equal(actual.denied,2);
+   await page.reload();await page.waitForFunction(()=>typeof globalThis.verifyHostReopen==='function');
+   assert.equal(await page.evaluate(()=>globalThis.activeVersion()),'2');
+   assert.equal(await page.evaluate(()=>globalThis.verifyHostReopen()),actual.revision);
+   console.log('D33_WORKER_HOST_HANDOFF',JSON.stringify(actual));
+  }finally{await context.close();}
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 }
