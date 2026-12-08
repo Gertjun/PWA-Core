@@ -76,3 +76,6 @@ Basis aa4ed239827d7dfb62a4debd55aba52e53e51cd0 / 5348115b79a8e7d04469cf1664a3daf
 
 ## Opvolgcontrole lokale reviews
 Basis 45f9a2a8dfeed1f7c569590eb98c2815a5107fc1 / 4637518ad36fc5b05c06f230784eeda7fee301c3. 32/33 correcties lokaal PASS volgens ontvangen afzonderlijke reviews. Enige instructiedelta VL-I04, 25 tekens toegevoegd; 7425 codepoints/UTF-16, opvolgblob 552baca1661f0ae972525feff74087dcab359045, omgekeerde tekstvergelijking identiek. Tien overige instructies blijven exact gelijk; 11/11 maximum, 2/11 streefgrens. Auteurcontrole, VL-I04 onafhankelijk herreviewen. Geen CI-dispatch, geen runtimeclaim, bronbeperkingen en centrale beoordeling blijven open.
+
+## Afsluitende registratie lokale correcties
+Basis 108cd479ff841332e11e2f43dc7cdce76046bb44 / 5cbada71107a377c77453403f2586010cb09d3e5; recursieve GitHub-tree niet truncated en acht app-instructieblobs exact gelijk aan lokale reviewrefs. VL-I04 onafhankelijk lokaal PASS, 25 tekens toegevoegd ten opzichte van vorige blob, 7425 Unicode/UTF-16 volgens lokale herreview en eerdere auteursreadback. 33/33 correcties PASS, alle acht inhoudelijk lokaal akkoord, beperkingen open. Deze registratie beoogt uitsluitend zes Markdown-dossiers/index, geen instructieblobwijziging, runtime, CI of nieuwe acceptatie. Centrale onafhankelijke toets blijft vereist.

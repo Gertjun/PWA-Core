@@ -94,3 +94,6 @@ CT-I15, EV-N01/02, VL twee NOT RUN, MW4-I15/16, GB-N01/02 blijven onbeslist wege
 
 ## Lokale opvolgresultaten
 Zie [exacte blobs, reviews en bewijsbeperkingen](COORDINATION-AUDIT-CORRECTIONS.md#lokale-opvolgreviews--8-december-2026). 32/33 gebundelde correcties onafhankelijk lokaal PASS, uitsluitend VL-I04 nog open; D21-toevoeging "zonder PIN of wachtwoord" in opvolgblob 552baca1661f0ae972525feff74087dcab359045, 7425 tekens. Zeven overige appblobs niet wijzigen of heropenen zonder concrete regressie. Games nieuw afzonderlijk ChatGPT-project zonder vorige live set, historische vergelijking NVT; geen installatiebewijs. CT-I15, EV-N01/02, MW4-I15/16, VL-R20/21, GB-N01/02 en overige niet-toegankelijke externe bronnen blijven open. Geen centrale AC-C5 PASS.
+
+## Definitieve lokale inhoudelijke uitkomst
+VL-I04 op opvolgblob 552baca1661f0ae972525feff74087dcab359045, 7425 tekens, lokaal PASS; 19 PASS/0 FAIL/2 NOT RUN, eerdere 18 PASS behouden. [Exacte reviewbasis en acht bevestigde blobs](COORDINATION-AUDIT-CORRECTIONS.md#afsluiting-inhoudelijke-lokale-correctieronde--8-december-2026). Alle 33 gebundelde correcties PASS, geen inhoudelijke appbevinding meer open. CT-I15, EV-N01/02, MW4-I15/16, VL-R20/21, GB-N01/02 en overige externe bronbeperkingen niet afgesloten; geen centrale AC-C5 PASS. Geen nieuwe instructiewijziging.
