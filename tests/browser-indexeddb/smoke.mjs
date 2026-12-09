@@ -849,6 +849,52 @@ try{
       const afterSecurity=await openWithPasskey({});
       check(afterSecurity.getData().text==='Passkey migration'&&(await afterSecurity.getDeviceSettings()).keep==='synthetic passkey setting','security UI lost data or settings');
       await afterSecurity.close();await host.dispose();root.remove();
+      // Real vault and wrapping, mock authenticator only. Legacy automatic
+      // preference is honored once per verified foreground admission.
+      const autoRoot=document.createElement('main');document.body.append(autoRoot);
+      let autoChecks=0,autoGets=0;
+      const autoHost=createIndexedVaultShellHost({root:autoRoot,startup:createIndexedVaultStartup(opts),
+        initialData:()=>({schema:1,text:'Never recreate'}),
+        passkey:{autoUnlock:true,isEnrolled:()=>{autoChecks++;return bio.isEnrolled();}},
+        render(node,current){node.textContent=current.data.text;}});
+      const autoShown=()=>!autoRoot.querySelector('section[aria-label="Applicatie"]').hidden;
+      const autoForm=()=>autoRoot.querySelector('form[data-action=open]');
+      const waitStable=()=>new Promise(r=>setTimeout(r,450));
+      hook=()=>autoGets++;
+      try{
+        await waitStable();
+        check(autoChecks===0&&autoGets===0&&!autoForm(),'passkey checked before verified host start');
+        await autoHost.start();await waitFor(autoShown);
+        check(autoGets===1,'first auto passkey attempt missing or repeated');
+        await autoHost.lock();await autoHost.start();await waitStable();
+        check(autoGets===1&&autoForm()&&!autoShown(),'manual lock triggered auto passkey');
+        window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));
+        await waitFor(autoForm);await waitStable();
+        check(autoGets===1&&!autoShown(),'focus alone triggered auto passkey');
+        // Real return schedules an automatic attempt, but entering a
+        // password cancels the timer before it can consume the offer.
+        window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+        await waitFor(autoForm);
+        autoForm().elements.password.value='Synthetic host password';
+        autoForm().elements.password.dispatchEvent(new Event('input',{bubbles:true}));
+        await waitStable();
+        check(autoGets===1&&autoForm().elements.password.value==='Synthetic host password','manual password entry lost to automatic passkey');
+        autoForm().requestSubmit();await waitFor(autoShown);
+        await autoHost.lock();
+        hook=()=>{autoGets++;throw new DOMException('synthetic cancellation','NotAllowedError');};
+        window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+        await waitFor(()=>autoRoot.textContent.includes('Passkey niet bevestigd.'));
+        await waitStable();
+        check(autoGets===2&&autoForm()&&autoRoot.querySelector('[data-action=passkey]')&&!autoShown(),'cancelled passkey retried or lost fallback');
+        hook=()=>{autoGets++;window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));};
+        window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+        await waitFor(()=>autoGets===3);await waitFor(autoForm);await waitStable();
+        check(autoGets===3&&!autoShown()&&autoForm(),'privacy-interrupted passkey exposed data or auto-retried');
+        hook=()=>autoGets++;
+        autoRoot.querySelector('[data-action=passkey]').click();await waitFor(autoShown);
+        check(autoGets===4&&autoRoot.textContent.includes('Passkey migration'),'explicit passkey fallback failed');
+        await autoHost.lock();
+      }finally{hook=null;await autoHost.dispose();autoRoot.remove();}
     }finally{
       if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
     }
@@ -2584,7 +2630,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

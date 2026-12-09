@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -59,6 +59,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   const headerSyncDetails=sharedLayout?.syncDetails===true;
   const mutationTimestamp=sharedLayout?.getMutationTimestamp;
+  if(passkey!==undefined&&(typeof passkey?.autoUnlock!=='boolean'||typeof passkey.isEnrolled!=='function'))
+    throw new TypeError('Ongeldige passkeyconfiguratie.');
+  const passkeyPolicy=passkey&&Object.freeze({autoUnlock:passkey.autoUnlock,isEnrolled:passkey.isEnrolled});
   // Page descriptors are trusted static configuration, not vault payload.
   const reservedPages=new Set(['all','device','sync','security','backup','danger','about']);
   const pages=settings?.pages??[];
@@ -90,6 +93,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
   let entryStarted=false,pendingIncoming=null,linkRemovalFailed=false;
+  let autoPasskeyTimer=null,resumeAuth=false,resumeMayAuto=false;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
@@ -206,6 +210,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function finishBusy(){
     busy=false;
     if(lockRequest)void finishLock();
+    else resumeLockedAuth();
   }
   const canShow=()=>!disposed&&root.isConnected&&!pageSuspended&&!focusLost&&!document.hidden;
   function retireContext(){
@@ -234,7 +239,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot.replaceChildren();
   }
   function invalidate(){
-    epoch++;offer=null;pendingIncoming=null;startup.invalidate();attempt?.abort();attempt=null;
+    cancelAutoPasskey();epoch++;offer=null;pendingIncoming=null;startup.invalidate();attempt?.abort();attempt=null;
   }
   function idleMessage(message='Controleer de actuele kluisstatus.'){
     auth.hidden=false;
@@ -1431,12 +1436,27 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         void execute(current,action,params);
       });
       auth.append(form);
-      if(action==='open')auth.append(button('Ontgrendel met passkey','passkey',
+      if(action==='open'&&hasPasskey())auth.append(button('Ontgrendel met passkey','passkey',
         ()=>void execute(current,'open',{authentication:'passkey'})));
     }
     auth.append(button('Status opnieuw controleren','inspect',()=>void refresh()));
   }
-  async function refresh(incoming){
+  function hasPasskey(){
+    if(!passkeyPolicy)return true;
+    try{return passkeyPolicy.isEnrolled()===true;}catch{return false;}
+  }
+  function cancelAutoPasskey(){clearTimeout(autoPasskeyTimer);autoPasskeyTimer=null;}
+  function scheduleAutoPasskey(current){
+    cancelAutoPasskey();
+    if(!passkeyPolicy?.autoUnlock||current.state!=='active'||!current.actions.includes('open')||!hasPasskey())return;
+    const generation=epoch;
+    autoPasskeyTimer=setTimeout(()=>{
+      autoPasskeyTimer=null;
+      if(!entryStarted||updateHandoff||busy||session||offer!==current||epoch!==generation||!canShow()||!hasPasskey())return;
+      void execute(current,'open',{authentication:'passkey'});
+    },300);
+  }
+  async function refresh(incoming,allowAutoPasskey=false){
     if(!entryStarted||linkRemovalFailed||updateHandoff||busy||session||!canShow())return;
     invalidate();const started=epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
@@ -1444,14 +1464,15 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const current=await startup.inspect({signal:controller.signal});
       if(started!==epoch||controller.signal.aborted||!canShow())return;
       offer=current;showOffer(current,incoming);
+      if(allowAutoPasskey&&!incoming)scheduleAutoPasskey(current);
     }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
     finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function execute(current,action,params){
     if(!entryStarted||linkRemovalFailed||updateHandoff||busy||session||!canShow()||offer!==current)return;
-    offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
+    cancelAutoPasskey();offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
-    let inspectAgain=false;
+    let inspectAgain=false,passkeyFailure=false;
     try{
       const input={...params,signal:controller.signal};
       if(action==='create')input.initialData=initialData();
@@ -1492,6 +1513,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(started===epoch&&!controller.signal.aborted&&canShow()){
         if(action==='open'&&error?.name==='PayloadValidationError'){
           offer=current;showInvalidRecovery(current);
+        }else if(action==='open'&&params.authentication==='passkey'&&passkeyPolicy){
+          // A cancelled or failed passkey consumes the one-use offer. Read a
+          // fresh offer once for password/manual fallback; never retry the
+          // authenticator automatically.
+          inspectAgain=true;passkeyFailure=true;idleMessage();
         }else{idleMessage();fail(error);}
       }
     }
@@ -1499,19 +1525,35 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(session&&!closing&&started===epoch&&!controller.signal.aborted&&canShow()){
       if(syncLifecycle&&syncConfigured&&navigator.onLine)await syncAction(true);
       else await reveal();
-    }else if(inspectAgain)await refresh();
+    }else if(inspectAgain&&started===epoch&&!controller.signal.aborted&&canShow()){
+      await refresh();
+      if(passkeyFailure&&offer?.state==='active'&&canShow())notice.textContent='Passkey niet bevestigd. Ontgrendel met je wachtwoord of probeer bewust opnieuw.';
+    }
   }
-  function pauseStartup(){
+  function resumeLockedAuth(){
+    if(!passkeyPolicy||!resumeAuth||!entryStarted||updateHandoff||busy||session||!canShow())return;
+    const allowAuto=resumeMayAuto;resumeAuth=false;resumeMayAuto=false;
+    void inspectLink(true,allowAuto);
+  }
+  function pauseStartup(foregroundReturn=false){
+    // A real background transition may allow one new automatic attempt.
+    // A blur/focus (including OS authenticator UI) alone never does.
+    if(passkeyPolicy&&entryStarted&&!session&&!updateHandoff){
+      if(!resumeAuth)resumeMayAuto=false;
+      resumeAuth=true;
+      if(busy)resumeMayAuto=false;
+      else if(foregroundReturn)resumeMayAuto=true;
+    }
     if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
     if(updateHandoff)return;
     if(!entryStarted){pendingIncoming=null;idleMessage();return;}
     invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
-  const pagehide=()=>{pageSuspended=true;pauseStartup();};
-  const pageshow=()=>{pageSuspended=false;enforceIdle();};
+  const pagehide=()=>{pageSuspended=true;pauseStartup(true);};
+  const pageshow=()=>{pageSuspended=false;enforceIdle();resumeLockedAuth();};
   const blur=()=>{focusLost=true;pauseStartup();};
-  const focus=()=>{focusLost=false;enforceIdle();};
-  const visibility=()=>{if(document.hidden)pauseStartup();else enforceIdle();};
+  const focus=()=>{focusLost=false;enforceIdle();resumeLockedAuth();};
+  const visibility=()=>{if(document.hidden)pauseStartup(true);else{enforceIdle();resumeLockedAuth();}};
   function readIncomingLink(){
     // Remove URL credentials immediately, even while the worker gate is
     // waiting. No storage inspection or pairing is authorized by the link.
@@ -1523,7 +1565,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       return null;
     }
   }
-  async function inspectLink(inspectWithoutLink=false){
+  async function inspectLink(inspectWithoutLink=false,allowAutoPasskey=false){
     const incoming=readIncomingLink();
     if(linkRemovalFailed)return;
     if(!entryStarted){
@@ -1531,18 +1573,21 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       return;
     }
     const selected=incoming??pendingIncoming;pendingIncoming=null;
-    if(selected||inspectWithoutLink)await refresh(selected);
+    if(selected||inspectWithoutLink)await refresh(selected,allowAutoPasskey);
   }
   async function start(){
     if(disposed||updateHandoff)return;
-    if(!entryStarted){entryStarted=true;idleMessage();}
-    await inspectLink(true);
+    const first=!entryStarted;
+    if(first){entryStarted=true;idleMessage();}
+    if(first&&passkeyPolicy&&!canShow()){resumeAuth=true;resumeMayAuto=true;return;}
+    await inspectLink(true,first);
   }
   const hashchange=()=>{void inspectLink();};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],
     [window,'blur',blur],[window,'focus',focus],[window,'hashchange',hashchange],[document,'visibilitychange',visibility],
     [window,'online',reconnect],[window,'offline',offline],
-    [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
+    [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity],
+    [auth,'pointerdown',cancelAutoPasskey],[auth,'keydown',cancelAutoPasskey],[auth,'input',cancelAutoPasskey]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
   // Capture an incoming link without a storage/lock request; only the
