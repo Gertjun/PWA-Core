@@ -567,6 +567,30 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
     return confirmedSyncMetadata();
   }
+  // Trusted shell only. Listing must not implicitly allocate an identity
+  // (some migrated legacy snapshots have no deviceId yet).
+  function readSyncDevices({signal}={}){
+    return readOperation(()=>{
+      const devices=durable.snapshot.deviceId?core.getSyncDevices().map(device=>Object.freeze({...device})):null;
+      return Object.freeze({durableRevision:durable.revision,devices:devices&&Object.freeze(devices)});
+    },signal);
+  }
+  function deactivateSyncDevice(deviceId,{expectedRevision,confirmed,signal}={}){
+    requireReady();
+    if(confirmed!==true||typeof deviceId!=='string'||!deviceId||typeof expectedRevision!=='string')
+      throw new TypeError('Afmelding vereist een expliciete revisiegebonden bevestiging.');
+    return mutate(async()=>{
+      if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
+      if(!durable.snapshot.deviceId)throw new Error('Synchroniseer eerst dit apparaat.');
+      const settings=await core.getDeviceSettings({strict:true});
+      if(!settings?.github?.token)throw new Error('Synchronisatie is niet ingesteld.');
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      const target=core.getSyncDevices().find(device=>device.id===deviceId);
+      if(!target||target.current||!target.registered||target.deactivatedAt)
+        throw new Error('Dit apparaat kan niet worden afgemeld.');
+      await core.deactivateSyncDevice(deviceId);
+    },signal);
+  }
   let conflictOffer=null;
   function sameConflictRecord(a,b){
     return a.revision===b.revision&&a.migrationId===b.migrationId&&a.sourceKind===b.sourceKind&&same(a.snapshot,b.snapshot);
@@ -712,7 +736,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     prepareConflictRelease,cancelConflictRelease,confirmConflictRelease,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,getConfirmedSyncStatus,prepareLocalPayload,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,getConfirmedSyncStatus,readSyncDevices,deactivateSyncDevice,prepareLocalPayload,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
 
 

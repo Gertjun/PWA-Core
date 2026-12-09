@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: revision-bound gekoppelde-apparatenbeheer via bestaande Core-verwijderadministratie; statische bestemmingsdefaults vullen uitsluitend lege configuratievelden vooraf in.
 - D33: interne optionele passkey-opstartbinding, één automatische poging bij eerste geverifieerde start of terugkeer, geen poging na handmatige lock/focus alleen, wachtwoordfallback en privacy-intrekking.
 - D33: gedeelde syncdetailsdialoog met afzonderlijke laatst bevestigde sync en app-mutatiemoment, metadata-only headerstatus, queue- en privacygrenzen; geen render-time IDB-herlezing.
 - D33: nog niet gestarte deelhost biedt geen inspectiecontrol; koppellink direct uit URL zonder opslaginspectie, privacy trekt pre-start aanbod in. Worker-gate kan niet via statusknop/hashchange/resume worden omzeild.

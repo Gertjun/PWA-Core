@@ -85,6 +85,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     (sync&&sync.schemaVersion!==localMigration.schemaVersion)))throw new TypeError('Ongeldige lokale migratieconfiguratie.');
   const migrationOptions=localMigration&&Object.freeze({migrate:localMigration.migrate,schemaVersion:localMigration.schemaVersion});
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
+  // Only static app-owned destinations, never credentials or automatic
+  // connection authorization. Existing saved values always take precedence.
+  const destinationKeys=['owner','repo','branch','path'];
+  if(sync?.defaults!==undefined&&(!sync.defaults||typeof sync.defaults!=='object'||Array.isArray(sync.defaults)||
+    Object.keys(sync.defaults).some(key=>!destinationKeys.includes(key)||typeof sync.defaults[key]!=='string')))
+    throw new TypeError('Ongeldige standaardbestemming.');
+  const syncDefaults=Object.freeze({...sync?.defaults});
   const syncDelayMs=(sync?.delaySeconds??0)*1000,syncLifecycle=sync?.lifecycle===true;
   let updateRequired=false,mutationEpoch=0;
   let updateHandoff=false,externalUpdate=false;
@@ -294,7 +301,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(syncOptions)auth.append(button('Synchronisatiestatus','sync-status',()=>void syncAction(false)),
         button('Nu synchroniseren','sync-now',()=>void syncAction(true)),
         button('Verbinding instellen','connection',()=>void openConnection()),
-        button('Ander apparaat koppelen','pair-out',()=>void openPairOut()));
+        button('Ander apparaat koppelen','pair-out',()=>void openPairOut()),
+        button('Gekoppelde apparaten','sync-devices',()=>void openSyncDevices()));
     }
   }
   function fail(error){
@@ -930,7 +938,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const previous=settings?.github;
       const form=h('form',{class:'stack',dataset:{action:'connection-settings'}});
       const fields=['owner','repo','branch','path'].map((name,i)=>field(
-        ['Eigenaar','Repository','Branch','Bestandspad'][i],name,'text',{required:true,autocomplete:'off',value:previous?.[name]??''}));
+        ['Eigenaar','Repository','Branch','Bestandspad'][i],name,'text',{required:true,autocomplete:'off',value:previous?.[name]??syncDefaults[name]??''}));
       const token=field('Nieuw toegangstoken (leeg laat bestaand token staan)','token','password',{autocomplete:'new-password'});
       const publicOkay=h('input',{type:'checkbox',name:'publicOkay'});
       for(const entry of [...fields,token])form.append(entry.element);
@@ -1002,6 +1010,72 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       finishBusy();
       if(session===current&&!lockRequest){showSessionControls('Kluis afgeschermd.');if(live())notice.textContent=message;}
     }
+  }
+  // Device administration uses the existing Core deletion ledger, never
+  // a second registry. A detached confirmation cannot authorize a write.
+  async function openSyncDevices(){
+    if(!syncOptions||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session,status=current.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return;
+    busy=true;binding?.hide();hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    showSessionControls('Gekoppelde apparaten controleren.');
+    try{
+      await Promise.all([...draining]);if(!live())return;
+      const settings=await current.getDeviceSettings({signal:controller.signal});
+      if(!live())return;
+      if(!settings?.github?.token){showSessionControls('Stel eerst de synchronisatie in.');return;}
+      const observed=await current.readSyncDevices({signal:controller.signal});
+      if(!live()||observed.durableRevision!==current.getStorageStatus().durableRevision)return;
+      if(!observed.devices){showSessionControls('Synchroniseer eerst dit apparaat om de apparaatidentiteit te bevestigen.');return;}
+      const captured=Object.freeze({session:current,revision:observed.durableRevision});
+      settingsOffer=captured;
+      const list=h('div',{class:'stack',dataset:{action:'sync-device-list'}});
+      const dateLabel=value=>Number.isFinite(value)&&value>0&&value<=8.64e15?new Date(value).toLocaleString('nl-NL'):'Onbekend';
+      const valid=()=>settingsOffer===captured&&session===current&&!busy&&!closing&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle()&&
+        current.getStorageStatus().durableRevision===captured.revision&&auth.contains(list);
+      for(const device of observed.devices){
+        const label=device.current?'Dit apparaat':'Apparaat '+device.id.slice(0,8);
+        const description=device.deactivatedAt?'Afgemeld op '+dateLabel(device.deactivatedAt):device.lastSeenAt?
+          'Laatst gezien '+dateLabel(device.lastSeenAt):'Nog niet gesynchroniseerd';
+        const row=h('section',{class:'stack'},h('strong',{},label),h('p',{class:'hint'},description),
+          h('p',{class:'hint'},device.deletionCount?'Verwijderingen bevestigd: '+device.acknowledgedCount+' van '+device.deletionCount:'Geen openstaande verwijderbevestigingen'));
+        if(!device.current&&device.registered&&!device.deactivatedAt){
+          const confirm=h('input',{type:'checkbox'});
+          const action=button('Afmelden','deactivate-device',()=>{
+            if(valid()&&row.contains(action)&&confirm.checked)void confirmDeviceDeactivation(captured,device.id);
+          });
+          row.append(h('label',{},confirm,' Ik wil dit apparaat afmelden. Niet-gesynchroniseerde wijzigingen op dat apparaat gaan niet mee. Het apparaat kan daarna alleen als nieuw apparaat opnieuw worden gekoppeld.'),action);
+        }
+        list.append(row);
+      }
+      replaceAuth(h('p',{},'Gekoppelde apparaten'),list,
+        button('Annuleren','cancel-sync-devices',()=>{if(valid()){hidePrivate();showSessionControls('Kluis afgeschermd.');}}),
+        button('Vergrendelen','lock',()=>void lock()));
+    }catch(error){if(live()){showSessionControls('Kluis afgeschermd.');fail(error);}}
+    finally{if(attempt===controller)attempt=null;finishBusy();}
+  }
+  async function confirmDeviceDeactivation(captured,deviceId){
+    if(settingsOffer!==captured||session!==captured.session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    const current=session;settingsOffer=null;busy=true;hidePrivate();
+    const controller=new AbortController();attempt=controller;
+    const live=()=>session===current&&!closing&&!controller.signal.aborted&&canShow()&&enforceIdle();
+    let committed=false;
+    showSessionControls('Afmelding lokaal opslaan.');
+    try{
+      await current.deactivateSyncDevice(deviceId,{expectedRevision:captured.revision,confirmed:true,signal:controller.signal});
+      committed=true;
+    }catch(error){if(live())fail(error);}
+    finally{
+      if(attempt===controller)attempt=null;finishBusy();
+      if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');
+    }
+    if(!committed||!live())return;
+    // The user's confirmed action includes an ordinary foreground sync
+    // when online. Offline or interrupted confirmation remains durably dirty.
+    if(navigator.onLine)await syncAction(true);
+    else notice.textContent='Afmelding lokaal opgeslagen. Synchronisatie is nog niet bevestigd.';
   }
   // No polling or render-time durable reads. Each explicit status/sync action
   // retires app writes first and captures settings from the current session.
@@ -1251,7 +1325,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
               ['Synchronisatiestatus','status',()=>void syncAction(false)],
               ['Nu synchroniseren','now',()=>void syncAction(true)],
               ['Verbinding instellen','connection',()=>void openConnection()],
-              ['Ander apparaat koppelen','pair',()=>void openPairOut()]
+              ['Ander apparaat koppelen','pair',()=>void openPairOut()],
+              ['Gekoppelde apparaten','devices',()=>void openSyncDevices()]
             ];
             for(const [label,id,run] of actions){
               const control=button(label,'settings-sync-'+id,()=>{

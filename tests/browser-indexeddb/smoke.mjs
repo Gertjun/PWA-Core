@@ -2487,6 +2487,82 @@ try{
     check(autoReopen.getData().entries.includes('covered-auto')&&autoReopen.getData().entries.includes('disabled-auto')&&autoReopen.getData().entries.includes('locked-auto')&&(await autoReopen.readSyncStatus()).dirty,'cancelled auto sync lost durable changes or marked clean');
     check((await autoReopen.getDeviceSettings()).autoSync===true&&(await autoReopen.getDeviceSettings()).github.token===syncSettings.token,'policy change did not preserve connection');
     await autoReopen.close();await autoHost.dispose();autoRoot.remove();
+    // Device administration is revision-bound and retains the Core ledger.
+    const devicesOptions={...sessionOptions,storagePrefix:'d33-sync-devices'};
+    const otherDevice='10000000-0000-4000-8000-000000000011',retiredDevice='10000000-0000-4000-8000-000000000012';
+    const deletion='entries:synthetic-deleted',stamp=1760000000000;
+    await initializeIndexedVault({...devicesOptions,mode:'create',initialData:{schema:1,entries:['devices-base'],
+      __pwaSync:{version:1,deletions:{[deletion]:stamp},devices:{
+        [otherDevice]:{createdAt:stamp,lastSeenAt:stamp,acknowledged:{[deletion]:stamp}},
+        [retiredDevice]:{createdAt:stamp,lastSeenAt:stamp,acknowledged:{},deactivatedAt:stamp+1}
+      }}}});
+    const deviceSession=await openIndexedVaultSession(devicesOptions);
+    await deviceSession.updateDeviceSettings(d=>({...d,github:syncSettings,autoSync:false,autoLockMinutes:0}));
+    const originalDevices=await deviceSession.readSyncDevices(),ownId=originalDevices.devices.find(d=>d.current).id;
+    const deviceRevision=originalDevices.durableRevision,exactArgs={expectedRevision:deviceRevision,confirmed:true};
+    check(originalDevices.devices.length===3&&originalDevices.devices.find(d=>d.id===otherDevice).acknowledgedCount===1,'device list lost registry or acknowledgements');
+    await rejects(Promise.resolve().then(()=>deviceSession.deactivateSyncDevice(otherDevice,{...exactArgs,confirmed:false})),'TypeError');
+    await rejects(deviceSession.deactivateSyncDevice(otherDevice,{...exactArgs,expectedRevision:'stale'}),'StorageRevisionConflictError');
+    for(const id of [ownId,retiredDevice,'unknown'])await rejects(deviceSession.deactivateSyncDevice(id,exactArgs),'Error');
+    check(deviceSession.getStorageStatus().durableRevision===deviceRevision,'negative deactivation wrote storage');
+    await deviceSession.close();
+    client=devicesOptions.storagePrefix;remote=null;
+    const devicesRoot=document.createElement('main');document.body.append(devicesRoot);
+    let devicesCtx;
+    const devicesHost=createIndexedVaultShellHost({root:devicesRoot,startup:createIndexedVaultStartup(devicesOptions),
+      initialData:()=>({schema:1,entries:[]}),sync:{merge,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33',
+        defaults:{owner:'fixture-default',repo:'default-only',branch:'fixture',path:'default.json'}},
+      render(node,current){devicesCtx=current;node.textContent=current.data.entries.join(',');}});
+    const descriptor=Object.getOwnPropertyDescriptor(navigator,'onLine'),deviceNetwork={gets,puts};
+    const shown=()=>!devicesRoot.querySelector('section[aria-label="Applicatie"]').hidden;
+    const openDevices=async()=>{
+      devicesRoot.querySelector('[data-action=sync-devices]').click();
+      await waitFor(()=>!!devicesRoot.querySelector('[data-action=sync-device-list]'));
+      return devicesRoot.querySelector('[data-action=sync-device-list]');
+    };
+    try{
+      Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+      await devicesHost.start();const form=devicesRoot.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();await waitFor(shown);
+      devicesRoot.querySelector('[data-action=connection]').click();await waitFor(()=>!!devicesRoot.querySelector('form[data-action=connection-settings]'));
+      const connection=devicesRoot.querySelector('form[data-action=connection-settings]');
+      check(connection.elements.owner.value===syncSettings.owner&&connection.elements.token.value==='','defaults replaced saved target or exposed token');
+      devicesRoot.querySelector('[data-action=cancel-connection]').click();devicesRoot.querySelector('[data-action=reveal]').click();await waitFor(shown);
+      let list=await openDevices();
+      check(list.querySelectorAll('[data-action=deactivate-device]').length===1&&list.textContent.includes('Verwijderingen bevestigd: 1 van 1')&&!devicesRoot.textContent.includes('devices-base'),'invalid device actions or private payload exposed');
+      const stale=list.querySelector('[data-action=deactivate-device]');stale.click();
+      check(list.isConnected,'deactivation without confirmation');
+      list.querySelector('input').checked=true;window.dispatchEvent(new Event('pagehide'));
+      stale.click();check(!list.isConnected&&!list.querySelector('input').checked,'stale device confirmation retained');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(shown);
+      list=await openDevices();list.querySelector('input').checked=true;
+      const confirm=list.querySelector('[data-action=deactivate-device]');confirm.click();confirm.click();
+      await waitFor(()=>devicesRoot.textContent.includes('Afmelding lokaal opgeslagen.'));
+      check(gets===deviceNetwork.gets&&puts===deviceNetwork.puts,'offline deactivation accessed remote');
+      await devicesHost.lock();
+      const reopened=await openIndexedVaultSession(devicesOptions);
+      try{
+        const after=await reopened.readSyncDevices(),data=reopened.getData();
+        check(after.devices.find(d=>d.id===otherDevice).deactivatedAt>stamp&&after.devices.find(d=>d.id===retiredDevice).deactivatedAt===stamp+1&&
+          data.__pwaSync.deletions[deletion]===stamp&&data.__pwaSync.devices[otherDevice].acknowledged[deletion]===stamp&&
+          (await reopened.readSyncStatus()).dirty&&data.entries[0]==='devices-base','deactivation lost ledger, acknowledgements or dirty state');
+        await rejects(reopened.deactivateSyncDevice(otherDevice,{expectedRevision:after.durableRevision,confirmed:true}),'Error');
+        check(reopened.getStorageStatus().durableRevision===after.durableRevision,'already deactivated device wrote again');
+        Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+        await sync(reopened,devicesOptions.storagePrefix);
+        check(!(await reopened.readSyncStatus()).dirty&&reopened.getData().__pwaSync.devices[otherDevice].deactivatedAt>stamp,'confirmed sync lost deactivation');
+      }finally{await reopened.close();}
+      // No configured target: static defaults prefill only, no request.
+      await devicesHost.start();const second=devicesRoot.querySelector('form[data-action=open]');second.elements.password.value=pw;second.requestSubmit();await waitFor(shown);
+      const saved=await devicesCtx.getDeviceSettings();await devicesCtx.setDeviceSettings({...saved,github:null});
+      devicesRoot.querySelector('[data-action=connection]').click();await waitFor(()=>!!devicesRoot.querySelector('form[data-action=connection-settings]'));
+      const blank=devicesRoot.querySelector('form[data-action=connection-settings]');
+      check(blank.elements.owner.value==='fixture-default'&&blank.elements.repo.value==='default-only'&&blank.elements.branch.value==='fixture'&&blank.elements.path.value==='default.json'&&blank.elements.token.value==='','default destination mapping failed');
+      check(gets===deviceNetwork.gets+1&&puts===deviceNetwork.puts+1,'defaults or offline operation created unexpected request');
+      await devicesHost.lock();
+    }finally{
+      if(descriptor)Object.defineProperty(navigator,'onLine',descriptor);else delete navigator.onLine;
+      await devicesHost.dispose();devicesRoot.remove();
+    }
     // Independent auxiliary-read negatives and data-changing refresh.
     const extraOptions={...sessionOptions,storagePrefix:'d33-extra-sync-negative',
       validatePayload:d=>[1,2].includes(d?.schema)&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string')};
@@ -2630,7 +2706,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
