@@ -7,6 +7,18 @@ let version='1';
 const helper=await readFile(new URL('../../js/core/indexeddb-update-handoff.js',import.meta.url),'utf8');
 const manifest=JSON.parse(await readFile(new URL('../../core-manifest.json',import.meta.url),'utf8'));
 const corePaths=new Set(manifest.allowlist.filter(path=>path.startsWith('js/core/')).map(path=>'/'+path));
+const entryTemplate=(await readFile(new URL('../browser-pairing/index.html',import.meta.url),'utf8'))
+ .replace('<section id="settings-sync"', '<section id="settings-fixture" class="settings-section" data-title="Synthetische instellingen" data-app-page hidden></section><section id="settings-sync"')
+ .replace('<li><button type="button" class="menu-row" data-page="sync">','<li><button type="button" class="menu-row" data-page="fixture">Synthetische instellingen</button></li><li><button type="button" class="menu-row" data-page="sync">');
+const entryConfig=`export const APP={name:'Synthetic D33 entry',version:'1.0.0',vaultStorageBackend:'indexedDB',
+ storagePrefix:'d33-template-entry',kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,
+ syncDelaySeconds:20,syncDetails:true,defaultBranch:'main',defaultDataPath:'fixture.json',
+ validatePayload:d=>d?.schema===1&&typeof d.text==='string'};`;
+const entryApp=`globalThis.syntheticAppImported=true;
+export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
+ initialData:()=>({schema:1,text:'Synthetic entry private data'}),migrate:d=>d,merge:(a,b)=>a,
+ render(root,ctx){globalThis.entryContext=ctx;root.textContent=ctx.data.text;},
+ renderSettings(page,section,ctx){section.textContent=page+' '+ctx.data.text;}};`;
 const pageSource=`
 import {createIndexedVaultUpdateHandoff,registerIndexedVaultUpdates} from '/handoff.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -216,6 +228,11 @@ const server=createServer(async(req,res)=>{
  }
  if(req.method!=='GET')return res.writeHead(405).end();
  if(req.url==='/')return reply('text/html','<!doctype html><meta charset="utf-8"><title>Synthetic D33 update</title><script type="module" src="/fixture.js"></script>');
+ if(req.url==='/entry.html')return reply('text/html',entryTemplate);
+ if(req.url==='/js/config.js')return reply('text/javascript',entryConfig);
+ if(req.url==='/js/app.js')return reply('text/javascript',entryApp);
+ if(req.url==='/js/main.js')return reply('text/javascript',"import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);");
+ if(req.url==='/css/base.css')return reply('text/css',await readFile(new URL('../../css/base.css',import.meta.url),'utf8'));
  if(req.url==='/fixture.js')return reply('text/javascript',pageSource);
  if(req.url==='/handoff.js')return reply('text/javascript',helper);
  if(corePaths.has(req.url))return reply('text/javascript',await readFile(new URL('../..'+req.url,import.meta.url),'utf8'));
@@ -273,6 +290,58 @@ if(process.argv.includes('--serve')){
     assert.equal(await page.evaluate(()=>globalThis.activeVersion()),'2');
     assert.equal(await page.evaluate(()=>globalThis.verifyHostReopen()),actual.revision);
     console.log('D33_WORKER_HOST_HANDOFF',JSON.stringify(actual));
+   }finally{await context.close();}
+  }
+  // Actual template markup and entry adapter, worker admission before
+  // app import or any vault inspection. Public shell.js remains blocked.
+  for(const scenario of ['mismatch','verified']){
+   version=scenario==='mismatch'?'2.0.0':'1.0.0';
+   const context=await browser.newContext({serviceWorkers:'allow'});
+   try{
+    await context.addInitScript(()=>{
+     globalThis.entryEffects=[];
+     for(const [proto,names] of [[IDBFactory.prototype,['open','deleteDatabase']],[Storage.prototype,['getItem','setItem','removeItem']],[LockManager.prototype,['request']]])for(const name of names){
+      const original=proto[name];proto[name]=function(...args){globalThis.entryEffects.push(name);return original.apply(this,args);};
+     }
+    });
+    const page=await context.newPage();await page.goto(origin+'/entry.html#pair=invalid');
+    await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
+    assert.equal(await page.evaluate(()=>location.hash),'');
+    if(scenario==='mismatch'){
+     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,form:!!document.querySelector('form'),warning:!document.querySelector('#version-warning').hidden})),
+      {outcome:false,app:false,effects:[],form:false,warning:true});
+    }else{
+     assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true);
+     const create=page.locator('form[data-action=create]');await create.waitFor();
+     await create.locator('[name=password]').fill('Synthetic template password');
+     await create.locator('[name=confirm]').fill('Synthetic template password');
+     await create.locator('button[type=submit]').click();
+     const open=page.locator('form[data-action=open]');await open.waitFor();
+     await open.locator('[name=password]').fill('Synthetic template password');
+     await open.locator('button[type=submit]').click();
+     await page.locator('#app-root').waitFor();
+     assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry private data');
+     assert.equal(await page.locator('#screen-app .app-header [data-app-version]').textContent(),'v1.0.0');
+     assert.equal(await page.locator('#screen-app').count(),1);
+     assert.equal(await page.locator('#screen-setup,#screen-lock').count(),0);
+     await page.evaluate(()=>globalThis.entryContext.openSettings('fixture'));
+     assert.equal(await page.locator('#settings-fixture').textContent(),'fixture Synthetic entry private data');
+     await page.locator('[data-action=settings-back]').click();
+     await page.locator('[data-action=settings-back]').click();
+     await page.evaluate(()=>globalThis.entryContext.update(d=>{d.text='Synthetic entry durable edit';}));
+     await page.locator('#app-root').waitFor();
+     assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry durable edit');
+     await page.locator('#btn-lock').click();
+     await page.waitForFunction(()=>document.body.textContent.includes('Kluis vergrendeld.'));
+     assert.equal(await page.locator('#screen-app').count(),0);
+     assert.equal(await page.evaluate(()=>document.body.textContent.includes('Synthetic entry durable edit')),false);
+     await page.reload();await page.waitForFunction(()=>globalThis.entryOutcome===true);
+     await page.locator('form[data-action=open] [name=password]').fill('Synthetic template password');
+     await page.locator('form[data-action=open] button[type=submit]').click();
+     await page.locator('#app-root').waitFor();
+     assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry durable edit');
+    }
+    console.log('D33_TEMPLATE_ENTRY',JSON.stringify({scenario,workerGate:true,template:true}));
    }finally{await context.close();}
   }
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
