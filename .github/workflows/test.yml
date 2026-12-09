@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Historical compatibility probes use exact immutable Git blobs.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -47,6 +49,8 @@ jobs:
           fi
       - name: Voer generieke tests uit
         run: node --experimental-default-type=module --test tests/*.test.js
+      - name: D33 historische Core-markercompatibiliteit (risicokarakterisering)
+        run: node --experimental-default-type=module tests/historical-vault-marker.mjs
       - name: Voer synthetische browsertest voor koppelen uit
         run: |
           mkdir -p "$RUNNER_TEMP/pwa-browser"
