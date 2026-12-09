@@ -232,3 +232,22 @@ Opdrachtgever autoriseert doelgerichte afronding WP-C/WP7 binnen bestaande scope
 ## Laatste oorspronkelijke bronlacune — bronnen aangeleverd
 
 Opdrachtgever heeft ui-ux-richtlijnen.md en html-best-practices.md in twee berichten uit Claude-projectkennis aangeleverd. [Bronnen en volledige gerichte trace](COORDINATION-INSTRUCTION-TRACE.md#ontvangen-oorspronkelijke-bronnen-en-gerichte-brontrace), [N17 index](../governance/INDEX.md#n17--teruggevonden-oorspronkelijke-htmlux-bronnen-reviewkandidaat). De oorspronkelijke inhoud is nu beschikbaar voor onafhankelijke toets, 14+13 genummerde secties en 15+10 checklistpunten; geen claim van externe byteverificatie of runtimeconformiteit. C5/AUD-C04 nog open voor uitsluitend gerichte onafhankelijke bronbeoordeling, C6 en WP7 open volgens bestaande criteria. AC-C1/AUD-C05 en C2–4 PASS, IR08 externe kopieën afgehandeld, WP1–6 formeel geaccepteerd. Formeel 95%; geen nieuwe instructiewijziging, werkpakket, herweging, criteria-versoepeling, runtimeontwikkeling, CI-dispatch, merge/release/publicatie, installatie of normaanwijzing.
+
+## Formele programma-eindacceptatie — 9 december 2026
+
+Opdrachtgever accepteert de onafhankelijke technische eindbeoordeling van WP-C en WP7 op [commit 6deafef6ffb1c30d7128018c91231f1fd9d675b1](https://github.com/Gertjun/PWA-Core/commit/6deafef6ffb1c30d7128018c91231f1fd9d675b1), tree e088a617d583dc9827bd6c9fabbfe6715a0f07a3, branch governance/development-coordination-consolidated. Bron: expliciete opdrachtgeversverklaring in de schrijvende Governance-chat op 9 december 2026, 06:40 CET. Exacte kandidaatrefs rechtstreeks geverifieerd. De historische 95%-stand is vervangen door:
+
+| WP | Oorspronkelijk gewicht | Formele status |
+|---|---:|---|
+| WP1 | 15% | geaccepteerd |
+| WP2 | 15% | geaccepteerd |
+| WP3 | 20% | geaccepteerd |
+| WP4 | 10% | geaccepteerd |
+| WP5 | 20% | geaccepteerd |
+| WP6 | 15% | geaccepteerd |
+| WP7 | 5% | formeel geaccepteerd op bovenstaande kandidaat |
+| WP-C | ongewogen | formeel geaccepteerd als technisch governancewerkpakket; expliciete normaanwijzing afzonderlijk open |
+
+**Formeel gewogen totaal 100% (7/7 oorspronkelijke werkpakketten).** Geen herweging of dubbele telling WP-C. AC-C1 t/m C5 PASS binnen geaccepteerde scope, AUD-C04/C05 PASS, AC-C6 technisch gereed en onafhankelijk eindadvies geaccepteerd, formele acceptatie WP-C verleend, maar expliciete definitieve normaanwijzing OPEN; AC-C6 dus geen volledige PASS. IR08 externe kopieën blijft afgehandeld. Alle 27 oorspronkelijke HTML/UX-secties, 25 checklistpunten, bestaande lokale uitzonderingen en bewijsbeperkingen geaccepteerd; geen externe byteverificatie of runtimeconformiteit geclaimd. Alle eerdere formele acceptaties, harde eisen en operationele acceptatiepoorten blijven gelden. Zie [validatie](COORDINATION-VALIDATION.md#formele-eindacceptatie-wp-c-en-wp7--9-december-2026).
+
+Programma-oplevering formeel afgerond; overgang naar regulier beheer voorbereid, geen norminwerkingtreding, integratie/merge, publicatie of installatie uitgevoerd. [Afzonderlijke autorisatievoorstellen en beheerroute](PROGRAMMA-AFRONDING.md#overgang-naar-regulier-governancebeheer--9-december-2026). De geaccepteerde kandidaat blijft de exacte reviewbasis; opvolgcommit(s) registreren alleen besluiten en voorbereiding en zijn niet automatisch een nieuw onafhankelijk beoordeelde norm. Geen runtimewijziging, CI-dispatch, herweging, merge, release, publicatie, installatie of definitieve normaanwijzing zonder afzonderlijke toestemming.

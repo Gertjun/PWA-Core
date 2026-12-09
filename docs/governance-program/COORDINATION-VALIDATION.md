@@ -116,3 +116,22 @@ Opdrachtgever accepteert op 8 december 2026 formeel WP6 en de positieve onafhank
 | IR08 externe kopieën | afgehandeld, geaccepteerd | Buitengebruikstelling volgens oorspronkelijke route, geen externe inhoudsvergelijking of verwijdering, geen intrekking inhoudelijke eisen |
 
 AUD-C01/C02/C03, AUD-N01–06 en alle eerdere positieve beoordelingen ongewijzigd binnen eerdere scope. C-PERF nog zonder bevestigde onderzoekseigenaar/basis; bestaande operationele risicoregistratie, geen heropening AC-C1. Formeel 95%; WP7 vijf procent nog niet geaccepteerd. Geen nieuwe norm of bevoegdheid.
+
+## Formele eindacceptatie WP-C en WP7 — 9 december 2026
+
+Opdrachtgever accepteert de onafhankelijke technische eindbeoordeling op 6deafef6ffb1c30d7128018c91231f1fd9d675b1 / e088a617d583dc9827bd6c9fabbfe6715a0f07a3 expliciet op 9 december 2026. Registratie van door opdrachtgever geaccepteerd onafhankelijk oordeel; deze schrijvende sessie claimt geen nieuwe onafhankelijke review van zichzelf.
+
+| Criterium | Geaccepteerd oordeel | Begrenzing |
+|---|---|---|
+| AC-C1 / AUD-C05 | PASS | eerder geaccepteerde bron-/eigenaarscontrole behouden |
+| AC-C2 | PASS | governance, administratieve handoffs geen technische mutex |
+| AC-C3 | PASS | governanceontwerp; bestaande runtime-/securitypoorten behouden |
+| AC-C4 | PASS | governanceprotocol |
+| AC-C5 / AUD-C04 | PASS | oorspronkelijke HTML/UX-brontrace, 27 secties, 25 checklistpunten en lokale uitzonderingen positief beoordeeld en geaccepteerd; herkomstbeperking blijft |
+| AC-C6 | technisch gereed; formele WP-C-acceptatie verleend; definitieve normaanwijzing OPEN | geen volledige PASS zolang expliciete aanwijzing ontbreekt |
+| WP-C | formeel geaccepteerd als technisch governancewerkpakket | ongewogen; aanwijzingspoort C6 afzonderlijk |
+| WP7 | alle oorspronkelijke technische exitcriteria positief, formeel geaccepteerd | consistentie, links, trace, lengte, diff, restrisico's, onderhoud, exacte acceptatie-/integratiebasis; geen merge of publicatie |
+| WP1–6 | formeel geaccepteerd, ongewijzigd | geen heropening |
+| IR08 | afgehandeld voor externe documentatiekopieën | geen externe mutatie of intrekking inhoudelijke normen |
+
+AUD-C01–05 en AUD-N01–06 eerdere positieve beoordelingen blijven binnen hun bewezen scope. Exacte opvolgdelta vanaf formeel WP6 adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80 / 15dd4bd859a55ea8b06110380c9ceb29375b2adb tot de geaccepteerde kandidaat opnieuw rechtstreeks via volledige Git-trees gecontroleerd: 169→171 bestanden, twee Markdownbronbestanden toegevoegd, acht bestaande Markdownbestanden gewijzigd, nul verwijderd, 98/98 niet-Markdown identiek (pad/mode/blob) en elf instructieblobs plus instructie-index identiek. Bronnen UI/UX ca3ae236e1110af8a6f7cfa572fcc600bcad5fd2 en HTML 28f9fef056d9b5cbaa88eb72cfd907c2971fef84; respectievelijk §0–13/15 checklistpunten en §0–12/10 checklistpunten. Aangeleverde teksttranscripties, niet rechtstreeks extern bytegeverifieerd. Geen scherm- of praktijkproeven afgevinkt. Alle elf eerdere onafhankelijke lengtes behouden, 11/11 harde grens, 0/11 streefgrens op geaccepteerde exacte set. Formeel 100% voor WP1–7, geen gewogen WP-C. Zie [status](PROGRAMMA-STATUS.md#formele-programma-eindacceptatie--9-december-2026).
