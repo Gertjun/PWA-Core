@@ -49,10 +49,10 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   banner.hidden=true;button.disabled=true;status.textContent='';versionWarning.hidden=true;
   if(!serviceWorker){
     versionWarning.hidden=false;versionWarning.textContent='Service worker niet beschikbaar; opstart niet bevestigd.';
-    return Object.freeze({registration:null,startVerified:async()=>false,dispose(){}});
+    return Object.freeze({registration:null,startVerified:async()=>false,checkForUpdate:async()=> 'unavailable',dispose(){}});
   }
   let registration=null,offered=null,disposed=false,requesting=false,terminal=false,external=false;
-  let observedController=serviceWorker.controller,versionObservation=null,versionWaiter=null,starting=null,started=false;
+  let observedController=serviceWorker.controller,versionObservation=null,versionWaiter=null,starting=null,started=false,checking=null;
   const watched=new Map();
   const handoff=createIndexedVaultUpdateHandoff({prepareUpdate:()=>host.prepareUpdate(),
     readWaiting:()=>registration?.waiting,readController:()=>serviceWorker.controller,reload});
@@ -123,6 +123,22 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
     starting=operation().finally(()=>{starting=null;});
     return starting;
   }
+  // Read-only update discovery. Never request activation, lock, or reload.
+  // Results from a retired or replaced controller are not acknowledged.
+  function checkForUpdate(){
+    const controller=serviceWorker.controller;
+    if(!started||!registration||!verified(controller))return Promise.resolve('unavailable');
+    if(globalThis.navigator?.onLine===false)return Promise.resolve('offline');
+    if(checking)return checking;
+    const run=async()=>{
+      await registration.update();
+      if(!verified(controller))return 'unavailable';
+      refresh();
+      return registration.installing||registration.waiting?'available':'none';
+    };
+    checking=run().finally(()=>{checking=null;});
+    return checking;
+  }
   function onMessage(event){
     if(disposed||!serviceWorker.controller||event.source!==serviceWorker.controller||event.data?.type!=='VERSION')return;
     const matches=event.data.version===version;
@@ -186,8 +202,8 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   button.addEventListener('click',onClick);
   try{registration=await serviceWorker.register(scriptURL);}
   catch{dispose();status.textContent='Service worker registreren mislukt.';banner.hidden=false;
-    return Object.freeze({registration:null,startVerified:async()=>false,dispose});}
+    return Object.freeze({registration:null,startVerified:async()=>false,checkForUpdate:async()=> 'unavailable',dispose});}
   registration.addEventListener('updatefound',updateFound);
   watch(registration.installing);watch(registration.waiting);requestVersion();refresh();
-  return Object.freeze({registration,startVerified,dispose});
+  return Object.freeze({registration,startVerified,checkForUpdate,dispose});
 }

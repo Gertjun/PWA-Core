@@ -95,11 +95,14 @@ globalThis.runInitialVersionGate=async()=>{
  try{
   check(await correct.startVerified({timeoutMs:5000})&&starts===1&&root.textContent==='Synthetic auth offer','Verified worker failed to start');
   check(await correct.startVerified()&&starts===1,'Verified startup repeated');
-  await setVersion('2');await reg.update();await wait(()=>!!reg.waiting);
+  check(await correct.checkForUpdate()==='none','Unchanged worker reported an update');
+  await setVersion('2');await correct.checkForUpdate();await wait(()=>!!reg.waiting);
+  check(await correct.checkForUpdate()==='available'&&await globalThis.activeVersion()==='1','Discovery failed or activated waiting worker');
   reg.waiting.postMessage({type:'SKIP_WAITING'});
   await wait(()=>retirements===1);
   check(await correct.startVerified()===false&&!root.textContent,'Retired worker reopened auth');
-  return {starts,retirements,mismatchBlocked:true,active:await globalThis.activeVersion()};
+  check(await correct.checkForUpdate()==='unavailable','Retired worker admitted update discovery');
+  return {starts,retirements,mismatchBlocked:true,manualDiscovery:true,active:await globalThis.activeVersion()};
  }finally{correct.dispose();}
 };
 globalThis.verifyHostReopen=async()=>{

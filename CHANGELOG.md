@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: centrale Over deze app-pagina en expliciete read-only updatecontrole via de geverifieerde workerbinding; geen automatische activatie of late viewbevestiging.
 - D33: expliciet geaccepteerde retryStorage-compatibiliteit in actuele gezonde context; pending herstel alleen via vertrouwde shell, geen extra write of oude contextcapability.
 - D33: een actuele recoveryknop is gebonden aan de eigen DOM, sessie en duurzame revisie; verouderde controls en dubbele retry geweigerd.
 - D33: actuele appweergave na bevestigde lokale mutatie onafhankelijk van autosync, en settings:open vóór normale en app-context centrale instellingen; ingetrokken context blijft geweigerd.

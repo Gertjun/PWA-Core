@@ -1115,12 +1115,13 @@ try{
     await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:privateText}});
     const root=document.createElement('main');document.body.append(root);
     const {createNav}=await import('/js/core/nav.js');
-    let ctx,settingsCalls=0,appCalls=0,previewPending=false;
+    let ctx,settingsCalls=0,appCalls=0,previewPending=false,updateChecks=0,releaseCheck;
     const opened=[];
     const onSettingsOpen=event=>{opened.push(event.detail.section);previewPending=false;};
     document.addEventListener('settings:open',onSettingsOpen);
     const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),
       initialData:()=>({schema:1,text:''}),navigation:{createNav,screens:[{id:'overview',label:'Overzicht'},{id:'other',label:'Ander scherm'}]},
+      about:{name:'Synthetic D33',version:'0.0.1',checkUpdate:()=>{updateChecks++;return new Promise(r=>releaseCheck=r);}},
       settings:{pages:[{id:'preferences',label:'Voorkeuren'}],panel:true,render(page,node,current){
         settingsCalls++;check(page==='preferences'&&current===ctx&&!previewPending,'wrong settings page, context or stale preview');
         node.textContent='Synthetic settings: '+current.data.text;
@@ -1160,7 +1161,7 @@ try{
       check(writes===1&&mutations===1&&appCalls===beforeRender+1&&ctx.getStorageStatus().durableRevision!==beforeRevision,'confirmed update was not rendered exactly once');
       check(root.querySelector('[data-durable-text]').textContent.endsWith(' / 1')&&root.querySelector('[data-durable-focus]')===focus&&document.activeElement===focus&&focus.dataset.uuid==='10000000-0000-4000-8000-000000000001','durable update lost visible value, focus or stable identity');
       ctx.showShellSettings('all');
-      check(!panel().hidden&&panel().querySelectorAll('button').length===4,'all central settings groups missing');
+      check(!panel().hidden&&panel().querySelectorAll('button').length===5,'all central settings groups missing');
       const staleGroup=panel().querySelector('[data-action=shell-group-backup]');
       ctx.showShellSettings('security');staleGroup.click();
       check(exposed()&&!panel().querySelector('[data-action=shell-group-backup]')&&panel().querySelectorAll('button').length===1,'retired panel action or wrong group');
@@ -1180,6 +1181,16 @@ try{
       click('settings-back');check(ctx.screen==='overview'&&root.textContent.includes('overview '+privateText),'settings back did not restore app');
       ctx.openSettings('preferences');
       ctx.go('other');check(ctx.screen==='other'&&root.textContent.includes('other '+privateText)&&panel().hidden,'navigation did not leave settings');
+      previewPending=true;ctx.openSettings('about');
+      check(!previewPending&&opened.at(-1)==='about'&&root.textContent.includes('Synthetic D33 · versie 0.0.1')&&!root.textContent.includes(privateText),'about page or lifecycle missing');
+      const oldCheck=root.querySelector('[data-action=check-update]');
+      oldCheck.click();oldCheck.click();
+      check(updateChecks===1&&oldCheck.disabled,'duplicate update discovery admitted');
+      ctx.go('other');oldCheck.click();releaseCheck('available');
+      await Promise.resolve();await Promise.resolve();
+      check(updateChecks===1&&!root.textContent.includes('Nieuwe versie gevonden')&&root.textContent.includes('other '+privateText),'late update discovery changed new view');
+      ctx.openSettings('about');click('check-update');releaseCheck('none');
+      await waitFor(()=>root.textContent.includes('Geen nieuwe versie gevonden.'),'about update check');
       ctx.openSettings('preferences');const retired=ctx,signal=ctx.getExternalRequestSignal();
       const staleSecurity=panel().querySelector('[data-action=shell-group-security]');
       window.dispatchEvent(new Event('pagehide'));
@@ -2494,7 +2505,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

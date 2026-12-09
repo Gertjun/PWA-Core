@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -51,6 +51,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     throw new TypeError('Ongeldige app-instellingenconfiguratie.');
   const appPages=pages.map(({id,label})=>Object.freeze({id,label}));
   const settingsRenderer=settings?.render,hasSettingsPanel=settings?.panel===true;
+  if(about!==undefined&&(typeof about?.name!=='string'||!about.name.trim()||
+    typeof about.version!=='string'||!about.version.trim()||typeof about.checkUpdate!=='function'))
+    throw new TypeError('Onvolledige appversie-/update-interface.');
+  const aboutPage=about&&Object.freeze({name:about.name,version:about.version,checkUpdate:about.checkUpdate});
   if(sync!==undefined&&(typeof sync?.merge!=='function'||typeof sync?.migrate!=='function'||
     !Number.isSafeInteger(sync.schemaVersion)||sync.schemaVersion<1||typeof sync.appName!=='string'||!sync.appName.trim()||
     (sync.lifecycle!==undefined&&typeof sync.lifecycle!=='boolean')||
@@ -1034,6 +1038,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       ...(syncOptions?[{id:'sync',label:'Synchronisatie',open:()=>void openConnection()}]:[]),
       {id:'security',label:'Beveiliging',open:()=>void openSecurity()},
       {id:'backup',label:'Back-up',open:()=>openBackup()},
+      ...(aboutPage?[{id:'about',label:'Over deze app'}]:[]),
       {id:'danger',label:'Dit apparaat wissen',open:()=>void openReset()}
     ];
     const showShellSettings=group=>{
@@ -1060,8 +1065,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       document.dispatchEvent(new CustomEvent('settings:open',{detail:{section:page}}));
       if(!active()||!owner.isIdle())return;
       const central=centralPages.find(p=>p.id===page);
-      if(central)return central.open();
-      settingsPage=appPages.some(p=>p.id===page)?page:null;
+      if(central?.open)return central.open();
+      settingsPage=(page==='about'&&aboutPage)||appPages.some(p=>p.id===page)?page:null;
       settingsOpen=true;viewEpoch++;showShellSettings(null);
       nav?.showSettings();renderCurrent();
     };
@@ -1104,14 +1109,30 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         if(settingsOpen){
           const generation=++viewEpoch;
           const valid=()=>active()&&settingsOpen&&viewEpoch===generation;
-          const title=appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
+          const title=settingsPage==='about'?'Over deze app':appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
           const heading=h('h2',{tabindex:'-1'},title);
           const content=h('div',{class:'stack'});
           appRoot.replaceChildren(heading,button('Terug','settings-back',()=>{
             if(!valid())return;
             if(settingsPage)openSettings();else leaveSettings();
           }),content);
-          if(settingsPage)result=settingsRenderer(settingsPage,content,context);
+          if(settingsPage==='about'){
+            const message=h('p',{role:'status','aria-live':'polite'});
+            const checkButton=button('Zoek naar updates','check-update',async()=>{
+              if(!valid()||!content.contains(checkButton)||checkButton.disabled)return;
+              checkButton.disabled=true;message.textContent='Controleren op updates…';
+              try{
+                const outcome=await aboutPage.checkUpdate();
+                if(!valid()||!content.contains(checkButton))return;
+                const labels={available:'Nieuwe versie gevonden. Gebruik het updateaanbod.',
+                  none:'Geen nieuwe versie gevonden.',offline:'Offline; updatecontrole niet uitgevoerd.',
+                  unavailable:'Updatecontrole niet beschikbaar.'};
+                message.textContent=labels[outcome]??'Updatecontrole niet bevestigd.';
+              }catch{if(valid()&&content.contains(checkButton))message.textContent='Controleren op updates is mislukt.';}
+              finally{if(valid()&&content.contains(checkButton))checkButton.disabled=false;}
+            });
+            content.append(h('p',{},aboutPage.name+' · versie '+aboutPage.version),checkButton,message);
+          }else if(settingsPage)result=settingsRenderer(settingsPage,content,context);
           else for(const entry of [...centralPages,...appPages])content.append(button(entry.label,'settings-page-'+entry.id,()=>{
             if(valid())openSettings(entry.id);
           }));
