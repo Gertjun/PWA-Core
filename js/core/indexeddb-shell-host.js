@@ -225,10 +225,22 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const status=session?.getStorageStatus();
     if(status?.pending||status?.blocked){
       auth.append(h('p',{role:'alert'},'Opslag is niet bevestigd of geblokkeerd. Laat dit tabblad open.'));
-      if(status.pending&&!status.blocked)auth.append(button('Opslag opnieuw proberen','retry-storage',()=>void recover('retry')));
-      auth.append(button('Versleutelde kluisherstelkopie','export-vault',()=>void recover('vault')),
-        button('Versleutelde instellingenherstelkopie','export-device',()=>void recover('device')));
-      if(status.blocked){const current=session;auth.append(button('Conflictherstel voorbereiden','prepare-conflict',()=>{if(session===current)void openConflictRelease();}));}
+      const current=session,revision=status.durableRevision;
+      // A detached control must not authorize recovery for a newer offer,
+      // even when a pending or blocked state still exists.
+      const recoveryControl=(label,action,run)=>{
+        const control=button(label,action,()=>{
+          if(!auth.contains(control)||session!==current||busy||lockRequest||!canShow())return;
+          const live=current.getStorageStatus();
+          if(live.closed||live.busy||live.durableRevision!==revision||live.pending!==status.pending||live.blocked!==status.blocked)return;
+          void run();
+        });
+        return control;
+      };
+      if(status.pending&&!status.blocked)auth.append(recoveryControl('Opslag opnieuw proberen','retry-storage',()=>recover('retry',current,revision)));
+      auth.append(recoveryControl('Versleutelde kluisherstelkopie','export-vault',()=>recover('vault',current,revision)),
+        recoveryControl('Versleutelde instellingenherstelkopie','export-device',()=>recover('device',current,revision)));
+      if(status.blocked)auth.append(recoveryControl('Conflictherstel voorbereiden','prepare-conflict',()=>openConflictRelease()));
     }else if(updateRequired){
       auth.append(h('p',{role:'alert'},'Werk de app bij voordat je de kluis opnieuw toont of synchroniseert.'));
     }else if(!closing){
@@ -251,17 +263,24 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(session!==current)return;
     binding?.hide();hidePrivate();showSessionControls('Opslag vereist je aandacht.');fail(error);
   }
-  async function recover(kind){
-    if(busy||!session||!canShow())return;
-    const current=session,status=current.getStorageStatus();
-    if(!(status.pending||status.blocked)||(kind==='retry'&&(!status.pending||status.blocked)))return;
+  async function recover(kind,current,revision){
+    if(busy||lockRequest||session!==current||!canShow())return;
+    const status=current.getStorageStatus();
+    if(status.closed||status.busy||status.durableRevision!==revision||
+      !(status.pending||status.blocked)||(kind==='retry'&&(!status.pending||status.blocked)))return;
     busy=true;binding?.hide();hidePrivate();
     const controller=new AbortController();attempt=controller;
     showSessionControls('Herstelhandeling wordt uitgevoerd.');
     try{
+      await Promise.all([...draining]);
+      if(controller.signal.aborted||session!==current||lockRequest||!canShow())return;
+      const live=current.getStorageStatus();
+      if(live.closed||live.busy||live.durableRevision!==revision||live.pending!==status.pending||live.blocked!==status.blocked)return;
       if(kind==='retry'){
         await current.retryFlush({signal:controller.signal});
-        if(!controller.signal.aborted&&canShow())notice.textContent='Opslag bevestigd. Je kunt bewust verdergaan of vergrendelen.';
+        const confirmed=current.getStorageStatus();
+        if(!controller.signal.aborted&&session===current&&!lockRequest&&canShow()&&!confirmed.closed&&!confirmed.pending&&!confirmed.blocked)
+          notice.textContent='Opslag bevestigd. Je kunt bewust verdergaan of vergrendelen.';
       }else{
         const envelope=await (kind==='vault'?current.createRecoveryEnvelope():current.createDeviceSettingsRecovery());
         if(!controller.signal.aborted&&session===current&&canShow()){

@@ -582,9 +582,15 @@ try{
     }finally{IDBObjectStore.prototype.put=put;}
     check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Pending DOM mutation'),'failed write left private DOM');
     check(!!hostRoot.querySelector('[data-action=retry-storage]'),'pending retry missing');
+    const staleRetry=hostRoot.querySelector('[data-action=retry-storage]');
+    const staleExport=hostRoot.querySelector('[data-action=export-vault]');
     check(await host.prepareUpdate()===false,'update admitted pending storage');
     await host.lock();
     await rejects(openIndexedVaultSession({...options,password:pw}),'SessionLockBusyError');
+    const currentRetry=hostRoot.querySelector('[data-action=retry-storage]');
+    check(currentRetry!==staleRetry&&!staleRetry.isConnected&&!staleExport.isConnected,'recovery offer not replaced by lock intent');
+    staleRetry.click();staleExport.click();
+    check(hostRoot.querySelector('[data-action=retry-storage]')===currentRetry&&exports.length===0,'detached recovery control started an operation');
     hostRoot.querySelector('[data-action=export-vault]').click();await waitFor(()=>exports.length===1);
     await waitFor(()=>hostRoot.textContent.includes('Controleer of je'));
     hostRoot.querySelector('[data-action=export-device]').click();await waitFor(()=>exports.length===2);
@@ -593,8 +599,15 @@ try{
     const recoveryVault=createVault({...options,storagePrefix:'d33-dom-host-recovery',storage:memory()});
     try{await recoveryVault.importEnvelope(JSON.parse(exports[0].text),pw);check(recoveryVault.getData().text==='Pending DOM mutation','recovery omitted unconfirmed mutation');}
     finally{await recoveryVault.dispose();}
-    hostRoot.querySelector('[data-action=retry-storage]').click();
-    await waitFor(()=>!hostRoot.querySelector('[data-action=retry-storage]'));
+    const retry=hostRoot.querySelector('[data-action=retry-storage]');
+    const nativePut=IDBObjectStore.prototype.put;let retryWrites=0;
+    try{
+      IDBObjectStore.prototype.put=function(...args){retryWrites++;return nativePut.apply(this,args);};
+      retry.click();retry.click();
+      await waitFor(()=>!hostRoot.querySelector('[data-action=retry-storage]'));
+      retry.click();
+      check(retryWrites===1,'retry did not make exactly one durable write');
+    }finally{IDBObjectStore.prototype.put=nativePut;}
     check(!hostRoot.textContent.includes('Pending DOM mutation'),'retry exposed data automatically');
     check(await host.prepareUpdate()===true,'update handoff rejected after durable retry');
     check(!hostRoot.textContent.includes('Private DOM fixture')&&!hostRoot.textContent.includes('Durable DOM update'),'update handoff left plaintext DOM');
@@ -2465,7 +2478,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
