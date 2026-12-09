@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const origin='http://localhost:4174';
 const browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{channel:'chrome'});
@@ -2950,3 +2952,138 @@ try{
  console.log('PASS: isolated IndexedDB encrypted record, staged migration and fresh create/recovery, missing DB refusal, legacy refusal, stale CAS, abort, namespace and large reopen; authenticated limited session with durable sync and password change; no shell integration');
  await context.close();
 }finally{await browser.close();}
+
+
+// M4.7: controlled paired browser-process characterization of the read-copy
+// optimization. No production data, no runtime toggle or changed performance
+// acceptance threshold. Reconstruct the one older module for this test only.
+if(process.platform!=='linux'){
+ console.log('D33_MEMORY_COMPARISON '+JSON.stringify({status:'NOT RUN',reason:'Linux procfs measurement required'}));
+}else{
+ const storagePath='/js/core/indexeddb-vault-storage.js';
+ const candidateSource=await readFile('.'+storagePath,'utf8');
+ const digest=source=>createHash('sha256').update(source,'utf8').digest('hex');
+ const oldHash='952e7756290119233fcc6329dd174dc8076a0e884047b299e0f441ee053c47b5';
+ const newHash='afea6e8408393a5d7aa08bfdcf36fb788af21e1ca73eb4cbf685297ae3112601';
+ assert.equal(digest(candidateSource),newHash,'memory candidate source drift');
+ let baselineSource=candidateSource;
+ function reverseOnce(before,after){
+  assert.equal(baselineSource.split(before).length,2,'memory baseline anchor drift');
+  baselineSource=baselineSource.replace(before,after);
+ }
+ reverseOnce('function validateSnapshot(s){','function checkedSnapshot(value){\n  const s=structuredClone(value);');
+ reverseOnce('// Caller-owned write/staging snapshots still need a defensive copy.\nfunction checkedSnapshot(value){return validateSnapshot(structuredClone(value));}\n','');
+ reverseOnce('  // IDB get() has already deserialized a detached record. Validate every\n  // field without cloning the ciphertext a second time just to discard it.\n  validateSnapshot(value.snapshot);','  checkedSnapshot(value.snapshot);');
+ assert.equal(digest(baselineSource),oldHash,'memory baseline source is not exact');
+ const variants={baseline:baselineSource,candidate:candidateSource};
+ const rendererIds=async cdp=>(await cdp.send('SystemInfo.getProcessInfo')).processInfo.filter(p=>p.type==='renderer').map(p=>p.id).sort((a,b)=>a-b);
+ async function sample(ids){
+  const values=await Promise.all(ids.map(async pid=>{
+   const status=await readFile('/proc/'+pid+'/status','utf8');
+   const rss=/^VmRSS:\s+(\d+)\s+kB$/m.exec(status),hwm=/^VmHWM:\s+(\d+)\s+kB$/m.exec(status);
+   assert.ok(rss&&hwm,'renderer procfs RSS/HWM missing');
+   return {pid,rssKiB:Number(rss[1]),hwmKiB:Number(hwm[1])};
+  }));
+  return {rssKiB:values.reduce((sum,v)=>sum+v.rssKiB,0),processes:values};
+ }
+ async function trial(variant,size,repeat){
+  const probe=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{channel:'chrome'});
+  try{
+   const ctx=await probe.newContext({serviceWorkers:'block'});
+   await ctx.route('**/*',async route=>{
+    const u=new URL(route.request().url());
+    if(u.origin!==origin)return route.abort();
+    if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic memory comparison</title>'});
+    if(u.pathname===storagePath)return route.fulfill({contentType:'text/javascript',body:variants[variant]});
+    if(/^\/js\/core\/[a-z0-9-]+\.js$/.test(u.pathname))return route.fulfill({contentType:'text/javascript',body:await readFile('.'+u.pathname,'utf8')});
+    return route.fulfill({status:404,body:''});
+   });
+   const page=await ctx.newPage();await page.goto(origin);
+   await page.evaluate(async()=>{
+    const api=await import('/js/core/indexeddb-vault-session.js');
+    const options={storagePrefix:'d33-memory-probe',password:'Synthetic memory probe password',kdfIterations:100000,
+     validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    await api.initializeIndexedVault({...options,mode:'create',initialData:{schema:1,text:'Synthetic memory initial'}});
+    const session=await api.openIndexedVaultSession(options);
+    await session.updateDeviceSettings(()=>({synthetic:'memory-settings'}));
+    await session.close();
+    globalThis.memoryFixture={api,options};
+   });
+   const cdp=await probe.newBrowserCDPSession(),pageCdp=await ctx.newCDPSession(page);
+   // Equal explicit GC before the measured operation, not during it.
+   await pageCdp.send('HeapProfiler.collectGarbage');
+   const ids=await rendererIds(cdp);
+   assert.ok(ids.length>0,'no isolated renderer process');
+   const initial=await sample(ids);
+   let peak=initial.rssKiB,samples=1,done=false,sampleError=null;
+   const monitor=(async()=>{
+    while(!done){
+     try{const reading=await sample(ids);peak=Math.max(peak,reading.rssKiB);samples++;}
+     catch(error){sampleError=error;break;}
+     await delay(20);
+    }
+   })();
+   let outcome;
+   try{
+    outcome=await page.evaluate(async size=>{
+     const {api,options}=globalThis.memoryFixture;
+     const empty={schema:1,text:'D33 capacity '+size+' '};
+     const data={...empty,text:empty.text+'x'.repeat(size-JSON.stringify(empty).length)};
+     if(new TextEncoder().encode(JSON.stringify(data)).length!==size)throw Error('memory fixture size');
+     const start=performance.now(),session=await api.openIndexedVaultSession(options);
+     const prior=session.getStorageStatus().durableRevision,wrapping=JSON.stringify(session.getEnvelope().wrappedKey);
+     const writeStart=performance.now();
+     await session.commitDataUpdate(session.beginDataUpdate(),data);
+     const saved=await session.flush(),writeMs=performance.now()-writeStart;
+     const env=session.getEnvelope(),envelopeBytes=new TextEncoder().encode(JSON.stringify(env)).length;
+     if(saved.durableRevision===prior||session.getStorageStatus().pending||JSON.stringify(env.wrappedKey)!==wrapping)throw Error('memory write not confirmed');
+     const marker=localStorage.getItem(options.storagePrefix+':vault');
+     await session.close();
+     const reopenStart=performance.now(),reopened=await api.openIndexedVaultSession(options);
+     try{
+      const reopenMs=performance.now()-reopenStart;
+      if(reopened.getStorageStatus().durableRevision!==saved.durableRevision||reopened.getData().text!==data.text||
+       JSON.stringify(reopened.getEnvelope().wrappedKey)!==wrapping||(await reopened.getDeviceSettings()).synthetic!=='memory-settings'||
+       localStorage.getItem(options.storagePrefix+':vault')!==marker)throw Error('memory reopen mismatch');
+      return {plainBytes:size,envelopeBytes,writeMs,reopenMs,totalMs:performance.now()-start,exact:true};
+     }finally{await reopened.close();}
+    },size);
+   }finally{done=true;await monitor;}
+   if(sampleError)throw sampleError;
+   const final=await sample(ids);
+   peak=Math.max(peak,final.rssKiB);samples++;
+   assert.deepEqual(await rendererIds(cdp),ids,'renderer set changed during measurement');
+   assert.equal(outcome.envelopeBytes,size===4197132?5596504:59154632);
+   assert.equal(outcome.exact,true);
+   const report={variant,repeat,...outcome,rendererCount:ids.length,samples,
+    initialRssKiB:initial.rssKiB,peakSampledRssKiB:peak,deltaSampledRssKiB:peak-initial.rssKiB,
+    initialPerRendererHwmKiB:initial.processes.map(p=>p.hwmKiB),
+    finalPerRendererHwmKiB:final.processes.map(p=>p.hwmKiB)};
+   console.log('D33_MEMORY_TRIAL '+JSON.stringify(report));
+   return report;
+  }finally{await probe.close();}
+ }
+ const trials=[];
+ for(const size of [4197132,44365729]){
+  for(let repeat=0;repeat<3;repeat++){
+   for(const variant of repeat%2===0?['baseline','candidate']:['candidate','baseline']){
+    trials.push(await trial(variant,size,repeat+1));
+   }
+  }
+ }
+ const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
+ const summary=[];
+ for(const size of [4197132,44365729]){
+  for(const variant of ['baseline','candidate']){
+   const group=trials.filter(t=>t.plainBytes===size&&t.variant===variant);
+   assert.equal(group.length,3);
+   summary.push({plainBytes:size,variant,n:group.length,
+    medianPeakSampledRssKiB:median(group.map(t=>t.peakSampledRssKiB)),
+    medianDeltaSampledRssKiB:median(group.map(t=>t.deltaSampledRssKiB)),
+    medianWriteMs:median(group.map(t=>t.writeMs)),medianReopenMs:median(group.map(t=>t.reopenMs))});
+  }
+ }
+ console.log('D33_MEMORY_COMPARISON '+JSON.stringify({status:'measured',baselineSha256:oldHash,candidateSha256:newHash,
+  method:'Linux renderer aggregate RSS sampled at approximately 20 ms; per-process VmHWM diagnostic; isolated browser per trial',
+  trials:trials.length,summary}));
+}
