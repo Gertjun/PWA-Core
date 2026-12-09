@@ -5,7 +5,11 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const manifest=JSON.parse(await readFile('core-manifest.json','utf8'));
-const assets=['/','/fixture.js','/entry.html','/js/config.js','/js/main.js','/js/app.js',...manifest.allowlist.map(p=>'/'+p)];
+// createNav always requests this app-owned icon, even when the static
+// test header uses a data URI. Real Template SW precaches the icon.
+const iconPath='/icons/icon-192.png';
+const syntheticIcon=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a66kAAAAASUVORK5CYII=','base64');
+const assets=['/','/fixture.js','/entry.html','/js/config.js','/js/main.js','/js/app.js',iconPath,...manifest.allowlist.map(p=>'/'+p)];
 const template=await readFile('tests/browser-pairing/index.html','utf8');
 const entryConfig=`export const APP={name:'Synthetic offline entry',version:'1.0.0',vaultStorageBackend:'indexedDB',
  storagePrefix:'d33-offline-template',kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,
@@ -52,6 +56,7 @@ const server=createServer(async(req,res)=>{
   else if(path==='/js/config.js'){body=entryConfig;type='text/javascript';}
   else if(path==='/js/main.js'){body=entryMain;type='text/javascript';}
   else if(path==='/js/app.js'){body=entryApp;type='text/javascript';}
+  else if(path===iconPath){body=syntheticIcon;type='image/png';}
   else if(assets.includes(path)){body=await readFile('.'+path,'utf8');type=path.endsWith('.css')?'text/css':'text/javascript';}
   else{res.writeHead(404).end();return;}
   res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
@@ -168,12 +173,14 @@ try{
     assets:(await (await caches.open('d33-offline-fixture-v1')).keys()).length};
   });
   assert.equal(initial.assets,assets.length);
+  assert.equal(await online.evaluate(async()=>!!(await (await caches.open('d33-offline-fixture-v1')).match('/icons/icon-192.png'))),true);
   await lock(online);await online.close();
   await appContext.setOffline(true);
   const beforeTemplate=requests;
   const reopened=await appContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
   assert.deepEqual(await reopened.evaluate(()=>({online:navigator.onLine,controlled:!!navigator.serviceWorker.controller,privateDOM:!!document.querySelector('#app-root'),offlineRegistrations:globalThis.offlineRegistrations})),{online:false,controlled:true,privateDOM:false,offlineRegistrations:0});
   await unlock(reopened);
+  await reopened.waitForFunction(()=>{const icon=document.querySelector('.app-nav-brand img');return icon?.complete&&icon.naturalWidth>0;});
   const observed=await reopened.evaluate(async()=>{
    const ctx=globalThis.entryContext;
    return {revision:ctx.getStorageStatus().durableRevision,marker:localStorage.getItem('d33-offline-template:vault'),
