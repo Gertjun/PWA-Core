@@ -19,7 +19,9 @@ if(globalThis.delayEntryApp){globalThis.entryAppLoading=true;await new Promise(r
 export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
  initialData:()=>({schema:1,text:'Synthetic entry private data'}),migrate:d=>d,merge:(a,b)=>a,
  render(root,ctx){globalThis.entryContext=ctx;root.textContent=ctx.data.text;},
- renderSettings(page,section,ctx){section.textContent=page+' '+ctx.data.text;}};`;
+ renderSettings(page,section,ctx){section.textContent=page+' '+ctx.data.text;}};
+if(globalThis.fixtureMissingRenderer)delete app.renderSettings;
+if(globalThis.fixtureCustomSettings)app.openSettings=()=>{globalThis.customSettingsCalled=true;};`;
 const pageSource=`
 import {createIndexedVaultUpdateHandoff,registerIndexedVaultUpdates} from '/handoff.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -232,9 +234,13 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/entry.html')return reply('text/html',entryTemplate);
  if(req.url==='/entry-malformed.html')return reply('text/html',entryTemplate.replace('</body>','<div id="settings-panel"></div></body>'));
  if(req.url==='/entry-invalid.html')return reply('text/html',entryTemplate);
+ if(req.url==='/entry-static.html')return reply('text/html',entryTemplate.replace('data-app-page hidden></section><section id="settings-sync"','data-app-page hidden><p>Synthetische statische instellingen</p></section><section id="settings-sync"'));
+ if(req.url==='/entry-grouped.html')return reply('text/html',entryTemplate.replace('data-mode="page"','data-mode="grouped"'));
+ if(req.url==='/entry-duplicate.html')return reply('text/html',entryTemplate.replace('<li><button type="button" class="menu-row" data-page="fixture">','<li><button type="button" data-page="fixture">Dubbele route</button></li><li><button type="button" class="menu-row" data-page="fixture">'));
+ if(req.url==='/entry-selector.html')return reply('text/html',entryTemplate);
  if(req.url==='/js/config.js')return reply('text/javascript',entryConfig+"\nif(location.pathname==='/entry-invalid.html')APP.restoreMode=null; if(globalThis.alternateEntryIdentity){APP.name='Synthetic D33 alternate';APP.storagePrefix='d33-template-alt';}");
  if(req.url==='/js/app.js')return reply('text/javascript',entryApp);
- if(req.url==='/js/main.js')return reply('text/javascript',"import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);");
+ if(req.url==='/js/main.js')return reply('text/javascript',"import {APP} from './config.js'; if(location.pathname==='/entry-selector.html'){const {start}=await import('./core/shell.js');start().then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.message);}else{const {startIndexedTemplateEntry}=await import('./core/indexeddb-shell-entry.js');startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);}");
  if(req.url==='/css/base.css')return reply('text/css',await readFile(new URL('../../css/base.css',import.meta.url),'utf8'));
  if(req.url==='/fixture.js')return reply('text/javascript',pageSource);
  if(req.url==='/handoff.js')return reply('text/javascript',helper);
@@ -297,7 +303,8 @@ if(process.argv.includes('--serve')){
   }
   // Actual template markup and entry adapter, worker admission before
   // app import or any vault inspection. Public shell.js remains blocked.
-  for(const scenario of ['invalid','malformed','mismatch','delayed','persist-retired','verified']){
+  const markupFailures=['invalid','malformed','static','grouped','duplicate'];
+  for(const scenario of [...markupFailures,'selector','missing-renderer','custom-settings','mismatch','delayed','persist-retired','verified']){
    version=scenario==='mismatch'?'2.0.0':'1.0.0';
    const context=await browser.newContext({serviceWorkers:'allow'});
    try{
@@ -311,8 +318,10 @@ if(process.argv.includes('--serve')){
     });
     if(scenario==='delayed')await context.addInitScript(()=>{globalThis.delayEntryApp=true;});
     if(scenario==='persist-retired')await context.addInitScript(()=>{globalThis.delayPersist=true;globalThis.alternateEntryIdentity=true;});
+    if(scenario==='missing-renderer')await context.addInitScript(()=>{globalThis.fixtureMissingRenderer=true;});
+    if(scenario==='custom-settings')await context.addInitScript(()=>{globalThis.fixtureCustomSettings=true;});
     const page=await context.newPage();
-    const path=scenario==='invalid'?'/entry-invalid.html':scenario==='malformed'?'/entry-malformed.html':'/entry.html#pair=invalid';
+    const path=markupFailures.includes(scenario)||scenario==='selector'?'/entry-'+scenario+'.html':'/entry.html#pair=invalid';
     await page.goto(origin+path);
     if(scenario==='delayed'){
      await page.waitForFunction(()=>globalThis.entryAppLoading===true);
@@ -320,9 +329,18 @@ if(process.argv.includes('--serve')){
     }
     await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
     assert.deepEqual(await page.evaluate(()=>[globalThis.persistChecks,globalThis.persistRequests]),[0,0]);
-    if(scenario==='invalid'||scenario==='malformed'){
+    if(markupFailures.includes(scenario)){
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
       {outcome:'TypeError',app:false,effects:[],legacy:true,candidate:false});
+    }else if(scenario==='selector'){
+     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
+      {outcome:'De IndexedDB-schil is nog niet beschikbaar.',app:false,effects:[],legacy:true,candidate:false});
+    }else if(scenario==='missing-renderer'||scenario==='custom-settings'){
+     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,
+      legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root'),context:!!globalThis.entryContext,
+      customCalled:!!globalThis.customSettingsCalled,auth:!!document.querySelector('form'),hash:location.hash})),
+      {outcome:'Error',app:true,effects:[],legacy:false,candidate:true,context:false,customCalled:false,auth:false,hash:''});
+     assert.equal(await page.locator('#indexeddb-shell-root [role=alert]').textContent(),'De IndexedDB-schil kon niet veilig starten.');
     }else if(scenario==='delayed'){
      assert.equal(await page.evaluate(()=>location.hash),'');
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,effects:globalThis.entryEffects,form:!!document.querySelector('form'),covered:!document.querySelector('#privacy-cover').hidden})),
