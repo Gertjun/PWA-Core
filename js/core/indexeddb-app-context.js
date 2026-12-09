@@ -62,7 +62,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
         await session.commitDataUpdate(handle,result,{signal:owner.signal});
         // A late suspension cannot acknowledge a result to a retired context.
         // Durable commit may already have succeeded; no automatic retry.
-        check(owner);onDataCommitted();
+        check(owner);onDataCommitted();check(owner);
         return result;
       }finally{if(handle)session.cancelDataUpdate(handle);}
     },{mutation:true});

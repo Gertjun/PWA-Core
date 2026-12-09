@@ -1086,15 +1086,27 @@ try{
     await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:privateText}});
     const root=document.createElement('main');document.body.append(root);
     const {createNav}=await import('/js/core/nav.js');
-    let ctx,settingsCalls=0,appCalls=0;
+    let ctx,settingsCalls=0,appCalls=0,previewPending=false;
+    const opened=[];
+    const onSettingsOpen=event=>{opened.push(event.detail.section);previewPending=false;};
+    document.addEventListener('settings:open',onSettingsOpen);
     const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),
       initialData:()=>({schema:1,text:''}),navigation:{createNav,screens:[{id:'overview',label:'Overzicht'},{id:'other',label:'Ander scherm'}]},
       settings:{pages:[{id:'preferences',label:'Voorkeuren'}],panel:true,render(page,node,current){
-        settingsCalls++;check(page==='preferences'&&current===ctx,'wrong settings page or context');
+        settingsCalls++;check(page==='preferences'&&current===ctx&&!previewPending,'wrong settings page, context or stale preview');
         node.textContent='Synthetic settings: '+current.data.text;
         current.showShellSettings('security');
       }},
-      render(node,current){ctx=current;appCalls++;node.textContent=current.screen+' '+current.data.text;}});
+      render(node,current){
+        ctx=current;appCalls++;
+        let label=node.querySelector('[data-durable-text]'),focus=node.querySelector('[data-durable-focus]');
+        if(!label||!focus){
+          label=document.createElement('span');label.dataset.durableText='';
+          focus=document.createElement('input');focus.dataset.durableFocus='';focus.dataset.uuid='10000000-0000-4000-8000-000000000001';
+          node.replaceChildren(label,focus);
+        }
+        label.textContent=current.screen+' '+current.data.text+(current.data.renderTick?' / '+current.data.renderTick:'');
+      }});
     const click=action=>root.querySelector('[data-action='+action+']').click();
     const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Settings DOM timeout: '+stage);};
     const exposed=()=>!root.querySelector('section[aria-label="Applicatie"]').hidden;
@@ -1102,16 +1114,35 @@ try{
     try{
       await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();await waitFor(exposed,'unlock');
       check(panel().hidden&&ctx.screen==='overview','initial settings state');
+      // One durable write and one immediate render, even offline and without
+      // sync configuration. The app owns stable keyed DOM and focus.
+      const focus=root.querySelector('[data-durable-focus]');focus.focus();
+      const beforeRender=appCalls,beforeRevision=ctx.getStorageStatus().durableRevision;
+      const onlineDescriptor=Object.getOwnPropertyDescriptor(navigator,'onLine'),originalPut=IDBObjectStore.prototype.put;
+      let writes=0,mutations=0;
+      try{
+        Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+        IDBObjectStore.prototype.put=function(...args){writes++;return originalPut.apply(this,args);};
+        await ctx.update(d=>{mutations++;d.renderTick=1;});
+      }finally{
+        IDBObjectStore.prototype.put=originalPut;
+        if(onlineDescriptor)Object.defineProperty(navigator,'onLine',onlineDescriptor);else delete navigator.onLine;
+      }
+      check(writes===1&&mutations===1&&appCalls===beforeRender+1&&ctx.getStorageStatus().durableRevision!==beforeRevision,'confirmed update was not rendered exactly once');
+      check(root.querySelector('[data-durable-text]').textContent.endsWith(' / 1')&&root.querySelector('[data-durable-focus]')===focus&&document.activeElement===focus&&focus.dataset.uuid==='10000000-0000-4000-8000-000000000001','durable update lost visible value, focus or stable identity');
       ctx.showShellSettings('all');
       check(!panel().hidden&&panel().querySelectorAll('button').length===4,'all central settings groups missing');
       const staleGroup=panel().querySelector('[data-action=shell-group-backup]');
       ctx.showShellSettings('security');staleGroup.click();
       check(exposed()&&!panel().querySelector('[data-action=shell-group-backup]')&&panel().querySelectorAll('button').length===1,'retired panel action or wrong group');
       ctx.showShellSettings(null);check(panel().hidden&&panel().childNodes.length===0,'panel did not close');
+      previewPending=true;
       root.querySelector('[data-screen=settings]').click();
+      check(!previewPending&&opened.length===1&&opened[0]===undefined,'normal settings did not invalidate preview');
       check(root.querySelector('button[data-screen=settings]').getAttribute('aria-current')==='page','settings navigation not selected');
       check(!root.textContent.includes(privateText),'settings menu left app payload');
-      click('settings-page-preferences');check(settingsCalls===1&&root.textContent.includes('Synthetic settings: '+privateText)&&!panel().hidden,'app settings not rendered');
+      previewPending=true;
+      click('settings-page-preferences');check(!previewPending&&opened.at(-1)==='preferences'&&settingsCalls===1&&root.textContent.includes('Synthetic settings: '+privateText)&&!panel().hidden,'app settings not rendered after preview invalidation');
       const previousBack=root.querySelector('[data-action=settings-back]');
       await ctx.updateAppDeviceSettings(d=>({...d,synthetic:true}));
       check((await ctx.getAppDeviceSettings()).synthetic===true,'settings write not confirmed');
@@ -1128,10 +1159,14 @@ try{
       await rejects(Promise.resolve().then(()=>retired.showShellSettings('all')),'IndexedVaultStorageError','SESSION_REQUIRED');
       window.dispatchEvent(new Event('pageshow'));await waitFor(exposed,'resume');
       check(ctx!==retired&&panel().hidden&&(await ctx.getAppDeviceSettings()).synthetic===true,'settings resume reused old capability or lost durable settings');
+      ctx.showShellSettings('backup');previewPending=true;
+      click('shell-group-backup');
+      check(!previewPending&&opened.at(-1)==='backup'&&!exposed()&&root.querySelector('[data-action=save-backup]'),'central backup did not invalidate preview before controls');
+      click('cancel-backup');click('reveal');await waitFor(exposed,'backup cancel/reveal');
       ctx.openSettings('preferences');await host.lock();
       check(!exposed()&&!root.textContent.includes(privateText),'settings survived lock');
       await host.dispose();
-    }finally{root.remove();}
+    }finally{document.removeEventListener('settings:open',onSettingsOpen);root.remove();}
   }
   // Regular backup is a durable read, distinct from unconfirmed recovery.
   {
@@ -2430,7 +2465,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

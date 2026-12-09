@@ -1026,7 +1026,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const selected=centralPages.filter(p=>group==='all'||group===p.id);
       panel.hidden=selected.length===0;
       for(const entry of selected)panel.append(button(entry.label,'shell-group-'+entry.id,()=>{
-        if(active()&&panelEpoch===generation&&!panel.hidden)entry.open();
+        if(active()&&panelEpoch===generation&&!panel.hidden)openSettings(entry.id);
       }));
     };
     const leaveSettings=()=>{
@@ -1035,6 +1035,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       nav?.hideSettings();renderCurrent();
     };
     const openSettings=(page)=>{
+      if(!active()||!owner.isIdle())return;
+      // Preserve the legacy settings lifecycle before any new controls or
+      // private page are rendered. A listener can retire the current scope.
+      document.dispatchEvent(new CustomEvent('settings:open',{detail:{section:page}}));
       if(!active()||!owner.isIdle())return;
       const central=centralPages.find(p=>p.id===page);
       if(central)return central.open();
@@ -1060,7 +1064,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       },
       onStorageFault:error=>storageFault(error,current),
       onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
-      onDataCommitted:()=>scheduleAutoSync(current),
+      onDataCommitted:()=>{
+        // A confirmed local mutation is visible without depending on sync.
+        if(!active())return;
+        const status=current.getStorageStatus();
+        if(status.closed||status.busy||status.pending||status.blocked){
+          storageFault(new Error('Opslag niet bevestigd.'),current);return;
+        }
+        renderCurrent();
+        if(active())scheduleAutoSync(current);
+      },
       onSettingsStarted:()=>beginPolicyWrite(current),
       onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
       onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
