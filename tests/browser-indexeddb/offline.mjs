@@ -424,5 +424,101 @@ try{
   await lock(lastRestore);
   assert.equal(requests,beforeMigration,'Unexpected network request during offline restore: '+JSON.stringify(requestPaths.slice(beforeMigration)));
   console.log('D33_TEMPLATE_OFFLINE_RESTORE '+JSON.stringify({wrongPasswordNoWrite:true,previewNoWrite:true,cancelNoWrite:true,privacyRetired:true,quotaPreservedRecord:true,oneExplicitRetry:true,wrappedKeyKept:true,historyUnion:true,settingsKept:true,coldReopen:true,networkRequests:requests-beforeMigration}));
+  // M4: an uncertain remote acknowledgement through the verified entry.
+  // The actual GitHub client runs, but every remote call is intercepted
+  // in the document. No live endpoint or credential is used.
+  await lastRestore.close();
+  await migrationContext.route('https://api.github.com/**',route=>route.abort());
+  const syncPage=await migrationContext.newPage();await syncPage.goto(origin+'/entry.html');await waitEntry(syncPage);await unlock(syncPage);
+  await syncPage.evaluate(async()=>{
+   const ctx=globalThis.entryContext;
+   const settings=await ctx.getDeviceSettings();
+   await ctx.setDeviceSettings({...settings,autoSync:false,github:{owner:'fixture-only',repo:'never-real',branch:'main',path:'fixture.json',token:'synthetic-only'}});
+   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
+   const urlBase='https://api.github.com/repos/fixture-only/never-real/contents/fixture.json';
+   const f={remote:null,gets:0,puts:0,serial:0,hold:false,arrived:false,errors:0,confirmedBeforePut:0};
+   globalThis.syncFixture=f;
+   globalThis.fetch=async(url,opt)=>{
+    if(url!==urlBase+(opt.method==='GET'?'?ref=main':'')||opt.headers.Authorization!=='Bearer synthetic-only'){
+     f.errors++;throw Error('Unexpected synthetic sync request');
+    }
+    if(opt.method==='GET'){
+     f.gets++;
+     return f.remote?Response.json({sha:f.remote.sha,encoding:'base64',content:btoa(JSON.stringify(f.remote.envelope))}):new Response(null,{status:404});
+    }
+    if(opt.method!=='PUT'){f.errors++;throw Error('Unexpected method');}
+    f.puts++;
+    const body=JSON.parse(opt.body),candidate=JSON.parse(atob(body.content));
+    const backend=await openIndexedVaultStorage({storagePrefix:'d33-offline-template'});
+    try{
+     const record=await backend.read();
+     if(JSON.stringify(JSON.parse(record.snapshot.envelope))!==JSON.stringify(candidate)||JSON.parse(record.snapshot.sync).dirty!==true){
+      f.errors++;throw Error('PUT without confirmed local dirty ciphertext');
+     }
+     f.confirmedBeforePut++;
+    }finally{backend.close();}
+    if((body.sha??null)!==(f.remote?.sha??null))return Response.json({message:'Synthetic conflict'},{status:409});
+    f.remote={sha:'synthetic-'+(++f.serial),envelope:candidate};
+    if(f.hold){
+     f.hold=false;f.signal=opt.signal;f.arrived=true;
+     await new Promise(resolve=>{f.release=resolve;});
+    }
+    return Response.json({content:{sha:f.remote.sha}});
+   };
+  });
+  const counts=()=>syncPage.evaluate(()=>{const f=globalThis.syncFixture;return {gets:f.gets,puts:f.puts,errors:f.errors,confirmedBeforePut:f.confirmedBeforePut};});
+  const waitSync=()=>syncPage.waitForFunction(()=>!!document.querySelector('#app-root')&&document.body.textContent.includes('Synchronisatie bevestigd.'));
+  assert.deepEqual(await counts(),{gets:0,puts:0,errors:0,confirmedBeforePut:0});
+  await migrationContext.setOffline(false);await waitSync();
+  assert.deepEqual(await counts(),{gets:1,puts:1,errors:0,confirmedBeforePut:1});
+  const firstSync=await readRecord(syncPage);
+  assert.equal(JSON.parse(firstSync.snapshot.sync).dirty,false);
+  assert.equal(JSON.parse(firstSync.snapshot.sync).sha,'synthetic-1');
+  await migrationContext.setOffline(true);
+  await syncPage.evaluate(async()=>{
+   const ctx=globalThis.entryContext;
+   await ctx.update(d=>{d.history.push({id:'synthetic-event-4',sequence:4,value:31});});
+   await ctx.flush();
+   globalThis.retiredSyncContext=ctx;
+   globalThis.syncFixture.hold=true;
+  });
+  assert.equal(JSON.parse((await readRecord(syncPage)).snapshot.sync).dirty,true);
+  await migrationContext.setOffline(false);
+  await syncPage.waitForFunction(()=>globalThis.syncFixture.arrived&&!!globalThis.syncFixture.release);
+  assert.equal(await syncPage.locator('#app-root').count(),0);
+  const uncertain=await readRecord(syncPage);
+  assert.equal(JSON.parse(uncertain.snapshot.sync).dirty,true);
+  assert.deepEqual(await counts(),{gets:2,puts:2,errors:0,confirmedBeforePut:2});
+  // The mock has accepted the PUT but deliberately withholds the reply.
+  // Disconnect revokes the real request signal; late success must not
+  // acknowledge the remote SHA or expose the retired context.
+  await migrationContext.setOffline(true);
+  await syncPage.waitForFunction(()=>globalThis.syncFixture.signal.aborted);
+  await syncPage.evaluate(()=>globalThis.syncFixture.release());
+  await syncPage.locator('[data-action=reveal]').waitFor();
+  assert.equal(await syncPage.locator('#app-root').count(),0);
+  assert.equal(await syncPage.evaluate(()=>document.body.textContent.includes('Synchronisatie bevestigd.')),false);
+  assert.deepEqual(await readRecord(syncPage),uncertain);
+  assert.equal(await syncPage.evaluate(()=>{try{void globalThis.retiredSyncContext.data;return false;}catch(e){return e.code==='SESSION_REQUIRED';}}),true);
+  assert.deepEqual(await counts(),{gets:2,puts:2,errors:0,confirmedBeforePut:2});
+  // Explicit reveal while still offline, followed by a fresh reconnect.
+  await syncPage.locator('[data-action=reveal]').click();await syncPage.locator('#app-root').waitFor();
+  await migrationContext.setOffline(false);await waitSync();
+  assert.deepEqual(await counts(),{gets:3,puts:3,errors:0,confirmedBeforePut:3});
+  const finalSync=await readRecord(syncPage),synced=await inspect(syncPage);
+  assert.equal(JSON.parse(finalSync.snapshot.sync).dirty,false);
+  assert.equal(JSON.parse(finalSync.snapshot.sync).sha,'synthetic-3');
+  assert.equal(finalSync.snapshot.deviceId,promoted.snapshot.deviceId);
+  assert.equal(synced.marker,promoted.marker);assert.equal(synced.preference,'migration-kept');
+  assert.deepEqual(synced.data.history,[...merged.history,{id:'synthetic-event-4',sequence:4,value:31}]);
+  assert.deepEqual(synced.data.unknown,merged.unknown);
+  assert.equal(synced.data.text,merged.text);
+  assert.equal(await syncPage.evaluate(()=>JSON.stringify(globalThis.syncFixture.remote.envelope)),JSON.stringify(JSON.parse(finalSync.snapshot.envelope)));
+  await migrationContext.setOffline(true);await lock(syncPage);await syncPage.close();
+  const beforeSyncCold=requests,finalPage=await migrationContext.newPage();
+  await finalPage.goto(origin+'/entry.html');await waitEntry(finalPage);await unlock(finalPage);
+  assert.deepEqual(await inspect(finalPage),synced);assert.deepEqual(await readRecord(finalPage),finalSync);
+  await lock(finalPage);assert.equal(requests,beforeSyncCold);
+  console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:3,coldNetworkRequests:requests-beforeSyncCold}));
  }finally{await migrationContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
