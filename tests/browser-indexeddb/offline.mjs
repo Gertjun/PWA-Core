@@ -5,13 +5,25 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE);
 const manifest=JSON.parse(await readFile('core-manifest.json','utf8'));
-const assets=['/','/fixture.js',...manifest.allowlist.map(p=>'/'+p)];
+const assets=['/','/fixture.js','/entry.html','/js/config.js','/js/main.js','/js/app.js',...manifest.allowlist.map(p=>'/'+p)];
+const template=await readFile('tests/browser-pairing/index.html','utf8');
+const entryConfig=`export const APP={name:'Synthetic offline entry',version:'1.0.0',vaultStorageBackend:'indexedDB',
+ storagePrefix:'d33-offline-template',kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,
+ syncDelaySeconds:20,syncDetails:true,defaultBranch:'main',defaultDataPath:'fixture.json',
+ validatePayload:d=>d?.schema===1&&typeof d.text==='string'};`;
+const entryApp=`export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
+ initialData:()=>({schema:1,text:'Synthetic offline template initial'}),migrate:d=>d,merge:(a,b)=>a,
+ render(root,ctx){globalThis.entryContext=ctx;root.textContent=ctx.data.text;}};`;
+const entryMain="import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);";
 const cacheName='d33-offline-fixture-v1';
 const sw=`
 const CACHE=${JSON.stringify(cacheName)};
 const ASSETS=${JSON.stringify(assets)};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('message',event=>{
+ if(event.data?.type==='GET_VERSION')event.source?.postMessage({type:'VERSION',version:'1.0.0'});
+});
 self.addEventListener('fetch',event=>{
  if(new URL(event.request.url).origin!==self.location.origin||event.request.method!=='GET')return;
  event.respondWith(caches.open(CACHE).then(cache=>cache.match(event.request)).then(response=>response||fetch(event.request)));
@@ -32,6 +44,10 @@ const server=createServer(async(req,res)=>{
   if(path==='/'){body=html;type='text/html';}
   else if(path==='/sw.js'){body=sw;type='text/javascript';}
   else if(path==='/fixture.js'){body=fixture;type='text/javascript';}
+  else if(path==='/entry.html'){body=template;type='text/html';}
+  else if(path==='/js/config.js'){body=entryConfig;type='text/javascript';}
+  else if(path==='/js/main.js'){body=entryMain;type='text/javascript';}
+  else if(path==='/js/app.js'){body=entryApp;type='text/javascript';}
   else if(assets.includes(path)){body=await readFile('.'+path,'utf8');type=path.endsWith('.css')?'text/css':'text/javascript';}
   else{res.writeHead(404).end();return;}
   res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
@@ -108,4 +124,71 @@ try{
  assert.equal(requests,before,'Unexpected network request during cold start');
  console.log('D33_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:saved.cacheEntries,networkRequests:requests-before,durableReopen:true,privacyGate:true,exclusiveOfflineSession:true}));
  await context.close();
+
+ // M4 evidence preparation: the actual Template entry, not only a
+ // raw session, must cold-start from the verified worker while offline.
+ const appContext=await browser.newContext({serviceWorkers:'allow'});
+ const pw='Synthetic offline template password';
+ async function waitEntry(page){
+  await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
+  assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true,'Template entry not verified');
+ }
+ async function unlock(page){
+  const form=page.locator('form[data-action=open]');await form.waitFor();
+  await form.locator('[name=password]').fill(pw);await form.locator('button[type=submit]').click();
+  await page.locator('#app-root').waitFor();
+ }
+ async function lock(page){
+  await page.locator('#btn-lock').click();
+  await page.waitForFunction(()=>document.body.textContent.includes('Kluis vergrendeld.'));
+  assert.equal(await page.locator('#app-root').count(),0);
+ }
+ try{
+  const online=await appContext.newPage();await online.goto(origin+'/entry.html');await waitEntry(online);
+  const create=online.locator('form[data-action=create]');await create.waitFor();
+  await create.locator('[name=password]').fill(pw);await create.locator('[name=confirm]').fill(pw);
+  await create.locator('button[type=submit]').click();await unlock(online);
+  const initial=await online.evaluate(async()=>{
+   await globalThis.entryContext.update(d=>{d.text='Synthetic offline template committed';});
+   await globalThis.entryContext.updateAppDeviceSettings(d=>({...d,fixturePreference:'offline-kept'}));
+   const confirmed=await globalThis.entryContext.flush();
+   return {revision:confirmed.durableRevision,marker:localStorage.getItem('d33-offline-template:vault'),
+    assets:(await (await caches.open('d33-offline-fixture-v1')).keys()).length};
+  });
+  assert.equal(initial.assets,assets.length);
+  await lock(online);await online.close();
+  await appContext.setOffline(true);
+  const beforeTemplate=requests;
+  const reopened=await appContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
+  assert.deepEqual(await reopened.evaluate(()=>({online:navigator.onLine,controlled:!!navigator.serviceWorker.controller,privateDOM:!!document.querySelector('#app-root')})),{online:false,controlled:true,privateDOM:false});
+  await unlock(reopened);
+  const observed=await reopened.evaluate(async()=>{
+   const ctx=globalThis.entryContext;
+   return {revision:ctx.getStorageStatus().durableRevision,marker:localStorage.getItem('d33-offline-template:vault'),
+    text:ctx.data.text,preference:(await ctx.getAppDeviceSettings()).fixturePreference};
+  });
+  assert.deepEqual(observed,{revision:initial.revision,marker:initial.marker,text:'Synthetic offline template committed',preference:'offline-kept'});
+  const offlineCommit=await reopened.evaluate(async()=>{
+   const previous=globalThis.entryContext;
+   await previous.update(d=>{d.text='Synthetic offline template second edit';});
+   const confirmed=await previous.flush();
+   window.dispatchEvent(new Event('pagehide'));
+   let retired=false;try{void previous.data;}catch(e){retired=e.code==='SESSION_REQUIRED';}
+   return {revision:confirmed.durableRevision,retired,covered:!document.querySelector('#privacy-cover').hidden,privateDOM:!!document.querySelector('#app-root')};
+  });
+  assert.notEqual(offlineCommit.revision,initial.revision);
+  assert.deepEqual({retired:offlineCommit.retired,covered:offlineCommit.covered,privateDOM:offlineCommit.privateDOM},{retired:true,covered:true,privateDOM:false});
+  await reopened.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  await reopened.locator('#app-root').waitFor();
+  assert.equal(await reopened.locator('#app-root').textContent(),'Synthetic offline template second edit');
+  await lock(reopened);await reopened.close();
+  const last=await appContext.newPage();await last.goto(origin+'/entry.html');await waitEntry(last);await unlock(last);
+  assert.deepEqual(await last.evaluate(async()=>({revision:globalThis.entryContext.getStorageStatus().durableRevision,text:globalThis.entryContext.data.text,
+   preference:(await globalThis.entryContext.getAppDeviceSettings()).fixturePreference})),
+   {revision:offlineCommit.revision,text:'Synthetic offline template second edit',preference:'offline-kept'});
+  await lock(last);
+  assert.equal(requests,beforeTemplate,'Unexpected network request during Template offline cold start');
+  console.log('D33_TEMPLATE_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:initial.assets,
+   networkRequests:requests-beforeTemplate,durableReopen:true,appSettings:true,offlineMutation:true,privacyRetirement:true,secondColdReopen:true}));
+ }finally{await appContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
