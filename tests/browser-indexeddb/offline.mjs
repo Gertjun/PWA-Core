@@ -17,7 +17,7 @@ const entryConfig=`export const APP={name:'Synthetic offline entry',version:'1.0
  validatePayload:d=>d?.schema===1&&typeof d.text==='string'};`;
 const entryApp=`export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
  initialData:()=>({schema:1,text:'Synthetic offline template initial'}),migrate:d=>d,merge:(a,b)=>a,
- render(root,ctx){globalThis.entryContext=ctx;root.textContent=ctx.data.text;}};`;
+ render(root,ctx){globalThis.entryContext=ctx;const text=ctx.data.text;root.textContent=text.length>100000?'Synthetic capacity '+text.length+' chars':text;}};`;
 const entryMain="import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);";
 const cacheName='d33-offline-fixture-v1';
 const sw=`
@@ -210,5 +210,48 @@ try{
   assert.equal(requests,beforeTemplate,'Unexpected network request during Template offline cold start: '+JSON.stringify(requestPaths.slice(beforeTemplate)));
   console.log('D33_TEMPLATE_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:initial.assets,
    networkRequests:requests-beforeTemplate,durableReopen:true,appSettings:true,offlineMutation:true,privacyRetirement:true,secondColdReopen:true}));
+  // Additional M4 capacity evidence through the actual verified entry.
+  // Keep the original small-payload and raw-session tests unchanged.
+  await last.close();
+  const capacity=[];
+  for(const size of [4197132,44365729]){
+   const writer=await appContext.newPage();await writer.goto(origin+'/entry.html');await waitEntry(writer);await unlock(writer);
+   const saved=await writer.evaluate(async size=>{
+    const ctx=globalThis.entryContext;
+    const prefix='D33 capacity '+size+' ';
+    const expected=prefix+'x'.repeat(size-JSON.stringify({schema:1,text:prefix}).length);
+    if(new TextEncoder().encode(JSON.stringify({schema:1,text:expected})).byteLength!==size)throw Error('Incorrect synthetic capacity fixture');
+    const before=ctx.getStorageStatus().durableRevision,started=performance.now();
+    await ctx.update(d=>{d.text=expected;});
+    const confirmed=await ctx.flush(),writeMs=Math.round(performance.now()-started);
+    const data=ctx.data;
+    if(data.schema!==1||data.text!==expected)throw Error('Capacity mutation not exact');
+    if(confirmed.durableRevision===before)throw Error('Capacity write did not advance revision');
+    return {revision:confirmed.durableRevision,marker:localStorage.getItem('d33-offline-template:vault'),
+     plainBytes:new TextEncoder().encode(JSON.stringify(data)).byteLength,writeMs,
+     preference:(await ctx.getAppDeviceSettings()).fixturePreference};
+   },size);
+   assert.equal(saved.plainBytes,size);assert.equal(saved.marker,initial.marker);assert.equal(saved.preference,'offline-kept');
+   assert.equal(await writer.locator('#app-root').textContent(),'Synthetic capacity '+(size-JSON.stringify({schema:1,text:''}).length)+' chars');
+   await lock(writer);await writer.close();
+   const started=performance.now(),reader=await appContext.newPage();
+   await reader.goto(origin+'/entry.html');await waitEntry(reader);
+   assert.equal(await reader.locator('#app-root').count(),0);
+   await unlock(reader);
+   const coldReopenMs=Math.round(performance.now()-started);
+   const observed=await reader.evaluate(async size=>{
+    const ctx=globalThis.entryContext,data=ctx.data,prefix='D33 capacity '+size+' ';
+    const expected=prefix+'x'.repeat(size-JSON.stringify({schema:1,text:prefix}).length);
+    return {exact:data.schema===1&&data.text===expected,revision:ctx.getStorageStatus().durableRevision,
+     marker:localStorage.getItem('d33-offline-template:vault'),plainBytes:new TextEncoder().encode(JSON.stringify(data)).byteLength,
+     preference:(await ctx.getAppDeviceSettings()).fixturePreference,offline:navigator.onLine===false,
+     controlled:!!navigator.serviceWorker.controller,offlineRegistrations:globalThis.offlineRegistrations};
+   },size);
+   assert.deepEqual(observed,{exact:true,revision:saved.revision,marker:saved.marker,plainBytes:size,preference:'offline-kept',offline:true,controlled:true,offlineRegistrations:0});
+   await lock(reader);await reader.close();
+   assert.equal(requests,beforeTemplate,'Unexpected network request during capacity cold start: '+JSON.stringify(requestPaths.slice(beforeTemplate)));
+   capacity.push({plainBytes:size,writeMs:saved.writeMs,coldReopenMs,durable:true});
+  }
+  console.log('D33_TEMPLATE_OFFLINE_CAPACITY '+JSON.stringify({capacity,networkRequests:requests-beforeTemplate,exactPayload:true,closedPreviousDocument:true,settingsKept:true}));
  }finally{await appContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
