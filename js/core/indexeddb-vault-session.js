@@ -40,6 +40,37 @@ export function inspectIndexedVaultLifecycle(options){
   return withIndexedVaultLifecycle(options,(backend,context)=>backend.inspect(context));
 }
 
+// Locked recovery is intentionally separate from authentication into the app.
+// Only a password-authenticated, decryptable but app-invalid active record is
+// eligible. Return exact durable encrypted bytes, not plaintext or settings.
+export async function exportInvalidIndexedVaultEnvelope({storagePrefix,kdfIterations,password,validatePayload,
+  expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  const expected=expectedLifecycle&&Object.freeze({...expectedLifecycle});
+  if(typeof validatePayload!=='function'||typeof password!=='string'||!expected||
+    expected.state!=='active'||typeof expected.revision!=='string'||!expected.revision)
+    throw new TypeError('Herstelkopie vereist een actuele actieve kluis, wachtwoord en gegevensvalidator.');
+  return withIndexedVaultLifecycle({storagePrefix,storage,indexedDB,signal},async(backend,context)=>{
+    const durable=await backend.readMigrated(context);
+    assertExpectedLifecycle(expected,{state:'active',revision:durable.revision,sourceKind:durable.sourceKind});
+    if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+    const memory=memoryStorage();
+    let vault;
+    try{
+      memory.setItem(storagePrefix+':vault',durable.snapshot.envelope);
+      vault=createVault({storagePrefix,kdfIterations,storage:memory,validatePayload});
+      await vault.exportInvalidLocalEnvelope(password);
+      const confirmed=await backend.readMigrated(context);
+      if(signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+      if(confirmed.revision!==durable.revision||confirmed.migrationId!==durable.migrationId||
+        confirmed.sourceKind!==durable.sourceKind||!same(confirmed.snapshot,durable.snapshot))
+        throw new StorageRevisionConflictError();
+      return Object.freeze({revision:durable.revision,text:durable.snapshot.envelope});
+    }finally{
+      try{if(vault)await vault.dispose();}finally{memory.clear();}
+    }
+  });
+}
+
 export function cancelIndexedVaultResetIntent({expectedRevision,resetId,...options}={}){
   return withIndexedVaultLifecycle(options,(backend,context)=>
     backend.cancelResetIntent({...context,expectedRevision,resetId}));

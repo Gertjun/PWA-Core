@@ -21,7 +21,7 @@ try{
   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
   const {decryptJSON}=await import('/js/core/crypto.js');
   const {createSessionLock}=await import('/js/core/session-lock-factory.js');
-  const {openIndexedVaultSession,initializeIndexedVault,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultStartup,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
+  const {openIndexedVaultSession,initializeIndexedVault,exportInvalidIndexedVaultEnvelope,pairIndexedVault,resumeIndexedVaultResetCleanup,inspectIndexedVaultLifecycle,cancelIndexedVaultResetIntent,createIndexedVaultStartup,createIndexedVaultExposureGate,bindIndexedVaultShellLifecycle}=await import('/js/core/indexeddb-vault-session.js');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const rejects=async(promise,name,code)=>{try{await promise;}catch(e){check(e.name===name&&(!code||e.code===code),'Unexpected rejection '+e.name+' '+e.code);return;}throw Error('Expected rejection');};
   const memory=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
@@ -1662,6 +1662,39 @@ try{
       }finally{root.remove();}
     }finally{if(!current.getStorageStatus().closed)await current.close();backend.close();}
   }
+  // An authenticated but app-invalid active vault remains locked. Only
+  // its exact encrypted envelope can be explicitly recovered.
+  {
+    const prefix='d33-locked-invalid-recovery';
+    const initialData={schema:2,text:'Synthetic unsupported future payload'};
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===2&&typeof d.text==='string'};
+    const strict={...options,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData});
+    const backend=await openIndexedVaultStorage({storagePrefix:prefix});
+    try{
+      const before=await backend.read(),marker=localStorage.getItem(prefix+':vault');
+      const observed=await inspectIndexedVaultLifecycle(options);
+      const args={...strict,password:pw,expectedLifecycle:observed};
+      await rejects(openIndexedVaultSession({...strict,password:pw}),'PayloadValidationError');
+      await rejects(exportInvalidIndexedVaultEnvelope({...args,password:'synthetic wrong password'}),'WrongPasswordError');
+      await rejects(exportInvalidIndexedVaultEnvelope({...args,validatePayload:options.validatePayload}),'Error');
+      await rejects(exportInvalidIndexedVaultEnvelope({...args,expectedLifecycle:{...observed,revision:crypto.randomUUID()}}),'StorageRevisionConflictError');
+      await rejects(exportInvalidIndexedVaultEnvelope({...args,expectedLifecycle:undefined}),'TypeError');
+      const aborted=new AbortController();aborted.abort();
+      await rejects(exportInvalidIndexedVaultEnvelope({...args,signal:aborted.signal}),'IndexedVaultStorageError','ABORTED');
+      const locked=await openIndexedVaultSession({...options,password:pw});
+      try{await rejects(exportInvalidIndexedVaultEnvelope(args),'SessionLockBusyError');}
+      finally{await locked.close();}
+      const recovered=await exportInvalidIndexedVaultEnvelope(args);
+      check(recovered.revision===before.revision&&recovered.text===before.snapshot.envelope,'locked recovery was not exact encrypted bytes');
+      check(Object.keys(recovered).sort().join(',')==='revision,text','locked recovery exposed other fields');
+      check(!recovered.text.includes(initialData.text),'locked recovery exposed plaintext');
+      check(JSON.stringify(await backend.read())===JSON.stringify(before)&&localStorage.getItem(prefix+':vault')===marker,'locked recovery modified durable state or marker');
+      const reopened=await openIndexedVaultSession({...options,password:pw});
+      try{check(JSON.stringify(reopened.getData())===JSON.stringify(initialData),'locked recovery lost data or retained a lock');}
+      finally{await reopened.close();}
+    }finally{backend.close();}
+  }
   // M3f.1: only the reversible reset-intent barrier, no erasure.
   {
     const prefix='d33-reset-intent',key=prefix+':vault',sibling='d33-reset-intent-other:vault';
@@ -2356,7 +2389,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
