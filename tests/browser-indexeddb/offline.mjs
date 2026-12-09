@@ -413,7 +413,9 @@ try{
   assert.equal(afterRestore.snapshot.deviceId,beforeRestore.snapshot.deviceId);
   assert.equal(JSON.parse(afterRestore.snapshot.sync).dirty,true);
   await reveal();
-  const merged={...expected,text:expected.text+' + Synthetic imported history',history:[...expected.history,{id:'synthetic-event-3',sequence:3,value:23}]};
+  // Core D28 owns this ledger; even two inputs without deletion history
+  // produce the explicit empty version-1 ledger during reconciliation.
+  const merged={...expected,text:expected.text+' + Synthetic imported history',history:[...expected.history,{id:'synthetic-event-3',sequence:3,value:23}],__pwaSync:{version:1,devices:{},deletions:{}}};
   const restored=await inspect(reopened);
   assert.deepEqual(restored.data,merged);assert.equal(restored.preference,'migration-kept');assert.equal(restored.marker,promoted.marker);
   await lock(reopened);await reopened.close();
