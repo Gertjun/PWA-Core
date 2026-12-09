@@ -2902,7 +2902,111 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  // H1 foundation: multiple independent authenticated D33 domains in
+  // one runtime. Synthetic role names only; not an app-specific shell.
+  {
+    const roles=['shared','personal-a','personal-b'];
+    const options=roles.map(role=>({storagePrefix:'d33-multi-'+role,password:'Synthetic distinct password '+role,
+      kdfIterations:100000,validatePayload:d=>d?.schema===1&&d.role===role&&Array.isArray(d.history)}));
+    const originalData=role=>({schema:1,role,history:[{id:role+'-event-1',value:1}],unknown:{keep:role}});
+    const captureLegacy=opts=>Object.fromEntries(['vault','sync','device','device-id'].map(suffix=>[suffix,localStorage.getItem(opts.storagePrefix+':'+suffix)]));
+    for(let i=0;i<roles.length;i++){
+      const opts=options[i],legacy=createVault(opts);
+      try{
+        await legacy.create(opts.password,originalData(roles[i]));
+        legacy.getDeviceId();
+        await legacy.setDeviceSettings({syntheticRole:roles[i],syntheticPath:roles[i]+'.json'});
+        await legacy.flush();
+      }finally{await legacy.dispose();}
+    }
+    const before=options.map(captureLegacy);
+    await initializeIndexedVault({...options[0],mode:'migrate'});
+    await initializeIndexedVault({...options[1],mode:'migrate'});
+    check(JSON.stringify(captureLegacy(options[2]))===JSON.stringify(before[2]),'unselected personal vault changed during migration');
+    check((await inspectIndexedVaultLifecycle(options[2])).state==='legacy','unselected personal vault migrated');
+    const readDurable=async opts=>{
+      const backend=await openIndexedVaultStorage({storagePrefix:opts.storagePrefix});
+      try{return await backend.read();}finally{backend.close();}
+    };
+    const migrated=await Promise.all(options.slice(0,2).map(readDurable));
+    for(let i=0;i<2;i++){
+      check(migrated[i].snapshot.envelope===before[i].vault&&migrated[i].snapshot.device===before[i].device&&
+        migrated[i].snapshot.sync===before[i].sync&&migrated[i].snapshot.deviceId===before[i]['device-id'],'domain migration lost exact snapshot');
+    }
+    await rejects(openIndexedVaultSession({...options[1],password:options[0].password}),'WrongPasswordError');
+    const shared=await openIndexedVaultSession(options[0]);
+    const personal=await openIndexedVaultSession(options[1]);
+    try{
+      check(shared.getData().role===roles[0]&&personal.getData().role===roles[1],'cross-domain plaintext');
+      check((await shared.getDeviceSettings()).syntheticRole===roles[0]&&(await personal.getDeviceSettings()).syntheticRole===roles[1],'cross-domain settings');
+      await rejects(openIndexedVaultSession(options[0]),'SessionLockBusyError');
+      await rejects(openIndexedVaultSession(options[1]),'SessionLockBusyError');
+      await rejects(openIndexedVaultSession(options[2]),'IndexedVaultStorageError','MIGRATION_STAGE');
+      const sharedHandle=shared.beginDataUpdate();
+      const sharedNext={...sharedHandle.data,history:[...sharedHandle.data.history,{id:'shared-event-2',value:2}]};
+      await rejects(personal.commitDataUpdate(sharedHandle,originalData(roles[1])),'StaleDataUpdateError');
+      check(JSON.stringify(await readDurable(options[1]))===JSON.stringify(migrated[1]),'foreign handle modified personal vault');
+      await shared.commitDataUpdate(sharedHandle,sharedNext);
+      const sharedAfter=await readDurable(options[0]);
+      check(sharedAfter.revision!==migrated[0].revision&&shared.getData().history.length===2,'shared commit not durable');
+      const personalHandle=personal.beginDataUpdate();
+      const personalNext={...personalHandle.data,history:[...personalHandle.data.history,{id:'personal-a-event-2',value:3}]};
+      const nativePut=IDBObjectStore.prototype.put;let quotaHits=0;
+      try{
+        IDBObjectStore.prototype.put=function(...args){
+          if(this.transaction.db.name==='pwa-core-vault:'+options[1].storagePrefix){
+            quotaHits++;throw new DOMException('Synthetic domain quota','QuotaExceededError');
+          }
+          return nativePut.apply(this,args);
+        };
+        await rejects(personal.commitDataUpdate(personalHandle,personalNext),'IndexedVaultStorageError','QUOTA');
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      check(quotaHits===1&&personal.getStorageStatus().pending&&personal.getStorageStatus().durableRevision===migrated[1].revision,'partial commit status lost');
+      check(JSON.stringify(await readDurable(options[1]))===JSON.stringify(migrated[1]),'failed personal write changed durable record');
+      check(JSON.stringify(await readDurable(options[0]))===JSON.stringify(sharedAfter)&&!shared.getStorageStatus().pending,'personal failure changed shared record');
+      await rejects(Promise.resolve().then(()=>personal.getData()),'IndexedVaultStorageError','PENDING');
+      await rejects(personal.close(),'IndexedVaultStorageError','PENDING');
+      let retryWrites=0;
+      try{
+        IDBObjectStore.prototype.put=function(...args){
+          if(this.transaction.db.name==='pwa-core-vault:'+options[1].storagePrefix)retryWrites++;
+          return nativePut.apply(this,args);
+        };
+        await personal.retryFlush();
+      }finally{IDBObjectStore.prototype.put=nativePut;}
+      check(retryWrites===1&&!personal.getStorageStatus().pending&&personal.getData().history.length===2,'personal explicit retry failed');
+      check(JSON.stringify(await readDurable(options[0]))===JSON.stringify(sharedAfter),'personal retry changed shared record');
+      check(JSON.stringify(captureLegacy(options[2]))===JSON.stringify(before[2])&&await readDurable(options[2])===null,'unselected domain modified');
+      const retired=personal.beginDataUpdate();
+      await personal.close();
+      await rejects(Promise.resolve().then(()=>personal.getData()),'IndexedVaultStorageError','SESSION_REQUIRED');
+      check(shared.getData().history.length===2,'closing personal session retired unrelated shared session');
+      const reopened=await openIndexedVaultSession(options[1]);
+      try{
+        await rejects(reopened.commitDataUpdate(retired,personalNext),'StaleDataUpdateError');
+        check(JSON.stringify(reopened.getData())===JSON.stringify(personalNext),'personal cold reopen lost exact content');
+        check((await reopened.getDeviceSettings()).syntheticRole===roles[1],'personal reopen lost settings');
+      }finally{await reopened.close();}
+    }finally{
+      if(!personal.getStorageStatus().closed){
+        if(personal.getStorageStatus().pending)await personal.retryFlush();
+        await personal.close();
+      }
+      await shared.close();
+    }
+    // A different explicitly authenticated role may now open its own
+    // namespace; no automatic migration or credential reuse for that role.
+    await initializeIndexedVault({...options[2],mode:'migrate'});
+    const third=await openIndexedVaultSession(options[2]);
+    const sharedReopen=await openIndexedVaultSession(options[0]);
+    try{
+      check(JSON.stringify(third.getData())===JSON.stringify(originalData(roles[2])),'third role original history lost');
+      check(sharedReopen.getData().history.length===2&&(await sharedReopen.getDeviceSettings()).syntheticRole===roles[0],'shared cold reopen lost content');
+      await rejects(openIndexedVaultSession({...options[1],password:options[2].password}),'WrongPasswordError');
+    }finally{await sharedReopen.close();await third.close();}
+    console.log('D33_MULTI_VAULT_FOUNDATION '+JSON.stringify({exactMigration:true,distinctAuth:true,independentLocks:true,foreignHandleRejected:true,partialCommitPreserved:true,pendingCloseRefused:true,explicitDomainRetry:true,retiredHandleRejected:true,unselectedUntouched:true,roleReopen:true}));
+  }
+  return {multiVaultFoundation:true,openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
