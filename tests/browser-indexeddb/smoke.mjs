@@ -58,6 +58,37 @@ try{
   await rejects(a.commit(null,{...small,envelope:JSON.stringify({...JSON.parse(small.envelope),plaintext:'forbidden'})}),'IndexedVaultStorageError','INVALID_RECORD');
   const initial=await a.commit(null,small);
   check(initial.state==='active'&&JSON.stringify(await b.read())===JSON.stringify(initial),'commit not visible');
+  // Native IDB already detaches returned snapshots. No additional read
+  // clone, but caller mutation cannot change the confirmed record.
+  const nativeClone=globalThis.structuredClone;let readClones=0;
+  try{
+    globalThis.structuredClone=function(value,...args){if(value?.envelope===small.envelope)readClones++;return nativeClone(value,...args);};
+    const detached=await b.read();detached.snapshot.sync='{"dirty":false}';detached.snapshot.envelope='corrupted caller copy';
+    check(JSON.stringify(await b.read())===JSON.stringify(initial),'read result aliased durable record');
+    check(readClones===0,'IDB read duplicated validated snapshot');
+  }finally{globalThis.structuredClone=nativeClone;}
+  // Invalid records injected at the native storage boundary, not via a
+  // deliberately invalid public write. Validation must still fail closed.
+  const corrupt=await openIndexedVaultStorage({storagePrefix:'d33-invalid-read',allowIsolated:true});
+  const corruptDb=await new Promise((ok,fail)=>{const r=indexedDB.open('pwa-core-vault:d33-invalid-read',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);});
+  try{
+    const inject=value=>new Promise((ok,fail)=>{const tx=corruptDb.transaction('vault-record','readwrite');tx.objectStore('vault-record').put(value,'current');tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);});
+    for(const invalid of [{...small,envelope:'{'},{...small,sync:'{"unexpected":true}'},{...small,deviceId:'invalid'},{...small,extra:true},{...small,device:'{}'}]){
+      await inject({...initial,snapshot:invalid});
+      await rejects(corrupt.read(),'IndexedVaultStorageError','INVALID_RECORD');
+      await rejects(corrupt.commit(initial.revision,small),'IndexedVaultStorageError','INVALID_RECORD');
+    }
+    await inject(initial);check(JSON.stringify(await corrupt.read())===JSON.stringify(initial),'valid record not readable after invalid cases');
+  }finally{corruptDb.close();corrupt.close();}
+  const callerSnapshot={...small};let writeClones=0;
+  const copyBoundary=await openIndexedVaultStorage({storagePrefix:'d33-write-copy',allowIsolated:true});
+  try{
+    globalThis.structuredClone=function(value,...args){if(value===callerSnapshot)writeClones++;return nativeClone(value,...args);};
+    const write=copyBoundary.commit(null,callerSnapshot);callerSnapshot.envelope='caller changed after submission';
+    const saved=await write;check(writeClones===1&&saved.snapshot.envelope===small.envelope,'write snapshot not defensively captured');
+    check((await copyBoundary.read()).snapshot.envelope===small.envelope,'caller mutation reached durable write');
+  }finally{globalThis.structuredClone=nativeClone;copyBoundary.close();}
+  console.log('D33_READ_COPY_BOUNDARY '+JSON.stringify({readClones,writeClones,invalidCases:5,detached:true}));
   const one={...small,sync:'{"dirty":true}'},two={...small,sync:'{"dirty":false}'};
   const race=await Promise.allSettled([a.commit(initial.revision,one),b.commit(initial.revision,two)]);
   check(race.filter(x=>x.status==='fulfilled').length===1&&race.filter(x=>x.status==='rejected'&&x.reason.name==='StorageRevisionConflictError').length===1,'CAS race not isolated');
