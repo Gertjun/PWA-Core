@@ -286,7 +286,7 @@ try{
   const backupPassword='Synthetic offline backup password';
   const backupJson=await seed.evaluate(async password=>{
    const {createVault}=await import('/js/core/vault-factory.js');
-   const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+   const m=new Map(),storage={get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
    const v=createVault({storagePrefix:'d33-offline-restore-source',kdfIterations:100000,storage,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
    try{
     await v.create(password,{schema:1,text:'Synthetic imported history',history:[{id:'synthetic-event-2',sequence:2,value:17},{id:'synthetic-event-3',sequence:3,value:23}]});
