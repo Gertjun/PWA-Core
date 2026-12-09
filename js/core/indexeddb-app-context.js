@@ -122,6 +122,16 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     get data(){scope();return session.getData();},
     update,
     flush:()=>enqueue(async owner=>{const result=await session.flush({signal:owner.signal});check(owner);return result;}),
+    // Compatibility on the current healthy context only. Pending recovery
+    // belongs to the revision-bound trusted shell, never a retired context.
+    retryStorage:()=>enqueue(async owner=>{
+      const status=session.getStorageStatus();
+      if(status.closed)throw denied();
+      if(status.blocked)throw new IndexedVaultStorageError('BLOCKED');
+      if(status.pending)throw new IndexedVaultStorageError('PENDING');
+      const result=await session.flush({signal:owner.signal});
+      check(owner);return result;
+    }),
     getStorageStatus:()=>{scope();return session.getStorageStatus();},
     get syncConfigured(){scope();return ui?.syncConfigured===true;},
     readSyncFile(path){return enqueue(async owner=>{

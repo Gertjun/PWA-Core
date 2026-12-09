@@ -45,7 +45,7 @@
     "js/core/device-pairing.js": "d3484a2b54b939133a6b8a84dc5492fc8a172dd1b9da9ca458c243b3b18aa199",
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
     "js/core/github.js": "970b1e0b1da88bd93c0ef3a4c3c2aea084403419271f4484a7ffba653e73ecb9",
-    "js/core/indexeddb-app-context.js": "c7c2a18e75b31466a2551a55cfd7fe4b2df7cbd1702c94bdd9f84f79a754c241",
+    "js/core/indexeddb-app-context.js": "53804de28d0e7a8d9d11380682c243c5714d350e6fbe251d065c66cae8abf276",
     "js/core/indexeddb-shell-host.js": "bcc87be9fdf199225c810e24ec852dad81558ff5e24df10fe47a09fc66d3fb5a",
     "js/core/indexeddb-update-handoff.js": "a4e75d5655e48ba04d06607138fa0acb3d9f04efda842655baa2740b2e7ef18c",
     "js/core/indexeddb-vault-session.js": "a82593a82305b288a876fe601a9f8d035912a2db0c51dcc51b4f1b26995fc007",

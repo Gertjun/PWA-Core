@@ -82,6 +82,8 @@ Aanvullende opslagcontractmethoden (vanaf de nog niet gepubliceerde Core-fix):
 
 De contracttests moeten controleren dat deze eigenschappen beschikbaar zijn en dat `update` de wijziging opslaat voordat de promise is afgerond.
 
+**D33 (opt-in IndexedDB, ontwikkelkandidaat):** de opdrachtgever heeft op 9 december 2026 de strengere sessiegrens voor `retryStorage()` geaccepteerd. Alleen een actuele gezonde context kan via de eigen queue de duurzame revisie bevestigen (`{ durableRevision }`, opaque token; geen fictieve numerieke legacyrevisie). Een gezonde bevestigde snapshot hoeft niet opnieuw geschreven te worden. Bij pending/blocked wordt toegang geweigerd en de bestaande fout-/intrekkingsroute gebruikt; de actuele vertrouwde shell verzorgt één expliciete pending-retry, zonder automatische reveal of mutatorretry. Retired/suspended context weigert ook late resultaten. De standaard localStorage-route blijft onveranderd; D33 is niet officieel gepubliceerd.
+
 ## 3. Opslag- en versleutelingscontract
 
 ### 3.1 Lokale opslag
