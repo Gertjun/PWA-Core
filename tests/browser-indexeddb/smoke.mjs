@@ -89,7 +89,52 @@ try{
     check((await copyBoundary.read()).snapshot.envelope===small.envelope,'caller mutation reached durable write');
   }finally{globalThis.structuredClone=nativeClone;copyBoundary.close();}
   console.log('D33_READ_COPY_BOUNDARY '+JSON.stringify({readClones,writeClones,invalidCases:5,detached:true}));
-  const one={...small,sync:'{"dirty":true}'},two={...small,sync:'{"dirty":false}'};
+  // M4: factory unavailable, synchronous open failure, and native
+  // blocked/abandoned upgrade. The injected version is solely a test
+  // seam to exercise actual IndexedDB events; production still opens v1.
+  const faultPrefix='d33-open-fault',faultName='pwa-core-vault:'+faultPrefix;
+  await rejects(openIndexedVaultStorage({storagePrefix:faultPrefix,indexedDB:null}),'IndexedVaultStorageError','UNAVAILABLE');
+  const failingFactory={open(){throw new DOMException('Synthetic refused open','SecurityError');}};
+  await rejects(openIndexedVaultStorage({storagePrefix:faultPrefix,indexedDB:failingFactory}),'IndexedVaultStorageError','OPEN');
+  // Lifecycle wrapper must release its lock even when opening throws.
+  await rejects(inspectIndexedVaultLifecycle({storagePrefix:faultPrefix,indexedDB:failingFactory}),'IndexedVaultStorageError','OPEN');
+  check((await inspectIndexedVaultLifecycle({storagePrefix:faultPrefix})).state==='empty','open failure retained exclusive session');
+  const faultBackend=await openIndexedVaultStorage({storagePrefix:faultPrefix,allowIsolated:true});
+  const faultRecord=await faultBackend.commit(null,small);faultBackend.close();
+  const nativeOpen=(version)=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open(faultName,version);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+  const heldDb=await nativeOpen(1);
+  let upgradeTerminal,blockedEvents=0;
+  const terminal=new Promise(resolve=>{upgradeTerminal=resolve;});
+  const blockedFactory={open(name,version){
+    check(name===faultName&&version===1,'unexpected open target');
+    const req=indexedDB.open(name,2);
+    req.addEventListener('blocked',()=>blockedEvents++);
+    req.addEventListener('error',()=>upgradeTerminal(req.error?.name));
+    req.addEventListener('success',()=>{req.result.close();upgradeTerminal('unexpected success');});
+    return req;
+  }};
+  try{
+    await rejects(openIndexedVaultStorage({storagePrefix:faultPrefix,indexedDB:blockedFactory,allowIsolated:true}),'IndexedVaultStorageError','BLOCKED');
+    check(blockedEvents===1,'native blocked event missing');
+  }finally{heldDb.close();}
+  check(await terminal==='AbortError','abandoned blocked upgrade not aborted');
+  const preserved=await openIndexedVaultStorage({storagePrefix:faultPrefix,allowIsolated:true});
+  check(JSON.stringify(await preserved.read())===JSON.stringify(faultRecord),'blocked open changed durable record');
+  preserved.close();
+  // A genuinely newer native DB must not silently downgrade or overwrite.
+  const newer=await nativeOpen(2);newer.close();
+  await rejects(openIndexedVaultStorage({storagePrefix:faultPrefix,allowIsolated:true}),'IndexedVaultStorageError','OPEN');
+  const verifyDb=await nativeOpen(2);
+  try{
+    const observed=await new Promise((resolve,reject)=>{
+      const tx=verifyDb.transaction('vault-record','readonly'),req=tx.objectStore('vault-record').get('current');
+      tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error);
+    });
+    check(JSON.stringify(observed)===JSON.stringify(faultRecord),'newer database refusal changed record');
+  }finally{verifyDb.close();}
+    const one={...small,sync:'{"dirty":true}'},two={...small,sync:'{"dirty":false}'};
   const race=await Promise.allSettled([a.commit(initial.revision,one),b.commit(initial.revision,two)]);
   check(race.filter(x=>x.status==='fulfilled').length===1&&race.filter(x=>x.status==='rejected'&&x.reason.name==='StorageRevisionConflictError').length===1,'CAS race not isolated');
   const current=await a.read(),winning=race.find(x=>x.status==='fulfilled').value;
@@ -2855,7 +2900,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

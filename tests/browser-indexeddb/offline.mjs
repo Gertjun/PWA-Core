@@ -520,5 +520,29 @@ try{
   assert.deepEqual(await inspect(finalPage),synced);assert.deepEqual(await readRecord(finalPage),finalSync);
   await lock(finalPage);assert.equal(requests,beforeSyncCold);
   console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:3,coldNetworkRequests:requests-beforeSyncCold}));
+  // Simulated eviction in this isolated synthetic profile, after closing
+  // the authenticated session. Keep the migration marker deliberately.
+  await finalPage.evaluate(()=>new Promise((resolve,reject)=>{
+   const req=indexedDB.deleteDatabase('pwa-core-vault:d33-offline-template');
+   req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);
+   req.onblocked=()=>reject(Error('Synthetic deletion unexpectedly blocked'));
+  }));
+  assert.equal(await finalPage.evaluate(()=>localStorage.getItem('d33-offline-template:vault')),synced.marker);
+  await finalPage.close();
+  const missingPage=await migrationContext.newPage();await missingPage.goto(origin+'/entry.html');await waitEntry(missingPage);
+  const missingMessage='De opslagtoestand is inconsistent. Er wordt niets automatisch vervangen.';
+  await missingPage.waitForFunction(message=>document.body.textContent.includes(message),missingMessage);
+  const forbidden='form[data-action=create],form[data-action=pair],form[data-action=pairResume],form[data-action=migrate],form[data-action=resume],form[data-action=open],#app-root';
+  assert.equal(await missingPage.locator(forbidden).count(),0);
+  assert.equal(await missingPage.evaluate(()=>globalThis.entryContext===undefined),true);
+  assert.equal(await readRecord(missingPage),null);
+  assert.equal(await missingPage.evaluate(()=>localStorage.getItem('d33-offline-template:vault')),synced.marker);
+  await missingPage.locator('[data-action=inspect]').click();
+  await missingPage.waitForFunction(message=>document.body.textContent.includes(message),missingMessage);
+  assert.equal(await missingPage.locator(forbidden).count(),0);
+  assert.equal(await readRecord(missingPage),null);
+  assert.equal(await missingPage.evaluate(()=>localStorage.getItem('d33-offline-template:vault')),synced.marker);
+  assert.equal(requests,beforeSyncCold);
+  console.log('D33_TEMPLATE_OFFLINE_MISSING_DB '+JSON.stringify({simulatedEviction:true,markerKept:true,noCreateOrPairOrOpen:true,noAppContext:true,noRecordCreated:true,explicitReinspectRefused:true,networkRequests:requests-beforeSyncCold}));
  }finally{await migrationContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
