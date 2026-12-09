@@ -714,7 +714,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
 // in the migration primitive remain authoritative.
 const actions=Object.freeze({"empty":["create","pair"],"legacy":["migrate"],"staged":["resume","pairResume"],"staged-marked":["resume","pairResume"],"active":["open"],"reset-intent":["cancelReset"],"reset-tombstone":["cleanupReset","create","pair"]});
 function createStartupCoordinator(operations){
-  let observation=null,busy=false,inspectionEpoch=0;
+  let observation=null,failedOpen=null,busy=false,inspectionEpoch=0;
   async function exclusive(operation){
     if(busy)throw new IndexedVaultStorageError('BUSY');
     busy=true;
@@ -722,7 +722,7 @@ function createStartupCoordinator(operations){
   }
   function inspect({signal}={}){
     return exclusive(async()=>{
-      observation=null;
+      observation=null;failedOpen=null;
       const epoch=++inspectionEpoch;
       const status=await operations.inspect(signal);
       if(epoch!==inspectionEpoch||signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
@@ -735,14 +735,26 @@ function createStartupCoordinator(operations){
   }
   function execute(offer,action,parameters={}){
     return exclusive(async()=>{
+      if(action==='recoverInvalid'){
+        if(!failedOpen||offer!==failedOpen)throw new StorageRevisionConflictError();
+        failedOpen=null;
+        if(parameters.signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
+        const {actions:ignored,...expected}=offer;
+        return operations.execute(action,parameters,Object.freeze(expected));
+      }
       if(!observation||offer!==observation)throw new StorageRevisionConflictError();
-      observation=null;
+      observation=null;failedOpen=null;
       if(!offer.actions.includes(action))throw new IndexedVaultStorageError('MIGRATION_STAGE');
-      const {actions:ignored,...expected}=offer;
-      return operations.execute(action,parameters,Object.freeze(expected));
+      const {actions:ignored,...expected}=offer,epoch=inspectionEpoch;
+      try{return await operations.execute(action,parameters,Object.freeze(expected));}
+      catch(error){
+        if(action==='open'&&error?.name==='PayloadValidationError'&&epoch===inspectionEpoch&&!parameters.signal?.aborted)
+          failedOpen=offer;
+        throw error;
+      }
     });
   }
-  const invalidate=()=>{observation=null;inspectionEpoch++;};
+  const invalidate=()=>{observation=null;failedOpen=null;inspectionEpoch++;};
   return Object.freeze({inspect,execute,invalidate});
 }
 
@@ -756,6 +768,7 @@ export function createIndexedVaultStartup({storagePrefix,kdfIterations,validateP
     execute(action,{password,authentication,initialData,input,pin,signal},expectedLifecycle){
       const base={...options,signal,expectedLifecycle};
       if(action==='open')return openIndexedVaultSession({...base,password,authentication});
+      if(action==='recoverInvalid')return exportInvalidIndexedVaultEnvelope({...base,password});
       if(action==='create')return initializeIndexedVault({...base,password,initialData,mode:'create'});
       if(action==='migrate'||action==='resume')return initializeIndexedVault({...base,password,mode:action});
       if(action==='pair'||action==='pairResume')return pairIndexedVault({...base,password,input,pin,mode:action==='pair'?'import':'resume'});

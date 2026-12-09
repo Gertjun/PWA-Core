@@ -1685,11 +1685,52 @@ try{
       const locked=await openIndexedVaultSession({...options,password:pw});
       try{await rejects(exportInvalidIndexedVaultEnvelope(args),'SessionLockBusyError');}
       finally{await locked.close();}
+      const startup=createIndexedVaultStartup(strict);
+      let offer=await startup.inspect();
+      await rejects(startup.execute(offer,'recoverInvalid',{password:pw}),'StorageRevisionConflictError');
+      await rejects(startup.execute(offer,'open',{password:pw}),'PayloadValidationError');
+      const direct=await startup.execute(offer,'recoverInvalid',{password:pw});
+      check(direct.text===before.snapshot.envelope,'startup recovery bytes differ');
+      await rejects(startup.execute(offer,'recoverInvalid',{password:pw}),'StorageRevisionConflictError');
+      offer=await startup.inspect();
+      await rejects(startup.execute(offer,'open',{password:pw}),'PayloadValidationError');
+      startup.invalidate();
+      await rejects(startup.execute(offer,'recoverInvalid',{password:pw}),'StorageRevisionConflictError');
       const recovered=await exportInvalidIndexedVaultEnvelope(args);
       check(recovered.revision===before.revision&&recovered.text===before.snapshot.envelope,'locked recovery was not exact encrypted bytes');
       check(Object.keys(recovered).sort().join(',')==='revision,text','locked recovery exposed other fields');
       check(!recovered.text.includes(initialData.text),'locked recovery exposed plaintext');
       check(JSON.stringify(await backend.read())===JSON.stringify(before)&&localStorage.getItem(prefix+':vault')===marker,'locked recovery modified durable state or marker');
+      const root=document.createElement('main');document.body.append(root);
+      const exports=[];
+      const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(strict),initialData:()=>({schema:1,text:''}),
+        render(){throw Error('invalid payload rendered');},saveRecovery:async(name,text)=>exports.push({name,text})});
+      const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Invalid recovery DOM timeout: '+stage);};
+      const submit=(action,password)=>{const form=root.querySelector('form[data-action='+action+']');form.elements.password.value=password;form.requestSubmit();return form;};
+      const rejectUnlock=async()=>{await host.start();submit('open',pw);await waitFor(()=>root.querySelector('form[data-action=recover-invalid]'),'rejected unlock');};
+      try{
+        await host.start();check(!root.querySelector('form[data-action=recover-invalid]'),'recovery offered before failure');
+        submit('open','wrong synthetic password');await waitFor(()=>root.querySelector('[data-action=inspect]'),'wrong password');
+        check(!root.querySelector('form[data-action=recover-invalid]'),'wrong password offered recovery');
+        await rejectUnlock();
+        const stale=root.querySelector('form[data-action=recover-invalid]');stale.elements.password.value=pw;
+        window.dispatchEvent(new Event('pagehide'));
+        check(!root.querySelector('form[data-action=recover-invalid]')&&stale.elements.password.value==='','privacy retained recovery form or password');
+        stale.dispatchEvent(new Event('submit',{cancelable:true}));window.dispatchEvent(new Event('pageshow'));
+        check(exports.length===0,'retired form exported');
+        await rejectUnlock();
+        root.querySelector('[data-action=cancel-invalid-recovery]').click();
+        check(!root.querySelector('form[data-action=recover-invalid]')&&exports.length===0,'cancel retained recovery');
+        await rejectUnlock();
+        submit('recover-invalid','wrong synthetic password');await waitFor(()=>root.querySelector('[data-action=inspect]'),'wrong recovery password');
+        check(exports.length===0,'wrong recovery password exported');
+        await rejectUnlock();
+        const submitted=submit('recover-invalid',pw);submitted.dispatchEvent(new Event('submit',{cancelable:true}));
+        await waitFor(()=>root.textContent.includes('Versleutelde herstelkopie aangeboden.'),'recovery export');
+        check(exports.length===1&&exports[0].text===before.snapshot.envelope,'wrong encrypted export or duplicate');
+        check(root.querySelector('section[aria-label="Applicatie"]').hidden&&!root.textContent.includes(initialData.text),'invalid vault exposed');
+        check(JSON.stringify(await backend.read())===JSON.stringify(before)&&localStorage.getItem(prefix+':vault')===marker,'UI recovery changed record');
+      }finally{await host.dispose();root.remove();}
       const reopened=await openIndexedVaultSession({...options,password:pw});
       try{check(JSON.stringify(reopened.getData())===JSON.stringify(initialData),'locked recovery lost data or retained a lock');}
       finally{await reopened.close();}
@@ -2389,7 +2430,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

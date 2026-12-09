@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: eenmalige, opnieuw wachtwoord-geauthenticeerde herstelinterface na afgewezen lokale payload; privacy-intrekking en behoud van oorspronkelijke opslag.
 - D33: afzonderlijke vergrendelde herstelprimitief voor wachtwoord-geauthenticeerde, ontsleutelbare maar app-ongeldige actieve IndexedDB-kluizen; uitsluitend exacte versleutelde envelop, geen sessie of write; UI nog niet aangesloten.
 
 - D33: expliciete lokale appmigratie vóór eerste reveal, behoud van vooraf vastgelegde verwijderhistorie en één gevalideerde kandidaatcommit; nieuwere schema's blokkeren.

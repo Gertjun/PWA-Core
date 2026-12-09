@@ -1179,6 +1179,25 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
     return {input,element:h('label',{class:'field'},h('span',{},label),input)};
   }
+  // A fresh password and an explicit, one-use action are required after
+  // a rejected unlock. Never expose a session or offer replacement/reset.
+  function showInvalidRecovery(current){
+    auth.hidden=false;
+    const password=field('Kluiswachtwoord','password','password',{required:true,autocomplete:'current-password'});
+    const form=h('form',{class:'stack',dataset:{action:'recover-invalid'}},password.element,
+      h('button',{type:'submit',class:'btn btn-primary'},'Versleutelde herstelkopie aanbieden'));
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(busy||offer!==current||!canShow()||!form.isConnected)return;
+      const value=password.input.value;password.input.value='';
+      if(!value)return;
+      void execute(current,'recoverInvalid',{password:value});
+    });
+    replaceAuth(h('p',{},'De app kan deze kluisinhoud niet veilig openen. De bestaande kluis blijft ongewijzigd. Je kunt bewust een versleutelde herstelkopie bewaren met je kluiswachtwoord.'),form,
+      button('Annuleren','cancel-invalid-recovery',()=>{
+        if(offer===current&&canShow()){invalidate();idleMessage();}
+      }));
+  }
   function showOffer(current,incoming){
     auth.hidden=false;replaceAuth(h('p',{},descriptions[current.state]));
     const pairAction=current.actions.find(action=>action==='pair'||action==='pairResume');
@@ -1244,7 +1263,15 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const input={...params,signal:controller.signal};
       if(action==='create')input.initialData=initialData();
       const result=await startup.execute(current,action,input);
-      if(action==='open'){
+      if(action==='recoverInvalid'){
+        if(started===epoch&&!controller.signal.aborted&&canShow()){
+          await saveRecovery('kluis-herstel.json',result.text);
+          if(started===epoch&&!controller.signal.aborted&&canShow()){
+            idleMessage();
+            notice.textContent='Versleutelde herstelkopie aangeboden. Controleer zelf of je die hebt opgeslagen. De oorspronkelijke kluis blijft ongewijzigd.';
+          }
+        }
+      }else if(action==='open'){
         // Retain a late session until close succeeds; never reveal it.
         attach(result);
         if(started!==epoch||controller.signal.aborted||!canShow()){
@@ -1268,7 +1295,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           }
         }
       }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
-    }catch(error){if(started===epoch&&canShow()){idleMessage();fail(error);}}
+    }catch(error){
+      if(started===epoch&&!controller.signal.aborted&&canShow()){
+        if(action==='open'&&error?.name==='PayloadValidationError'){
+          offer=current;showInvalidRecovery(current);
+        }else{idleMessage();fail(error);}
+      }
+    }
     finally{if(attempt===controller)attempt=null;finishBusy();}
     if(session&&!closing&&started===epoch&&!controller.signal.aborted&&canShow()){
       if(syncLifecycle&&syncConfigured&&navigator.onLine)await syncAction(true);
