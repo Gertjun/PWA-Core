@@ -49,7 +49,7 @@
     "js/core/indexeddb-app-context.js": "25c53e2d55a5eee1c001121ed519965504e11333d6efddf0bbaee3c37efd4204",
     "js/core/indexeddb-shell-entry.js": "428e216a2fe9eb3a28ebe2f99714d59146d54b9a5c683d9d966b678929bebfb0",
     "js/core/indexeddb-shell-host.js": "a1d866fd7cc4a0c4c1fdd3ddd7287c14531c6669c224432c5d12fc0ee7eb9809",
-    "js/core/indexeddb-update-handoff.js": "9c308fcaba229b78e7c3b4e15f046baf499903e8cf745ee6cf9f6eb1fe578af7",
+    "js/core/indexeddb-update-handoff.js": "5c74bee6e4ba396b889222f861675fc6e68c6aad1aff1d79ed2576b4038bc7af",
     "js/core/indexeddb-vault-session.js": "b4476f412017f2f702297b0d1c640d8ac8f2673fddccddf63dddcb8a1f571dd5",
     "js/core/indexeddb-vault-storage.js": "952e7756290119233fcc6329dd174dc8076a0e884047b299e0f441ee053c47b5",
     "js/core/nav.js": "af23261a81d2b63c55531312d24e60f52441cb8b7ef9ee61f316cdb5817e5671",

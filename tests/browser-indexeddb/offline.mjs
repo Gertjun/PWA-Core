@@ -36,10 +36,14 @@ const options={storagePrefix:'d33-offline-cold-start',password:'Synthetic offlin
 globalThis.fixture={api,options};
 `;
 let requests=0;
+const requestPaths=[];
 const server=createServer(async(req,res)=>{
  requests++;
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  // Only static synthetic fixture resource classes; never log URL query,
+  // request contents or credentials.
+  requestPaths.push(assets.includes(path)||path==='/sw.js'||path==='/favicon.ico'?path:'<unexpected resource>');
   let body,type;
   if(path==='/'){body=html;type='text/html';}
   else if(path==='/sw.js'){body=sw;type='text/javascript';}
@@ -128,6 +132,14 @@ try{
  // M4 evidence preparation: the actual Template entry, not only a
  // raw session, must cold-start from the verified worker while offline.
  const appContext=await browser.newContext({serviceWorkers:'allow'});
+ await appContext.addInitScript(()=>{
+  globalThis.offlineRegistrations=0;
+  const register=ServiceWorkerContainer.prototype.register;
+  ServiceWorkerContainer.prototype.register=function(...args){
+   if(navigator.onLine===false)globalThis.offlineRegistrations++;
+   return register.apply(this,args);
+  };
+ });
  const pw='Synthetic offline template password';
  async function waitEntry(page){
   await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
@@ -160,7 +172,7 @@ try{
   await appContext.setOffline(true);
   const beforeTemplate=requests;
   const reopened=await appContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
-  assert.deepEqual(await reopened.evaluate(()=>({online:navigator.onLine,controlled:!!navigator.serviceWorker.controller,privateDOM:!!document.querySelector('#app-root')})),{online:false,controlled:true,privateDOM:false});
+  assert.deepEqual(await reopened.evaluate(()=>({online:navigator.onLine,controlled:!!navigator.serviceWorker.controller,privateDOM:!!document.querySelector('#app-root'),offlineRegistrations:globalThis.offlineRegistrations})),{online:false,controlled:true,privateDOM:false,offlineRegistrations:0});
   await unlock(reopened);
   const observed=await reopened.evaluate(async()=>{
    const ctx=globalThis.entryContext;
@@ -187,7 +199,8 @@ try{
    preference:(await globalThis.entryContext.getAppDeviceSettings()).fixturePreference})),
    {revision:offlineCommit.revision,text:'Synthetic offline template second edit',preference:'offline-kept'});
   await lock(last);
-  assert.equal(requests,beforeTemplate,'Unexpected network request during Template offline cold start');
+  assert.equal(await last.evaluate(()=>globalThis.offlineRegistrations),0);
+  assert.equal(requests,beforeTemplate,'Unexpected network request during Template offline cold start: '+JSON.stringify(requestPaths.slice(beforeTemplate)));
   console.log('D33_TEMPLATE_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:initial.assets,
    networkRequests:requests-beforeTemplate,durableReopen:true,appSettings:true,offlineMutation:true,privacyRetirement:true,secondColdReopen:true}));
  }finally{await appContext.close();}

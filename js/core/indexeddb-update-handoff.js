@@ -200,8 +200,21 @@ export async function registerIndexedVaultUpdates({host,banner,button,status,ver
   serviceWorker.addEventListener('controllerchange',onControllerChange);
   serviceWorker.addEventListener('message',onMessage);
   button.addEventListener('click',onClick);
-  try{registration=await serviceWorker.register(scriptURL);}
-  catch{dispose();status.textContent='Service worker registreren mislukt.';banner.hidden=false;
+  try{
+    if(globalThis.navigator?.onLine===false){
+      // A cold offline document may use only the already controlling
+      // registration. register() can initiate a script update fetch even
+      // when this document is offline. No registration/network fallback.
+      const controller=serviceWorker.controller;
+      const expected=new URL(scriptURL,globalThis.document?.baseURI??globalThis.location?.href).href;
+      const existing=await serviceWorker.getRegistration();
+      if(!controller||controller!==serviceWorker.controller||existing?.active!==controller||
+        controller.state!=='activated'||controller.scriptURL!==expected)
+        throw new Error('Geen passende bestaande service worker.');
+      registration=existing;
+    }else registration=await serviceWorker.register(scriptURL);
+  }
+  catch{dispose();status.textContent='Service worker registreren of offline bevestigen mislukt.';banner.hidden=false;
     return Object.freeze({registration:null,startVerified:async()=>false,checkForUpdate:async()=> 'unavailable',dispose});}
   registration.addEventListener('updatefound',updateFound);
   watch(registration.installing);watch(registration.waiting);requestVersion();refresh();

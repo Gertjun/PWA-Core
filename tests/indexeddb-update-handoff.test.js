@@ -152,3 +152,35 @@ test('controller change, disposal and unavailable registration prevent startup',
  const failed=await registerIndexedVaultUpdates(g.options);
  assert.equal(await failed.startVerified(),false);assert.equal(starts,0);
 });
+
+test('offline entry reuses only the exact existing active controller; never registers',async()=>{
+ const {registerIndexedVaultUpdates}=await import('../js/core/indexeddb-update-handoff.js');
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:false}});
+ const scriptURL='https://fixture.invalid/sw.js';
+ try{
+  for(const scenario of ['valid','missing','wrong-script','changed','wrong-active','not-active']){
+   const f=bindingFixture();let starts=0,registers=0,lookups=0;
+   f.options.host.start=async()=>{starts++;};
+   f.sw.register=async()=>{registers++;throw Error('offline register called');};
+   f.old.scriptURL=scenario==='wrong-script'?'https://fixture.invalid/other.js':scriptURL;
+   f.old.state=scenario==='not-active'?'activating':'activated';
+   f.change(f.old);f.registration.active=scenario==='wrong-active'?f.worker:f.old;
+   f.sw.getRegistration=async()=>{
+    lookups++;
+    if(scenario==='changed')f.change(f.worker);
+    return scenario==='missing'?undefined:f.registration;
+   };
+   const b=await registerIndexedVaultUpdates({...f.options,scriptURL});
+   try{
+    assert.equal(registers,0);assert.equal(lookups,1);
+    const pending=b.startVerified({timeoutMs:1000});
+    versionMessage(f.sw,f.old,'1');
+    assert.equal(await pending,scenario==='valid');
+    assert.equal(starts,scenario==='valid'?1:0);
+   }finally{b.dispose();}
+  }
+ }finally{
+  if(descriptor)Object.defineProperty(globalThis,'navigator',descriptor);else delete globalThis.navigator;
+ }
+});
