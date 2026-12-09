@@ -14,7 +14,13 @@ const template=await readFile('tests/browser-pairing/index.html','utf8');
 const entryConfig=`export const APP={name:'Synthetic offline entry',version:'1.0.0',vaultStorageBackend:'indexedDB',
  storagePrefix:'d33-offline-template',kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,
  syncDelaySeconds:20,syncDetails:true,defaultBranch:'main',defaultDataPath:'fixture.json',
- validatePayload:d=>d?.schema===1&&typeof d.text==='string'};`;
+ validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+if(globalThis.fixtureRestorePreview){
+ APP.restoreMode='merge';
+ APP.reconcilePayload=(current,incoming)=>({...current,text:current.text+' + '+incoming.text,
+  history:[...(current.history??[]),...(incoming.history??[]).filter(event=>!(current.history??[]).some(existing=>existing.id===event.id))]});
+ APP.summarizeRestore=(current,incoming,candidate)=>[{label:'Aantal historische events',value:candidate.history.length}];
+}`;
 const entryApp=`export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
  initialData:()=>({schema:1,text:'Synthetic offline template initial'}),migrate:d=>d,merge:(a,b)=>a,
  render(root,ctx){globalThis.entryContext=ctx;const text=ctx.data.text;root.textContent=text.length>100000?'Synthetic capacity '+text.length+' chars':text;}};`;
@@ -259,6 +265,7 @@ try{
  // localStorage vault. No migration helper is invoked directly: the
  // normal verified candidate entry owns the explicit migration offer.
  const migrationContext=await browser.newContext({serviceWorkers:'allow'});
+ await migrationContext.addInitScript(()=>{globalThis.fixtureRestorePreview=true;});
  try{
   const seed=await migrationContext.newPage();await seed.goto(origin+'/');
   await seed.waitForFunction(()=>!!globalThis.fixture);
@@ -276,6 +283,16 @@ try{
    }finally{await v.dispose();}
   },pw);
   assert.ok(legacy.vault&&legacy.sync&&legacy.device&&legacy['device-id']);
+  const backupPassword='Synthetic offline backup password';
+  const backupJson=await seed.evaluate(async password=>{
+   const {createVault}=await import('/js/core/vault-factory.js');
+   const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+   const v=createVault({storagePrefix:'d33-offline-restore-source',kdfIterations:100000,storage,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+   try{
+    await v.create(password,{schema:1,text:'Synthetic imported history',history:[{id:'synthetic-event-2',sequence:2,value:17},{id:'synthetic-event-3',sequence:3,value:23}]});
+    return JSON.stringify(v.getEnvelope());
+   }finally{await v.dispose();}
+  },backupPassword);
   await seed.close();
   await migrationContext.setOffline(true);
   const beforeMigration=requests;
@@ -323,8 +340,87 @@ try{
   const reopened=await migrationContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
   assert.equal(await reopened.locator('form[data-action=migrate],form[data-action=create],#app-root').count(),0);
   await unlock(reopened);assert.deepEqual(await inspect(reopened),opened);
-  await lock(reopened);
   assert.equal(requests,beforeMigration,'Unexpected network request during legacy migration: '+JSON.stringify(requestPaths.slice(beforeMigration)));
   console.log('D33_TEMPLATE_OFFLINE_MIGRATION '+JSON.stringify({wrongPasswordPreservedSource:true,explicitMigration:true,exactEncryptedSnapshot:true,legacyMarkerRefused:true,historyAndUnknownFieldsKept:true,deviceSettingsKept:true,coldReopen:true,networkRequests:requests-beforeMigration}));
+  // D30 through the same normal entry after migration, with actual encrypted
+  // backup, explicit preview, cancellation, privacy retirement and failed put.
+  const readRecord=page=>page.evaluate(async()=>{
+   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
+   const backend=await openIndexedVaultStorage({storagePrefix:'d33-offline-template'});
+   try{return await backend.read();}finally{backend.close();}
+  });
+  const beforeRestore=await readRecord(reopened);
+  async function prepare(password){
+   await reopened.evaluate(()=>globalThis.entryContext.openSettings('backup'));
+   await reopened.locator('[data-action=backup-restore]').click();
+   const form=reopened.locator('form[data-action=prepare-restore-preview]');
+   await form.locator('[name=restoreFile]').setInputFiles({name:'synthetic-encrypted-backup.json',mimeType:'application/json',buffer:Buffer.from(backupJson)});
+   await form.locator('[name=restorePassword]').fill(password);
+   await form.locator('button[type=submit]').click();
+  }
+  async function reveal(){
+   await reopened.locator('[data-action=reveal]').click();
+   await reopened.locator('#app-root').waitFor();
+  }
+  const confirm=reopened.locator('[data-action=confirm-restore-preview]');
+  await prepare('Synthetic incorrect backup password');
+  await reopened.waitForFunction(()=>document.body.textContent.includes('Het wachtwoord is onjuist.'));
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await reveal();
+  await prepare(backupPassword);await confirm.waitFor();
+  assert.equal(await reopened.locator('#app-root').count(),0);
+  assert.equal(await reopened.locator('dl dd').textContent(),'3');
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await confirm.evaluate(el=>{globalThis.retiredRestore=el;});
+  await reopened.locator('[data-action=cancel-restore-preview]').click();
+  await reopened.evaluate(()=>globalThis.retiredRestore.click());
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await reveal();
+  await prepare(backupPassword);await confirm.waitFor();
+  await confirm.evaluate(el=>{globalThis.retiredRestore=el;window.dispatchEvent(new Event('pagehide'));});
+  assert.equal(await confirm.count(),0);assert.equal(await reopened.locator('#app-root').count(),0);
+  await reopened.evaluate(()=>{globalThis.retiredRestore.click();window.dispatchEvent(new Event('pageshow'));});
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await reopened.locator('#app-root').waitFor();
+  await prepare(backupPassword);await confirm.waitFor();
+  await reopened.evaluate(()=>{
+   globalThis.nativeRestorePut=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
+   globalThis.retiredRestore=document.querySelector('[data-action=confirm-restore-preview]');
+   globalThis.retiredRestore.click();globalThis.retiredRestore.click();
+  });
+  try{await reopened.locator('[data-action=retry-storage]').waitFor();}
+  finally{await reopened.evaluate(()=>{IDBObjectStore.prototype.put=globalThis.nativeRestorePut;});}
+  assert.equal(await reopened.locator('#app-root').count(),0);
+  assert.equal(await reopened.evaluate(()=>document.body.textContent.includes('Back-up lokaal samengevoegd.')),false);
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await reopened.evaluate(()=>globalThis.retiredRestore.click());
+  assert.deepEqual(await readRecord(reopened),beforeRestore);
+  await reopened.evaluate(()=>{
+   globalThis.retryWrites=0;globalThis.nativeRestorePut=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(...args){globalThis.retryWrites++;return globalThis.nativeRestorePut.apply(this,args);};
+   const retry=document.querySelector('[data-action=retry-storage]');retry.click();retry.click();
+  });
+  try{await reopened.waitForFunction(()=>document.body.textContent.includes('Opslag bevestigd.'));}
+  finally{await reopened.evaluate(()=>{IDBObjectStore.prototype.put=globalThis.nativeRestorePut;});}
+  assert.equal(await reopened.evaluate(()=>globalThis.retryWrites),1);
+  assert.equal(await reopened.locator('#app-root').count(),0);
+  const afterRestore=await readRecord(reopened);
+  assert.notEqual(afterRestore.revision,beforeRestore.revision);
+  assert.equal(afterRestore.migrationId,beforeRestore.migrationId);
+  assert.deepEqual(JSON.parse(afterRestore.snapshot.envelope).wrappedKey,JSON.parse(beforeRestore.snapshot.envelope).wrappedKey);
+  assert.equal(afterRestore.snapshot.device,beforeRestore.snapshot.device);
+  assert.equal(afterRestore.snapshot.deviceId,beforeRestore.snapshot.deviceId);
+  assert.equal(JSON.parse(afterRestore.snapshot.sync).dirty,true);
+  await reveal();
+  const merged={...expected,text:expected.text+' + Synthetic imported history',history:[...expected.history,{id:'synthetic-event-3',sequence:3,value:23}]};
+  const restored=await inspect(reopened);
+  assert.deepEqual(restored.data,merged);assert.equal(restored.preference,'migration-kept');assert.equal(restored.marker,promoted.marker);
+  await lock(reopened);await reopened.close();
+  const lastRestore=await migrationContext.newPage();await lastRestore.goto(origin+'/entry.html');await waitEntry(lastRestore);await unlock(lastRestore);
+  assert.deepEqual(await inspect(lastRestore),restored);
+  await lock(lastRestore);
+  assert.equal(requests,beforeMigration,'Unexpected network request during offline restore: '+JSON.stringify(requestPaths.slice(beforeMigration)));
+  console.log('D33_TEMPLATE_OFFLINE_RESTORE '+JSON.stringify({wrongPasswordNoWrite:true,previewNoWrite:true,cancelNoWrite:true,privacyRetired:true,quotaPreservedRecord:true,oneExplicitRetry:true,wrappedKeyKept:true,historyUnion:true,settingsKept:true,coldReopen:true,networkRequests:requests-beforeMigration}));
  }finally{await migrationContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

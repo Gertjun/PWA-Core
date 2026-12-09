@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15: [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 9 december 2026: M4.1 exact `8a092bf6c5e4d35f224dbfc90f492a601e40d595` / tree `f72bac5844d2bf068a03ef63fc7fb7f7ca1a48ce`, [CI 48382880171](https://github.com/Gertjun/PWA-Core/actions/runs/48382880171), job 148585388190 success: 257/257 Node, vier Chromium-suites, normale offline entry 4.197.132 en 44.365.729 B exact en durable, 0 netwerkrequests. M4.2 normale-entry legacy-migratieproef toegevoegd, exacte CI vereist. Grouped/static/fallback, publieke entry, resterend M4/M5 en fysieke platformacceptatie open. Geen officiële release of appactivering.
+- D33 / PT-D15: [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 9 december 2026: M4.2 exact `149257563b39f34ba5a32608baeb7784ab8f6b4d` / tree `87e6244b4824bc3671f5d80558d2c8540b804f43`, [CI 48383616983](https://github.com/Gertjun/PWA-Core/actions/runs/48383616983), job 148588015443 success: 257/257 Node, vier Chromium-suites, integrale offline capaciteit en legacy-migratie exact. M4.3 D30-herstel/quotaproef toegevoegd, exacte CI vereist. Grouped/static/fallback, publieke entry, resterend M4/M5 en fysieke platformacceptatie open. Geen officiële release of appactivering.
 
 ## Principes
 
