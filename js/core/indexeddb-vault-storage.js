@@ -16,7 +16,8 @@ export class IndexedVaultStorageError extends Error {
 const storageError=(error,code='TRANSACTION')=>error instanceof StorageRevisionConflictError||error instanceof IndexedVaultStorageError?error:new IndexedVaultStorageError(error?.name==='QuotaExceededError'?'QUOTA':code,error);
 function requireValue(ok){if(!ok)throw new IndexedVaultStorageError('INVALID_RECORD');}
 function parse(raw){try{return JSON.parse(raw);}catch{throw new IndexedVaultStorageError('INVALID_RECORD');}}
-function validateSnapshot(s){
+function checkedSnapshot(value){
+  const s=structuredClone(value);
   requireValue(exact(s,['envelope','sync','device','deviceId'])&&typeof s.envelope==='string');
   const e=parse(s.envelope);
   requireValue(exact(e,['format','version','kdf','wrappedKey','payload','updatedAt'])&&e.format==='pwa-vault'&&e.version===1&&
@@ -32,8 +33,6 @@ function validateSnapshot(s){
   }
   return s;
 }
-// Caller-owned write/staging snapshots still need a defensive copy.
-function checkedSnapshot(value){return validateSnapshot(structuredClone(value));}
 function checkedRecord(value){
   if(value===undefined)return null;
   if(value?.state==='reset-tombstone'){
@@ -53,9 +52,7 @@ function checkedRecord(value){
     (value.state!=='staged'||value.migrationId===value.revision)&&
     ['isolated','legacy','fresh'].includes(value.sourceKind)&&
     (value.sourceKind==='isolated'?(value.migrationId===null&&value.state==='active'):value.migrationId!==null));
-  // IDB get() has already deserialized a detached record. Validate every
-  // field without cloning the ciphertext a second time just to discard it.
-  validateSnapshot(value.snapshot);
+  checkedSnapshot(value.snapshot);
   return value;
 }
 const sameSnapshot=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;

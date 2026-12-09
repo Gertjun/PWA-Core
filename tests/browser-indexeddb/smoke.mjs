@@ -60,14 +60,14 @@ try{
   await rejects(a.commit(null,{...small,envelope:JSON.stringify({...JSON.parse(small.envelope),plaintext:'forbidden'})}),'IndexedVaultStorageError','INVALID_RECORD');
   const initial=await a.commit(null,small);
   check(initial.state==='active'&&JSON.stringify(await b.read())===JSON.stringify(initial),'commit not visible');
-  // Native IDB already detaches returned snapshots. No additional read
-  // clone, but caller mutation cannot change the confirmed record.
+  // Retain isolation and instrument the restored baseline read clone.
+  // M4.7 rejected the experimental read-copy optimization on stress RSS.
   const nativeClone=globalThis.structuredClone;let readClones=0;
   try{
     globalThis.structuredClone=function(value,...args){if(value?.envelope===small.envelope)readClones++;return nativeClone(value,...args);};
     const detached=await b.read();detached.snapshot.sync='{"dirty":false}';detached.snapshot.envelope='corrupted caller copy';
     check(JSON.stringify(await b.read())===JSON.stringify(initial),'read result aliased durable record');
-    check(readClones===0,'IDB read duplicated validated snapshot');
+    check(readClones===2,'restored baseline did not validate both reads with its original copy');
   }finally{globalThis.structuredClone=nativeClone;}
   // Invalid records injected at the native storage boundary, not via a
   // deliberately invalid public write. Validation must still fail closed.
@@ -2956,25 +2956,25 @@ try{
 
 // M4.7: controlled paired browser-process characterization of the read-copy
 // optimization. No production data, no runtime toggle or changed performance
-// acceptance threshold. Reconstruct the one older module for this test only.
+// acceptance threshold. Reconstruct the rejected experimental module for this test only.
 if(process.platform!=='linux'){
  console.log('D33_MEMORY_COMPARISON '+JSON.stringify({status:'NOT RUN',reason:'Linux procfs measurement required'}));
 }else{
  const storagePath='/js/core/indexeddb-vault-storage.js';
- const candidateSource=await readFile('.'+storagePath,'utf8');
+ const baselineSource=await readFile('.'+storagePath,'utf8');
  const digest=source=>createHash('sha256').update(source,'utf8').digest('hex');
  const oldHash='952e7756290119233fcc6329dd174dc8076a0e884047b299e0f441ee053c47b5';
  const newHash='afea6e8408393a5d7aa08bfdcf36fb788af21e1ca73eb4cbf685297ae3112601';
- assert.equal(digest(candidateSource),newHash,'memory candidate source drift');
- let baselineSource=candidateSource;
- function reverseOnce(before,after){
-  assert.equal(baselineSource.split(before).length,2,'memory baseline anchor drift');
-  baselineSource=baselineSource.replace(before,after);
+ assert.equal(digest(baselineSource),oldHash,'memory baseline source drift');
+ let candidateSource=baselineSource;
+ function experimentOnce(before,after){
+  assert.equal(candidateSource.split(before).length,2,'memory experiment anchor drift');
+  candidateSource=candidateSource.replace(before,after);
  }
- reverseOnce('function validateSnapshot(s){','function checkedSnapshot(value){\n  const s=structuredClone(value);');
- reverseOnce('// Caller-owned write/staging snapshots still need a defensive copy.\nfunction checkedSnapshot(value){return validateSnapshot(structuredClone(value));}\n','');
- reverseOnce('  // IDB get() has already deserialized a detached record. Validate every\n  // field without cloning the ciphertext a second time just to discard it.\n  validateSnapshot(value.snapshot);','  checkedSnapshot(value.snapshot);');
- assert.equal(digest(baselineSource),oldHash,'memory baseline source is not exact');
+ experimentOnce('function checkedSnapshot(value){\n  const s=structuredClone(value);','function validateSnapshot(s){');
+ experimentOnce('  return s;\n}\nfunction checkedRecord(value){','  return s;\n}\n// Caller-owned write/staging snapshots still need a defensive copy.\nfunction checkedSnapshot(value){return validateSnapshot(structuredClone(value));}\nfunction checkedRecord(value){');
+ experimentOnce('  checkedSnapshot(value.snapshot);','  // IDB get() has already deserialized a detached record. Validate every\n  // field without cloning the ciphertext a second time just to discard it.\n  validateSnapshot(value.snapshot);');
+ assert.equal(digest(candidateSource),newHash,'memory experiment source is not exact');
  const variants={baseline:baselineSource,candidate:candidateSource};
  const rendererIds=async cdp=>(await cdp.send('SystemInfo.getProcessInfo')).processInfo.filter(p=>p.type==='renderer').map(p=>p.id).sort((a,b)=>a-b);
  async function sample(ids){
@@ -3066,7 +3066,7 @@ if(process.platform!=='linux'){
  const trials=[];
  for(const size of [4197132,44365729]){
   for(let repeat=0;repeat<3;repeat++){
-   for(const variant of repeat%2===0?['baseline','candidate']:['candidate','baseline']){
+   for(const variant of repeat%2===0?['candidate','baseline']:['baseline','candidate']){
     trials.push(await trial(variant,size,repeat+1));
    }
   }
