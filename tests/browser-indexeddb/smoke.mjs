@@ -3006,7 +3006,149 @@ try{
     }finally{await sharedReopen.close();await third.close();}
     console.log('D33_MULTI_VAULT_FOUNDATION '+JSON.stringify({exactMigration:true,distinctAuth:true,independentLocks:true,foreignHandleRejected:true,partialCommitPreserved:true,pendingCloseRefused:true,explicitDomainRetry:true,retiredHandleRejected:true,unselectedUntouched:true,roleReopen:true}));
   }
-  return {multiVaultFoundation:true,openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  // H1 integral feasibility fixture: actual Core primitives, test-only
+  // orchestration. This is not a production group coordinator or bundle API.
+  {
+    const c=await import('/js/core/crypto.js');
+    const {createFullPairingCode,openFullPairingCode,assertPairingNotUsed}=await import('/js/core/pair.js');
+    const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+    const {createClient}=await import('/js/core/github.js');
+    const ids=['shared','personal-a','personal-b'];
+    const domains=ids.map(id=>({id,storagePrefix:'d33-h1-integral-'+id,kdfIterations:100000,
+      password:'Synthetic H1 password '+id,
+      validatePayload:d=>d?.schema===1&&d.domain===id&&d.workspace==='synthetic-workspace'&&Array.isArray(d.history),
+      github:{owner:'fixture-only',repo:'never-real',branch:'main',path:'synthetic-workspace/'+id+'.json',token:'synthetic-only'}}));
+    const sources=[];
+    for(const d of domains){
+      const vault=createVault({...d,storagePrefix:d.storagePrefix+'-source',storage:memory()});
+      await vault.create(d.password,{schema:1,domain:d.id,workspace:'synthetic-workspace',history:[{id:d.id+'-1',value:1}],unknown:{keep:true}});
+      sources.push({vault,envelope:vault.getEnvelope(),key:vault.getDataKey(),data:vault.getData()});
+    }
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const read=async d=>{const b=await openIndexedVaultStorage({storagePrefix:d.storagePrefix});try{return await b.read();}finally{b.close();}};
+    const sourceKeys=domains.map(d=>d.storagePrefix+':vault');
+    const usedKeys=domains.map(d=>pairingUsedKey(d.storagePrefix));
+    async function untouched(){
+      for(let i=0;i<domains.length;i++){
+        check(localStorage.getItem(sourceKeys[i])===null&&localStorage.getItem(usedKeys[i])===null&&await read(domains[i])===null,'preflight changed durable state');
+      }
+    }
+    // Reproduce the two existing legacy record shapes with actual WebCrypto.
+    // Mock only the 32-byte PRF result; no authenticator or provider claim.
+    const devicePrefix='d33-h1-device-personal-a',label=devicePrefix+':biometric-bundle-prf:v1',info=devicePrefix+':biometric-bundle-kek:v1';
+    const prfSalt=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(label)));
+    const prf=c.randomBytes(32),hkdfSalt=c.randomBytes(32),credentialId=c.randomBytes(24);
+    const kek=await c.secretKey(prf,hkdfSalt,info);
+    const bundleKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['wrapKey','unwrapKey']);
+    const legacyBundle={schema:1,me:'a',keys:{shared:await c.wrapDataKey(sources[0].key,bundleKey),'personal-a':await c.wrapDataKey(sources[1].key,bundleKey)},createdAt:Date.now()};
+    const legacyCredential={credentialId:c.bytesToB64(credentialId),prfSalt:c.bytesToB64(prfSalt),hkdfSalt:c.bytesToB64(hkdfSalt),wrapped:await c.wrapDataKey(bundleKey,kek)};
+    const frozenBundle=JSON.stringify(legacyBundle),frozenCredential=JSON.stringify(legacyCredential);
+    let unwraps=0;
+    async function authenticateLegacy(bundle,credential,secret,role='a',context=devicePrefix){
+      if(bundle?.schema!==1||bundle.me!==role||!bundle.keys||Object.keys(bundle.keys).sort().join(',')!==['personal-'+role,'shared'].sort().join(','))throw Error('Synthetic bundle scope refused');
+      const unlockKek=await c.secretKey(secret,c.b64ToBytes(credential.hkdfSalt),context+':biometric-bundle-kek:v1');
+      const key=await crypto.subtle.unwrapKey('raw',c.b64ToBytes(credential.wrapped.data),unlockKek,{name:'AES-GCM',iv:c.b64ToBytes(credential.wrapped.iv)},{name:'AES-GCM',length:256},true,['wrapKey','unwrapKey']);
+      const selected=role==='a'?[0,1]:[0,2];
+      const verified=[];
+      for(const i of selected){
+        const dek=await c.unwrapDataKey(bundle.keys[ids[i]],key);unwraps++;
+        const value=await c.decryptJSON(sources[i].envelope.payload,dek);
+        if(!domains[i].validatePayload(value))throw Error('Synthetic bundle payload refused');
+        verified.push(value);
+      }
+      return verified;
+    }
+    async function refused(action,message){let failed=false;try{await action();}catch{failed=true;}check(failed,message);}
+    try{
+      const opened=await authenticateLegacy(legacyBundle,legacyCredential,prf);
+      check(unwraps===2&&same(opened,[sources[0].data,sources[1].data]),'legacy bundle did not recover exact two domains');
+      await refused(()=>authenticateLegacy(legacyBundle,legacyCredential,prf,'b'),'wrong role accepted');
+      await refused(()=>authenticateLegacy({...legacyBundle,keys:{...legacyBundle.keys,'personal-b':legacyBundle.keys['personal-a']}},legacyCredential,prf),'extra role accepted');
+      await refused(()=>authenticateLegacy(legacyBundle,legacyCredential,c.randomBytes(32)),'wrong PRF accepted');
+      await refused(()=>authenticateLegacy(legacyBundle,legacyCredential,prf,'a','other-workspace-device'),'wrong HKDF namespace accepted');
+      await refused(()=>authenticateLegacy({...legacyBundle,keys:{shared:legacyBundle.keys['personal-a'],'personal-a':legacyBundle.keys.shared}},legacyCredential,prf),'swapped DEKs accepted');
+      check(JSON.stringify(legacyBundle)===frozenBundle&&JSON.stringify(legacyCredential)===frozenCredential,'legacy wrapping mutated');
+      await untouched();
+      // Real Core v3 parser, remote envelope decrypt and D33 per-domain
+      // import/resume. The preflight below is a test harness, not a TOCTOU-
+      // safe production protocol; its reads are not locked as a group.
+      const make=(i,patch={},now=Date.now(),key=sources[i].key)=>createFullPairingCode({syncConfig:{...domains[i].github,...patch},context:domains[i].storagePrefix,dataKey:key,now});
+      const codes=await Promise.all([make(0),make(1),make(2)]);
+      const nativeFetch=globalThis.fetch;
+      let gets=0,unexpected=0,failSecond=false;
+      globalThis.fetch=async(url,opt)=>{
+        const i=domains.findIndex(d=>url==='https://api.github.com/repos/fixture-only/never-real/contents/'+d.github.path+'?ref=main');
+        if(i<0||i===2||opt.method!=='GET'||opt.headers.Authorization!=='Bearer synthetic-only'){unexpected++;throw Error('Unexpected synthetic group request');}
+        gets++;
+        if(i===1&&failSecond)return new Response('',{status:404});
+        return Response.json({sha:'synthetic-h1-'+i,encoding:'base64',content:c.bytesToB64(new TextEncoder().encode(JSON.stringify(sources[i].envelope)))});
+      };
+      async function preflight(inputs){
+        if(inputs.length!==2)throw Error('Exactly two selected codes required');
+        const decoded=await Promise.all(inputs.map((input,i)=>openFullPairingCode({payload:input,context:domains[i].storagePrefix})));
+        if(decoded[0].pairingId===decoded[1].pairingId)throw Error('Duplicate code');
+        for(let i=0;i<2;i++){
+          const config=decoded[i].syncConfig;
+          if(!Object.keys(domains[i].github).every(k=>config[k]===domains[i].github[k]))throw Error('Wrong transport target');
+          assertPairingNotUsed(localStorage,decoded[i].pairingId,{storageKey:usedKeys[i]});
+          const lifecycle=await inspectIndexedVaultLifecycle(domains[i]);
+          if(lifecycle.state!=='empty')throw Error('Existing local domain');
+        }
+        for(let i=0;i<2;i++){
+          const remote=await createClient(decoded[i].syncConfig).getFile();
+          if(!remote?.sha||!domains[i].validatePayload(await c.decryptJSON(remote.envelope.payload,decoded[i].dataKey)))throw Error('Wrong remote domain');
+        }
+      }
+      try{
+        await refused(()=>preflight([codes[1].payload,codes[0].payload]),'swapped codes accepted');
+        await refused(()=>preflight([codes[0].payload,codes[2].payload]),'third role code accepted');
+        await refused(()=>preflight([codes[0].payload,codes[0].payload]),'duplicate accepted');
+        const wrongTarget=await make(1,{branch:'other'});
+        await refused(()=>preflight([codes[0].payload,wrongTarget.payload]),'wrong target accepted');
+        const expired=await make(1,{},Date.now()-200000);
+        await refused(()=>preflight([codes[0].payload,expired.payload]),'expired code accepted');
+        check(gets===0,'invalid codes caused network traffic');
+        await untouched();
+        const wrongKey=await make(1,{},Date.now(),sources[2].key);
+        await refused(()=>preflight([codes[0].payload,wrongKey.payload]),'wrong remote key accepted');
+        await untouched();
+        failSecond=true;
+        await refused(()=>preflight([codes[0].payload,codes[1].payload]),'missing second remote accepted');
+        failSecond=false;await untouched();
+        await preflight([codes[0].payload,codes[1].payload]);
+        await untouched();
+        const first=await pairIndexedVault({...domains[0],password:undefined,input:codes[0].payload});
+        const confirmed=await read(domains[0]);
+        check(confirmed.revision===first.revision&&same(JSON.parse(confirmed.snapshot.envelope),sources[0].envelope),'first paired domain not durable');
+        // Real marker interruption after second stage and replay reservation.
+        const abort=new AbortController();
+        const interruptedStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>{localStorage.setItem(k,v);if(k===sourceKeys[1])abort.abort();}};
+        await rejects(pairIndexedVault({...domains[1],password:undefined,input:codes[1].payload,storage:interruptedStorage,signal:abort.signal}),'IndexedVaultStorageError','ABORTED');
+        const partial=await inspectIndexedVaultLifecycle(domains[1]);
+        check(partial.state==='staged-marked'&&same(await read(domains[0]),confirmed),'partial pairing lost first confirmation or stage');
+        await rejects(openIndexedVaultSession(domains[1]),'IndexedVaultStorageError','MIGRATION_STAGE');
+        const beforeResumeGets=gets;
+        await rejects(pairIndexedVault({...domains[1],password:undefined,input:codes[1].payload,mode:'resume'}),'Error');
+        const recoveryCode=await make(1);
+        await pairIndexedVault({...domains[1],password:undefined,input:recoveryCode.payload,mode:'resume'});
+        check(gets===beforeResumeGets&&same(await read(domains[0]),confirmed),'resume refetched or changed confirmed domain');
+        const sessions=[];
+        try{
+          for(let i=0;i<2;i++)sessions.push(await openIndexedVaultSession(domains[i]));
+          for(let i=0;i<2;i++){
+            check(same(sessions[i].getData(),sources[i].data),'paired domain payload changed');
+            check(same((await sessions[i].getDeviceSettings()).github,domains[i].github),'paired domain target changed');
+          }
+        }finally{for(const session of sessions.reverse())await session.close();}
+        check(localStorage.getItem(sourceKeys[2])===null&&localStorage.getItem(usedKeys[2])===null&&await read(domains[2])===null,'third domain modified');
+        check(unexpected===0,'unauthorized or mutating network request');
+      }finally{globalThis.fetch=nativeFetch;}
+    }finally{
+      prf.fill(0);
+      for(const source of sources)await source.vault.dispose();
+    }
+  }
+  return {integralBundleAndPairingFeasibility:true,multiVaultFoundation:true,openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
