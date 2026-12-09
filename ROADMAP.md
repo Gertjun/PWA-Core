@@ -38,3 +38,8 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 
 ## Revisiegebonden appmutaties
 - #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); technisch geaccepteerd op e297fdc95594d572e005e4bf913b085fd3b75386; definitieve releasekandidaat en eind-CI inclusief releasevalidator; aparte merge/tag/publicatieautorisatie vereist. Fysieke platform- en app-integratieproeven open.
+
+
+## Centrale agenda-uitbreiding — C-AUTH (9 december 2026, ontwerp geautoriseerd)
+
+- **C-AUTH / voorlopig #22 — authenticatie, apparaatkoppeling en onafhankelijk herstel** ([#88](https://github.com/Gertjun/PWA-Core/issues/88), [ontwerp en werkpakketten](docs/AUTHENTICATION-RECOVERY-DESIGN.md)). Zeer hoge prioriteit naast D33; A01–A02 onderzoek deels gestart, voorgestelde 100 IE, formeel 0/100, geen herweging bestaande voortgang. AUTH-D01–06 voorstellen, geen runtime-/PoC-/releaseautorisatie. D33 #83 bestaande #20 en multipart #84 voorstel #20 blijven afzonderlijk; definitieve nummering bij integratie afstemmen (geen conflict stil oplossen). Eerste poort: crypto én bootstrap én actualiteit/beschikbaarheid, origin-/token-/intrekkingsrisico's; afzonderlijke ontwerpacceptatie. D33 M3f/M4/M5 niet blokkeren; geen wijziging bestaande roadmap-items of norm.
