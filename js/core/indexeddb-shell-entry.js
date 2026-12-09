@@ -141,7 +141,10 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
         }},
         sharedLayout:{header:template.header,privacyCover:template.privacy,syncDetails:appConfig.syncDetails===true,
           getMutationTimestamp:app.getMutationTimestamp&& (data=>app.getMutationTimestamp(data))},
-        passkey:{autoUnlock:appConfig.autoBiometricUnlock,isEnrolled:()=>biometric.isEnrolled()},
+        passkey:{autoUnlock:appConfig.autoBiometricUnlock,isEnrolled:()=>biometric.isEnrolled(),
+          onboarding:{isSupported:()=>biometric.isSupported(),
+            isDismissed:()=>localStorage.getItem(appConfig.storagePrefix+':bio-offer-dismissed')!==null,
+            dismiss:()=>localStorage.setItem(appConfig.storagePrefix+':bio-offer-dismissed','1')}},
         about:{name:appConfig.name,version:appConfig.version,checkUpdate:()=>binding.checkForUpdate()},
         initialIncoming:pair,initialVisibility:{suspended,focusLost},persistentStorage:true});
       if(retired){host.retireForExternalUpdate();return;}

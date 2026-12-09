@@ -903,6 +903,70 @@ try{
         check(autoGets===5&&autoRoot.textContent.includes('Passkey migration'),'explicit passkey fallback failed');
         await autoHost.lock();
       }finally{hook=null;await autoHost.dispose();autoRoot.remove();}
+
+      // Onboarding shares the proven passkey security action, never an
+      // independent registration path. Mock advisory support and PRF only.
+      const beforeOnboard=await openIndexedVaultSession({...opts,password:'Synthetic host password'});
+      await beforeOnboard.changePasskey('disable');await beforeOnboard.close();
+      const onboardRoot=document.createElement('main');document.body.append(onboardRoot);
+      let supportCalls=0,authenticatorCalls=0,dismissed=false,dismissals=0,releaseSupport;
+      hook=()=>authenticatorCalls++;
+      const onboardHost=createIndexedVaultShellHost({root:onboardRoot,startup:createIndexedVaultStartup(opts),
+        initialData:()=>({schema:1,text:'Never recreate'}),
+        passkey:{autoUnlock:false,isEnrolled:()=>bio.isEnrolled(),onboarding:{
+          isSupported:()=>{supportCalls++;return supportCalls===1?new Promise(r=>releaseSupport=r):Promise.resolve(true);},
+          isDismissed:()=>dismissed,dismiss:()=>{dismissals++;dismissed=true;}
+        }},
+        render(node,current){node.textContent=current.data.text;}});
+      const onboardShown=()=>!onboardRoot.querySelector('section[aria-label="Applicatie"]').hidden;
+      const onboardingVisible=()=>{const el=onboardRoot.querySelector('[data-action=passkey-onboarding]');return !!el&&!el.hidden;};
+      const onboardOpen=async()=>{
+        await onboardHost.start();
+        const form=onboardRoot.querySelector('form[data-action=open]');form.elements.password.value='Synthetic host password';form.requestSubmit();
+        await waitFor(onboardShown);
+      };
+      try{
+        check(supportCalls===0&&authenticatorCalls===0,'onboarding probed before authentication');
+        await onboardOpen();await waitFor(()=>typeof releaseSupport==='function');
+        check(!onboardingVisible()&&authenticatorCalls===0,'onboarding authenticated without consent');
+        window.dispatchEvent(new Event('pagehide'));releaseSupport(true);await Promise.resolve();
+        check(!onboardShown()&&!onboardingVisible(),'late support result revealed retired notice');
+        window.dispatchEvent(new Event('pageshow'));await waitFor(onboardingVisible);
+        const retiredChoice=onboardRoot.querySelector('[data-action=onboarding-new]');
+        window.dispatchEvent(new Event('pagehide'));retiredChoice.click();
+        check(authenticatorCalls===0&&!onboardingVisible(),'detached onboarding registered passkey');
+        window.dispatchEvent(new Event('pageshow'));await waitFor(onboardingVisible);
+        onboardRoot.querySelector('[data-action=onboarding-later]').click();
+        check(dismissals===1&&dismissed&&!onboardingVisible()&&authenticatorCalls===0,'dismiss did not persist preference');
+        await onboardHost.lock();await onboardOpen();await new Promise(r=>setTimeout(r,100));
+        check(!onboardingVisible()&&authenticatorCalls===0,'dismissed offer returned');
+        // Explicit settings enrollment remains possible independently of
+        // the advisory preference. Use a fresh host to simulate a new
+        // document with no previously dismissed offer.
+        await onboardHost.lock();
+      }finally{await onboardHost.dispose();onboardRoot.remove();}
+      dismissed=false;
+      const consentRoot=document.createElement('main');document.body.append(consentRoot);
+      const consentHost=createIndexedVaultShellHost({root:consentRoot,startup:createIndexedVaultStartup(opts),
+        initialData:()=>({schema:1,text:'Never recreate'}),
+        passkey:{autoUnlock:false,isEnrolled:()=>bio.isEnrolled(),onboarding:{
+          isSupported:async()=>true,isDismissed:()=>dismissed,dismiss:()=>{dismissed=true;}
+        }},render(node,current){node.textContent=current.data.text;}});
+      try{
+        await consentHost.start();const form=consentRoot.querySelector('form[data-action=open]');
+        form.elements.password.value='Synthetic host password';form.requestSubmit();
+        await waitFor(()=>!!consentRoot.querySelector('[data-action=onboarding-existing]'));
+        check(authenticatorCalls===0,'offer started authenticator');
+        const confirm=consentRoot.querySelector('[data-action=onboarding-existing]');confirm.click();confirm.click();
+        await waitFor(()=>consentRoot.textContent.includes('Passkey ingesteld op dit apparaat.'));
+        check(authenticatorCalls===1&&bio.isEnrolled()&&!consentRoot.textContent.includes('Passkey migration'),'onboarding duplicated enrollment or failed to lock');
+        await consentHost.start();consentRoot.querySelector('[data-action=passkey]').click();
+        await waitFor(()=>!consentRoot.querySelector('section[aria-label="Applicatie"]').hidden);
+        await new Promise(r=>setTimeout(r,100));
+        check(authenticatorCalls===2&&consentRoot.textContent.includes('Passkey migration')&&
+          !consentRoot.querySelector('[data-action=onboarding-existing]'),'enrolled device offered onboarding or lost vault');
+        await consentHost.lock();
+      }finally{hook=null;await consentHost.dispose();consentRoot.remove();}
     }finally{
       if(descriptor)Object.defineProperty(navigator,'credentials',descriptor);else delete navigator.credentials;
     }
@@ -2760,7 +2824,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

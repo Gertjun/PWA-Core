@@ -67,7 +67,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const mutationTimestamp=sharedLayout?.getMutationTimestamp;
   if(passkey!==undefined&&(typeof passkey?.autoUnlock!=='boolean'||typeof passkey.isEnrolled!=='function'))
     throw new TypeError('Ongeldige passkeyconfiguratie.');
+  if(passkey?.onboarding!==undefined&&(!passkey.onboarding||
+    !['isSupported','isDismissed','dismiss'].every(key=>typeof passkey.onboarding[key]==='function')))
+    throw new TypeError('Ongeldige passkey-onboarding.');
   const passkeyPolicy=passkey&&Object.freeze({autoUnlock:passkey.autoUnlock,isEnrolled:passkey.isEnrolled});
+  const onboarding=passkey?.onboarding&&Object.freeze({
+    isSupported:passkey.onboarding.isSupported,isDismissed:passkey.onboarding.isDismissed,dismiss:passkey.onboarding.dismiss});
+  let onboardingDismissed=false,preferExistingPasskey=false;
   // Page descriptors are trusted static configuration, not vault payload.
   const reservedPages=new Set(['all','device','sync','security','backup','danger','about']);
   const pages=settings?.pages??[];
@@ -1197,6 +1203,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const current=session;
     let nav=null,settingsPage=null,settingsOpen=false,viewEpoch=0,panelEpoch=0;
     const appRoot=sharedHeader?h('main',{id:'app-root',class:'app-root app-content'}):h('div',{class:'app-content'});
+    const onboardingNotice=onboarding?h('div',{...(sharedHeader?{id:'app-notice'}:{}),class:'notice',hidden:true,dataset:{action:'passkey-onboarding'}}):null;
     // base.css deliberately hides #app-root while settings are selected.
     // Use a separate sibling for settings; never leave previous private
     // app content hidden in the DOM.
@@ -1341,12 +1348,52 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       refreshHeaderStatus();
       try{dialog.showModal();}catch{closeSyncDetails();}
     };
+    // A platform capability probe is only advisory. It never authenticates
+    // or enrols, and an asynchronous result cannot survive a retired view.
+    const onboardingLive=()=>active()&&!privateRoot.hidden&&!busy&&!updateRequired&&!policyUnconfirmed&&!settingsOpen&&!syncDialog&&
+      onboardingNotice&&privateRoot.contains(onboardingNotice);
+    const offerPasskey=async()=>{
+      if(!onboardingNotice||!onboardingLive())return;
+      try{
+        if(current.isPasskeyEnrolled()||onboardingDismissed||(!preferExistingPasskey&&onboarding.isDismissed()))return;
+        if(await onboarding.isSupported()!==true||!onboardingLive()||current.isPasskeyEnrolled()||onboardingDismissed||
+          (!preferExistingPasskey&&onboarding.isDismissed()))return;
+        const preferExisting=preferExistingPasskey;
+        const choose=(action,control)=>{
+          if(!onboardingLive()||onboardingNotice.hidden||!onboardingNotice.contains(control)||!owner.isIdle()||draining.size)return;
+          if(current.isPasskeyEnrolled())return;
+          document.dispatchEvent(new CustomEvent('settings:open',{detail:{section:'security'}}));
+          if(!onboardingLive()||!owner.isIdle()||draining.size)return;
+          const status=current.getStorageStatus();
+          if(status.closed||status.busy||status.pending||status.blocked||current.isPasskeyEnrolled())return;
+          const captured=Object.freeze({session:current,revision:status.durableRevision});
+          settingsOffer=captured;preferExistingPasskey=false;
+          // Reuse the security route, including the explicit lock following
+          // registration and the existing PRF/CAS/privacy checks.
+          void changeSecurity(captured,action);
+        };
+        const enable=button('Nieuwe passkey','onboarding-new',()=>choose('new',enable));
+        const existing=button('Bestaande gebruiken','onboarding-existing',()=>choose('existing',existing));
+        (preferExisting?existing:enable).classList.add('btn-primary');
+        const later=button('Niet nu','onboarding-later',()=>{
+          if(!onboardingLive()||onboardingNotice.hidden||!onboardingNotice.contains(later))return;
+          onboardingDismissed=true;preferExistingPasskey=false;
+          onboardingNotice.hidden=true;onboardingNotice.replaceChildren();
+          try{onboarding.dismiss();}catch{/* Session-only dismissal. */}
+        });
+        onboardingNotice.replaceChildren(h('p',{},h('strong',{},'Sneller ontgrendelen?'),
+          ' Gebruik Face ID, Touch ID of een passkey. Je kluis wordt na het instellen vergrendeld. Je wachtwoord blijft beschikbaar.'),
+          h('div',{class:'button-row'},...(preferExisting?[existing,enable,later]:[enable,existing,later])));
+        onboardingNotice.hidden=false;
+      }catch{/* Capability or preference unavailable: keep password fallback. */}
+    };
     const renderCurrent=()=>{
       if(!active())return;
       try{
         let result;
         refreshHeaderStatus();
         if(settingsOpen){
+          if(onboardingNotice)onboardingNotice.hidden=true;
           if(sharedHeader){appRoot.replaceChildren();appRoot.hidden=true;settingsRoot.hidden=false;}
           const generation=++viewEpoch;
           const valid=()=>active()&&settingsOpen&&viewEpoch===generation;
@@ -1396,6 +1443,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           if(valid())heading.focus({preventScroll:true});
         }else{
           if(sharedHeader){settingsRoot.replaceChildren();settingsRoot.hidden=true;appRoot.hidden=false;}
+          if(onboardingNotice&&onboardingNotice.childNodes.length)onboardingNotice.hidden=false;
           result=render(appRoot,context);
         }
         if(result&&typeof result.then==='function'){
@@ -1420,8 +1468,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           if(headerSyncDetails)openSyncDetails();else if(ui.syncConfigured)void syncAction(true);else openSettings('sync');
         });
         layout=h('div',{id:'screen-app',class:'screen'},header,
-          h('div',{class:'app-main'},appRoot,settingsRoot,hasSettingsPanel?panel:null));
-      }else layout=h('div',{},appRoot,hasSettingsPanel?panel:null);
+          h('div',{class:'app-main'},onboardingNotice,appRoot,settingsRoot,hasSettingsPanel?panel:null));
+      }else layout=h('div',{},onboardingNotice,appRoot,hasSettingsPanel?panel:null);
       privateRoot.append(layout);
       if(navigation){
         nav=navigation.createNav({screens:navigation.screens,host:layout,
@@ -1432,7 +1480,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       renderCurrent();
       if(owner?.ctx!==context||!canAccess())return;
       privateRoot.hidden=false;refreshVisibleSync=refreshHeaderStatus;notice.textContent='';showSessionControls();
-      requestPersistentStorage(active);
+      requestPersistentStorage(active);void offerPasskey();
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
@@ -1679,7 +1727,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
             }else{void lock();fail(error);}
           }
         }
-      }else if(started===epoch&&!controller.signal.aborted&&canShow())inspectAgain=true;
+      }else if(started===epoch&&!controller.signal.aborted&&canShow()){
+        if((action==='pair'||action==='pairResume')&&isFullPairCode(params.input)){
+          preferExistingPasskey=true;onboardingDismissed=false;
+        }
+        inspectAgain=true;
+      }
     }catch(error){
       if(started===epoch&&!controller.signal.aborted&&canShow()){
         if(action==='open'&&error?.name==='PayloadValidationError'){

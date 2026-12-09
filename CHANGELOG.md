@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: sessiegebonden passkey-onboarding met expliciete nieuwe/bestaande keuze, app-eigen bestaande dismissvoorkeur en bestaande beveiligingsactie; geen automatische registratie.
 - D33: wachtwoord tonen/verbergen en gedeelde sterkte-indicator, reset bij afwijzing/afscherming; één best-effort persistent-storageverzoek na geauthenticeerde reveal.
 - D33: entry draagt initiële focus-/backgroundgrens over aan deelhost, gebruikt bestaande privacy-cover; ongeldige config/extra markup weigert vóór opstart.
 - D33: afgebakende Template-entrykandidaat voor synthetische verificatie met echte worker, appconfig en page-settings; publieke shell-selectie blijft geblokkeerd.
