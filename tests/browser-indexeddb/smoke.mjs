@@ -9,6 +9,7 @@ try{
   const u=new URL(route.request().url());
   if(u.origin!==origin)return route.abort();
   if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic D33 probe</title>'});
+  if(u.pathname==='/css/base.css')return route.fulfill({contentType:'text/css',body:await readFile('.'+u.pathname,'utf8')});
   if(u.pathname==='/js/config.js')return route.fulfill({contentType:'text/javascript',body:"export const APP={name:'Synthetic D33',version:'0.0.0',storagePrefix:'d33-nav-fixture'};"});
   if(/^\/js\/core\/[a-z0-9-]+\.js$/.test(u.pathname))return route.fulfill({contentType:'text/javascript',body:await readFile('.'+u.pathname,'utf8')});
   return route.fulfill({status:404,body:''});
@@ -1207,6 +1208,66 @@ try{
       check(!exposed()&&!root.textContent.includes(privateText),'settings survived lock');
       await host.dispose();
     }finally{document.removeEventListener('settings:open',onSettingsOpen);root.remove();}
+  }
+
+  // The actual shared base.css selectors and createNav operate on the
+  // session-owned shell, with no second live header or hidden old payload.
+  {
+    const prefix='d33-shared-layout',privateText='Synthetic layout private text';
+    const options={storagePrefix:prefix,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'};
+    await initializeIndexedVault({...options,mode:'create',password:pw,initialData:{schema:1,text:privateText}});
+    const root=document.createElement('div'),css=document.createElement('link');
+    css.rel='stylesheet';css.href='/css/base.css';
+    const loaded=new Promise((resolve,reject)=>{css.onload=resolve;css.onerror=reject;});document.head.append(css);await loaded;
+    document.body.append(root);
+    const {createNav}=await import('/js/core/nav.js'),{h}=await import('/js/core/dom.js');
+    const header=h('header',{class:'app-header'},h('div',{class:'app-header-inner'},
+      h('h1',{class:'app-brand'},h('span',{class:'app-brand-text'},h('span',{class:'app-title'},'Synthetic D33'),h('span',{class:'app-brand-version'},'v0.0.0'))),
+      h('p',{class:'app-screen-title',dataset:{screenTitle:''}}),
+      h('div',{class:'header-actions'},h('button',{id:'btn-sync',class:'icon-btn sync-btn',type:'button',dataset:{state:'ok'}},h('span',{class:'sync-dot'})),
+        h('button',{id:'btn-lock',class:'icon-btn',type:'button','aria-label':'Vergrendelen'},'Lock'))));
+    let ctx,host;
+    const config={root,startup:createIndexedVaultStartup(options),initialData:()=>({schema:1,text:''}),
+      navigation:{createNav,screens:[{id:'overview',label:'Overzicht'},{id:'other',label:'Ander scherm'}]},
+      sharedLayout:{header,syncDetails:true},
+      sync:{merge:(a,b)=>a,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33'},
+      render(node,current){ctx=current;node.textContent=current.screen+' '+current.data.text;}};
+    const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Shared layout timeout: '+stage);};
+    const app=()=>root.querySelector('#screen-app'),appRoot=()=>root.querySelector('#app-root');
+    const shown=()=>!!app()&&!root.querySelector('section[aria-label="Applicatie"]').hidden;
+    try{
+      // A mounted header is not a trusted detached template. Refuse before
+      // replacing the root or attaching any session capability.
+      root.append(header);
+      await rejects(Promise.resolve().then(()=>createIndexedVaultShellHost(config)),'TypeError');
+      check(root.contains(header),'invalid chrome changed source DOM');
+      header.remove();host=createIndexedVaultShellHost(config);
+      await host.start();const form=root.querySelector('form[data-action=open]');form.elements.password.value=pw;form.requestSubmit();await waitFor(shown,'unlock');
+      check(document.querySelectorAll('#screen-app').length===1&&document.querySelectorAll('#app-root').length===1&&
+        app().querySelector('.app-header').nextElementSibling.matches('.app-nav')&&appRoot().closest('.app-main')&&
+        root.querySelector('section[aria-label="Kluis"]').hidden&&root.querySelector('section[aria-label="Kluis"]').childNodes.length===0,'shared layout or duplicate auth controls');
+      check(app().querySelector('[data-screen-title]').textContent==='Overzicht'&&appRoot().textContent.includes(privateText)&&
+        app().querySelector('#btn-sync').dataset.state==='off'&&!header.isConnected,'shared header identity or false green sync');
+      const oldLock=app().querySelector('#btn-lock'),oldSync=app().querySelector('#btn-sync');
+      oldSync.click();
+      const settings=app().querySelector('section[aria-label="Instellingen"]');
+      check(app().dataset.screen==='settings'&&getComputedStyle(appRoot()).display==='none'&&getComputedStyle(settings).display!=='none'&&
+        !root.textContent.includes(privateText)&&settings.querySelector('[data-action=settings-sync-now]')&&
+        settings.querySelector('[data-action=settings-sync-pair]'),'settings hidden by shared CSS or lost trusted actions');
+      const oldAction=settings.querySelector('[data-action=settings-sync-connection]');
+      app().querySelector('button[data-screen=other]').click();
+      oldAction.click();
+      check(shown()&&settings.hidden&&settings.childNodes.length===0&&appRoot().textContent==='other '+privateText,'stale settings action or old DOM retained');
+      const retired=ctx;
+      window.dispatchEvent(new Event('pagehide'));
+      check(!app()&&!root.textContent.includes(privateText),'shared chrome survived privacy');
+      await rejects(Promise.resolve().then(()=>retired.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+      window.dispatchEvent(new Event('pageshow'));await waitFor(shown,'resume');
+      oldLock.click();oldSync.click();
+      check(shown()&&ctx!==retired&&app().dataset.screen==='overview','stale header acted on new session');
+      app().querySelector('#btn-lock').click();await waitFor(()=>!app()&&root.textContent.includes('Kluis vergrendeld.'),'header lock');
+      check(!root.textContent.includes(privateText)&&root.querySelector('section[aria-label="Kluis"]').hidden===false,'header lock retained private DOM');
+    }finally{if(host)await host.dispose();root.remove();css.remove();}
   }
   // Regular backup is a durable read, distinct from unconfirmed recovery.
   {
@@ -2505,7 +2566,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

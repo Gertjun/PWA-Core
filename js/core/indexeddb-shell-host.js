@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -41,6 +41,22 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     throw new TypeError('Kies één herstelroute.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
     throw new TypeError('Ongeldige navigatieconfiguratie.');
+  // Trusted, detached app-owned template markup. The private session clones
+  // only the shared header, never a live form or a previous session's DOM.
+  let sharedHeader=null;
+  if(sharedLayout!==undefined){
+    const header=sharedLayout?.header;
+    if(!navigation||!header||header.isConnected||!header.matches('header.app-header')||
+      header.querySelectorAll('button').length!==2||
+      header.querySelectorAll('button#btn-lock').length!==1||
+      header.querySelectorAll('button#btn-sync').length!==1||
+      header.querySelectorAll('[data-screen-title]').length!==1||
+      typeof sharedLayout.syncDetails!=='boolean'||document.getElementById('screen-app')||
+      document.getElementById('app-root'))
+      throw new TypeError('Ongeldige gedeelde appschil.');
+    sharedHeader=header.cloneNode(true);
+  }
+  const headerSyncDetails=sharedLayout?.syncDetails===true;
   // Page descriptors are trusted static configuration, not vault payload.
   const reservedPages=new Set(['all','device','sync','security','backup','danger','about']);
   const pages=settings?.pages??[];
@@ -224,9 +240,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     replaceAuth(h('p',{},message),button('Status controleren','inspect',()=>void refresh()));
   }
   function showSessionControls(message=''){
+    const status=session?.getStorageStatus();
+    // In the shared layout use the actual header and settings navigation,
+    // not a second set of controls above the app. Covered/recovery controls
+    // remain separate and available, including after a failed lock.
+    if(sharedHeader&&!covered&&!privateRoot.hidden&&!closing&&!updateRequired&&
+      status&&!status.closed&&!status.pending&&!status.blocked){
+      replaceAuth();auth.hidden=true;return;
+    }
     auth.hidden=false;replaceAuth(h('p',{},message||'Kluis geopend.'),
       button('Vergrendelen','lock',()=>void lock()));
-    const status=session?.getStorageStatus();
     if(status?.pending||status?.blocked){
       auth.append(h('p',{role:'alert'},'Opslag is niet bevestigd of geblokkeerd. Laat dit tabblad open.'));
       const current=session,revision=status.durableRevision;
@@ -1029,13 +1052,17 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     hidePrivate();covered=false;
     const current=session;
     let nav=null,settingsPage=null,settingsOpen=false,viewEpoch=0,panelEpoch=0;
-    const appRoot=h('div',{class:'app-content'});
+    const appRoot=sharedHeader?h('main',{id:'app-root',class:'app-root app-content'}):h('div',{class:'app-content'});
+    // base.css deliberately hides #app-root while settings are selected.
+    // Use a separate sibling for settings; never leave previous private
+    // app content hidden in the DOM.
+    const settingsRoot=sharedHeader?h('section',{class:'settings stack',hidden:true,'aria-label':'Instellingen'}):appRoot;
     const panel=h('section',{hidden:true,'aria-label':'Centrale instellingen',dataset:{action:'shell-settings-panel'}});
     const canAccess=()=>session===current&&!closing&&!covered&&canShow()&&enforceIdle();
     const active=()=>owner?.ctx===context&&canAccess();
     const centralPages=[
       {id:'device',label:'Apparaatinstellingen',open:()=>void openDevicePolicy()},
-      ...(syncOptions?[{id:'sync',label:'Synchronisatie',open:()=>void openConnection()}]:[]),
+      ...(syncOptions?[sharedHeader?{id:'sync',label:'Synchronisatie'}:{id:'sync',label:'Synchronisatie',open:()=>void openConnection()}]:[]),
       {id:'security',label:'Beveiliging',open:()=>void openSecurity()},
       {id:'backup',label:'Back-up',open:()=>openBackup()},
       ...(aboutPage?[{id:'about',label:'Over deze app'}]:[]),
@@ -1066,7 +1093,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(!active()||!owner.isIdle())return;
       const central=centralPages.find(p=>p.id===page);
       if(central?.open)return central.open();
-      settingsPage=(page==='about'&&aboutPage)||appPages.some(p=>p.id===page)?page:null;
+      settingsPage=(page==='about'&&aboutPage)||(page==='sync'&&sharedHeader&&syncOptions)||appPages.some(p=>p.id===page)?page:null;
       settingsOpen=true;viewEpoch++;showShellSettings(null);
       nav?.showSettings();renderCurrent();
     };
@@ -1102,17 +1129,29 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
       onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
     const context=owner.ctx;
+    let headerSync=null;
+    const refreshHeaderStatus=()=>{
+      if(!headerSync)return;
+      // Do not infer a confirmed green status from the mere presence of a
+      // connection. Explicit syncAction observes durable storage metadata.
+      const configured=ui.syncConfigured;
+      headerSync.dataset.state=configured?'unconfirmed':'off';
+      headerSync.setAttribute('aria-label',configured?'Synchronisatie: status niet bevestigd':'Synchronisatie niet ingesteld');
+      headerSync.title=headerSync.getAttribute('aria-label');
+    };
     const renderCurrent=()=>{
       if(!active())return;
       try{
         let result;
+        refreshHeaderStatus();
         if(settingsOpen){
+          if(sharedHeader){appRoot.replaceChildren();appRoot.hidden=true;settingsRoot.hidden=false;}
           const generation=++viewEpoch;
           const valid=()=>active()&&settingsOpen&&viewEpoch===generation;
-          const title=settingsPage==='about'?'Over deze app':appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
+          const title=centralPages.find(p=>p.id===settingsPage)?.label??appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
           const heading=h('h2',{tabindex:'-1'},title);
           const content=h('div',{class:'stack'});
-          appRoot.replaceChildren(heading,button('Terug','settings-back',()=>{
+          settingsRoot.replaceChildren(heading,button('Terug','settings-back',()=>{
             if(!valid())return;
             if(settingsPage)openSettings();else leaveSettings();
           }),content);
@@ -1132,12 +1171,30 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
               finally{if(valid()&&content.contains(checkButton))checkButton.disabled=false;}
             });
             content.append(h('p',{},aboutPage.name+' · versie '+aboutPage.version),checkButton,message);
+          }else if(settingsPage==='sync'&&sharedHeader&&syncOptions){
+            // Central trusted actions; no token or editable connection
+            // values in this private settings view.
+            const actions=[
+              ['Synchronisatiestatus','status',()=>void syncAction(false)],
+              ['Nu synchroniseren','now',()=>void syncAction(true)],
+              ['Verbinding instellen','connection',()=>void openConnection()],
+              ['Ander apparaat koppelen','pair',()=>void openPairOut()]
+            ];
+            for(const [label,id,run] of actions){
+              const control=button(label,'settings-sync-'+id,()=>{
+                if(valid()&&content.contains(control)&&owner.isIdle())run();
+              });
+              content.append(control);
+            }
           }else if(settingsPage)result=settingsRenderer(settingsPage,content,context);
           else for(const entry of [...centralPages,...appPages])content.append(button(entry.label,'settings-page-'+entry.id,()=>{
             if(valid())openSettings(entry.id);
           }));
           if(valid())heading.focus({preventScroll:true});
-        }else result=render(appRoot,context);
+        }else{
+          if(sharedHeader){settingsRoot.replaceChildren();settingsRoot.hidden=true;appRoot.hidden=false;}
+          result=render(appRoot,context);
+        }
         if(result&&typeof result.then==='function'){
           Promise.resolve(result).catch(()=>{});
           throw new Error('Asynchroon renderen is niet ondersteund.');
@@ -1146,7 +1203,22 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     };
     try{
       owner.activate();
-      const layout=h('div',{},appRoot,hasSettingsPanel?panel:null);
+      let layout;
+      if(sharedHeader){
+        const header=sharedHeader.cloneNode(true);
+        const lockButton=header.querySelector('#btn-lock');
+        headerSync=header.querySelector('#btn-sync');
+        const liveControl=control=>active()&&!privateRoot.hidden&&privateRoot.contains(control);
+        lockButton.addEventListener('click',()=>{if(liveControl(lockButton))void lock();});
+        headerSync.hidden=!syncOptions;
+        headerSync.removeAttribute('aria-haspopup');
+        headerSync.addEventListener('click',()=>{
+          if(!syncOptions||!liveControl(headerSync)||!owner.isIdle())return;
+          if(headerSyncDetails)openSettings('sync');else void syncAction(true);
+        });
+        layout=h('div',{id:'screen-app',class:'screen'},header,
+          h('div',{class:'app-main'},appRoot,settingsRoot,hasSettingsPanel?panel:null));
+      }else layout=h('div',{},appRoot,hasSettingsPanel?panel:null);
       privateRoot.append(layout);
       if(navigation){
         nav=navigation.createNav({screens:navigation.screens,host:layout,
