@@ -297,17 +297,20 @@ if(process.argv.includes('--serve')){
   }
   // Actual template markup and entry adapter, worker admission before
   // app import or any vault inspection. Public shell.js remains blocked.
-  for(const scenario of ['invalid','malformed','mismatch','delayed','verified']){
+  for(const scenario of ['invalid','malformed','mismatch','delayed','persist-retired','verified']){
    version=scenario==='mismatch'?'2.0.0':'1.0.0';
    const context=await browser.newContext({serviceWorkers:'allow'});
    try{
     await context.addInitScript(()=>{
-     globalThis.entryEffects=[];
+     globalThis.entryEffects=[];globalThis.persistChecks=0;globalThis.persistRequests=0;
+     Object.defineProperty(navigator.storage,'persisted',{configurable:true,value:()=>{globalThis.persistChecks++;return globalThis.delayPersist?new Promise(resolve=>globalThis.releasePersist=resolve):Promise.resolve(false);}});
+     Object.defineProperty(navigator.storage,'persist',{configurable:true,value:async()=>{globalThis.persistRequests++;return false;}});
      for(const [proto,names] of [[IDBFactory.prototype,['open','deleteDatabase']],[Storage.prototype,['getItem','setItem','removeItem']],[LockManager.prototype,['request']]])for(const name of names){
       const original=proto[name];proto[name]=function(...args){globalThis.entryEffects.push(name);return original.apply(this,args);};
      }
     });
     if(scenario==='delayed')await context.addInitScript(()=>{globalThis.delayEntryApp=true;});
+    if(scenario==='persist-retired')await context.addInitScript(()=>{globalThis.delayPersist=true;});
     const page=await context.newPage();
     const path=scenario==='invalid'?'/entry-invalid.html':scenario==='malformed'?'/entry-malformed.html':'/entry.html#pair=invalid';
     await page.goto(origin+path);
@@ -316,6 +319,7 @@ if(process.argv.includes('--serve')){
      await page.evaluate(()=>{window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('pagehide'));globalThis.releaseEntryApp();});
     }
     await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
+    assert.deepEqual(await page.evaluate(()=>[globalThis.persistChecks,globalThis.persistRequests]),[0,0]);
     if(scenario==='invalid'||scenario==='malformed'){
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
       {outcome:'TypeError',app:false,effects:[],legacy:true,candidate:false});
@@ -336,6 +340,24 @@ if(process.argv.includes('--serve')){
      assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true);
      assert.equal(await page.evaluate(()=>location.hash),'');
      const create=page.locator('form[data-action=create]');await create.waitFor();
+     const password=create.locator('[name=password]'),toggle=create.locator('.pw-toggle').first(),meter=create.locator('.pw-meter');
+     await password.fill('short');
+     assert.equal(await meter.getAttribute('data-score'),'0');
+     await toggle.click();assert.equal(await password.getAttribute('type'),'text');
+     assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+     await create.locator('[name=confirm]').fill('short');
+     await create.locator('button[type=submit]').click();
+     assert.equal(await password.inputValue(),'');
+     assert.equal(await password.getAttribute('type'),'password');
+     assert.equal(await meter.isHidden(),true);
+     assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+     await password.fill('Synthetic template password');
+     assert.equal(await meter.getAttribute('data-score'),'3');
+     await toggle.click();
+     await page.evaluate(()=>{globalThis.retiredPassword=document.querySelector('form[data-action=create] [name=password]');globalThis.retiredToggle=document.querySelector('form[data-action=create] .pw-toggle');window.dispatchEvent(new Event('pagehide'));});
+     assert.deepEqual(await page.evaluate(()=>{globalThis.retiredToggle.click();return [globalThis.retiredPassword.value,globalThis.retiredPassword.type,globalThis.retiredPassword.isConnected];}),['','password',false]);
+     await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+     await create.waitFor();
      await create.locator('[name=password]').fill('Synthetic template password');
      await create.locator('[name=confirm]').fill('Synthetic template password');
      await create.locator('button[type=submit]').click();
@@ -344,6 +366,13 @@ if(process.argv.includes('--serve')){
      await open.locator('button[type=submit]').click();
      await page.locator('#app-root').waitFor();
      assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry private data');
+     await page.waitForFunction(()=>globalThis.persistChecks===1);
+     if(scenario==='persist-retired'){
+      await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));globalThis.releasePersist(false);});
+      await page.evaluate(()=>Promise.resolve());
+      assert.equal(await page.evaluate(()=>globalThis.persistRequests),0);
+      await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await page.locator('#app-root').waitFor();
+     }else await page.waitForFunction(()=>globalThis.persistRequests===1);
      assert.equal(await page.locator('#screen-app .app-header [data-app-version]').textContent(),'v1.0.0');
      assert.equal(await page.locator('#screen-app').count(),1);
      assert.equal(await page.locator('#screen-setup,#screen-lock').count(),0);
@@ -360,6 +389,7 @@ if(process.argv.includes('--serve')){
      await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
      await page.locator('#app-root').waitFor();
      assert.equal(await page.locator('#privacy-cover').isHidden(),true);
+     assert.deepEqual(await page.evaluate(()=>[globalThis.persistChecks,globalThis.persistRequests]),[1,scenario==='persist-retired'?0:1]);
      await page.locator('#btn-lock').click();
      await page.waitForFunction(()=>document.body.textContent.includes('Kluis vergrendeld.'));
      assert.equal(await page.locator('#screen-app').count(),0);

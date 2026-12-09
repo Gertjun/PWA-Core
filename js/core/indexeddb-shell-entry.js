@@ -143,7 +143,7 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
           getMutationTimestamp:app.getMutationTimestamp&& (data=>app.getMutationTimestamp(data))},
         passkey:{autoUnlock:appConfig.autoBiometricUnlock,isEnrolled:()=>biometric.isEnrolled()},
         about:{name:appConfig.name,version:appConfig.version,checkUpdate:()=>binding.checkForUpdate()},
-        initialIncoming:pair,initialVisibility:{suspended,focusLost}});
+        initialIncoming:pair,initialVisibility:{suspended,focusLost},persistentStorage:true});
       if(retired){host.retireForExternalUpdate();return;}
       // No legacy owner or app vault inspection before startVerified.
       await host.start();

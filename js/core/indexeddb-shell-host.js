@@ -32,11 +32,12 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility,persistentStorage=false}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
+  if(typeof persistentStorage!=='boolean')throw new TypeError('Ongeldige opslagvoorkeur.');
   if([restorePreview,restoreMerge,restoreReplace].some(value=>typeof value!=='boolean')||[restorePreview,restoreMerge,restoreReplace].filter(Boolean).length>1)
     throw new TypeError('Kies één herstelroute.');
   if(navigation!==undefined&&typeof navigation?.createNav!=='function')
@@ -112,6 +113,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
   let reconnectOffer=null,syncAttempt=null,syncFailed=false,refreshVisibleSync=null,resumeSyncOffer=null;
   let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
+  let persistenceChecked=false;
+  const passwordControls=new WeakMap();
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -235,13 +238,15 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(!event.isTrusted||!idlePolicy||!canShow()||!enforceIdle())return;
     idlePolicy.wall=Date.now();idlePolicy.monotonic=performance.now();armIdle();
   }
+  function clearField(input){
+    if(input.type==='checkbox'||input.type==='radio')input.checked=false;
+    else input.value='';
+    passwordControls.get(input)?.();
+  }
   function replaceAuth(...children){
     // Retire actual DOM values as well as action identities. This is not a
     // claim that JavaScript strings or browser password managers are erased.
-    for(const input of auth.querySelectorAll('input,textarea')){
-      if(input.type==='checkbox'||input.type==='radio')input.checked=false;
-      else input.value='';
-    }
+    for(const input of auth.querySelectorAll('input,textarea'))clearField(input);
     for(const image of auth.querySelectorAll('[data-pair-qr]'))image.removeAttribute('src');
     auth.replaceChildren(...children);
   }
@@ -830,7 +835,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const captured=Object.freeze({session:current,revision:current.getStorageStatus().durableRevision});
       const enrolled=current.isPasskeyEnrolled();
       const fields=[field('Huidig wachtwoord','current','password',{required:true,autocomplete:'current-password'}),
-        field('Nieuw wachtwoord','next','password',{required:true,minlength:minPasswordLength,autocomplete:'new-password'}),
+        field('Nieuw wachtwoord','next','password',{required:true,minlength:minPasswordLength,autocomplete:'new-password'},true),
         field('Herhaal nieuw wachtwoord','confirm','password',{required:true,autocomplete:'new-password'})];
       const form=h('form',{class:'stack',dataset:{action:'change-password'}},fields.map(f=>f.element),
         h('button',{type:'submit',class:'btn btn-primary'},'Wachtwoord wijzigen'));
@@ -839,7 +844,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       form.addEventListener('submit',event=>{
         event.preventDefault();if(!valid())return;
         const values=Object.fromEntries(fields.map(({input})=>[input.name,input.value]));
-        for(const {input} of fields)input.value='';
+        for(const {input} of fields)clearField(input);
         if(!values.current||values.next.length<minPasswordLength||values.next!==values.confirm){
           notice.textContent='Vul je huidige wachtwoord in en herhaal een nieuw wachtwoord van minimaal '+minPasswordLength+' tekens.';return;
         }
@@ -1168,6 +1173,17 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     notice.textContent=(labels[observed.state]??'Synchronisatiestatus onbekend.')+
       (observed.lastSyncAt!==null?' Laatst bevestigd: '+new Date(observed.lastSyncAt).toLocaleString('nl-NL')+'.':'');
   }
+  function requestPersistentStorage(active){
+    if(!persistentStorage||persistenceChecked||!active())return;
+    const storage=navigator.storage;
+    if(typeof storage?.persisted!=='function'||typeof storage.persist!=='function')return;
+    persistenceChecked=true;
+    // A browser preference is not a durable write, and a denial is not a
+    // storage failure. Never request after this authenticated view retires.
+    void Promise.resolve().then(()=>active()?storage.persisted():null).then(already=>{
+      if(already===false&&active())return storage.persist();
+    }).catch(()=>{});
+  }
   function setCovered(value){
     if(value){
       hidePrivate();
@@ -1416,6 +1432,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       renderCurrent();
       if(owner?.ctx!==context||!canAccess())return;
       privateRoot.hidden=false;refreshVisibleSync=refreshHeaderStatus;notice.textContent='';showSessionControls();
+      requestPersistentStorage(active);
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
@@ -1488,9 +1505,48 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     replaceAuth(h('p',{role:'status'},'De kluis is vergrendeld. De app kan worden bijgewerkt.'));
     return true;
   }
-  function field(label,name,type='password',attributes={}){
+  // Match the existing shared password meter thresholds. It is advisory:
+  // only the existing minimum length and equality checks govern creation.
+  function passwordScore(pw){
+    if(pw.length<minPasswordLength)return 0;
+    const kinds=[/[a-z]/,/[A-Z]/,/\d/,/[^\w\s]/,/\s/].filter(r=>r.test(pw)).length;
+    const words=pw.trim().split(/[\s\-_.]+/).filter(w=>w.length>=3).length;
+    if(pw.length>=20||words>=4||(pw.length>=14&&kinds>=3))return 3;
+    if(pw.length>=16||kinds>=3)return 2;
+    return 1;
+  }
+  function field(label,name,type='password',attributes={},strength=false){
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
-    return {input,element:h('label',{class:'field'},h('span',{},label),input)};
+    // A GitHub token is not a password; never offer a reveal control for it.
+    if(type!=='password'||name==='token')return {input,element:h('label',{class:'field'},h('span',{},label),input)};
+    const toggle=h('button',{type:'button',class:'pw-toggle','aria-label':'Wachtwoord tonen','aria-pressed':'false'},'Toon');
+    const caption=h('span',{},label);
+    const wrapper=h('span',{class:'pw-field'},input,toggle);
+    const meterLabel=strength?h('span',{class:'pw-meter-label','aria-live':'polite'}):null;
+    const meter=strength?h('span',{class:'pw-meter',hidden:true},h('span',{class:'pw-meter-bar','aria-hidden':'true'}),meterLabel):null;
+    const updateMeter=()=>{
+      if(!meter)return;
+      const score=passwordScore(input.value);
+      meter.hidden=!input.value;
+      meter.dataset.score=String(score);
+      meterLabel.textContent=input.value?['Te kort: minimaal '+minPasswordLength+' tekens','Matig: maak het langer of voeg een woord toe','Goed','Sterk'][score]:'';
+    };
+    const mask=()=>{
+      input.type='password';toggle.textContent='Toon';toggle.setAttribute('aria-pressed','false');
+      toggle.setAttribute('aria-label','Wachtwoord tonen');updateMeter();
+    };
+    const live=()=>auth.contains(input)&&auth.contains(toggle)&&!busy&&!closing&&canShow();
+    toggle.addEventListener('click',()=>{
+      if(!live())return;
+      if(input.type!=='password'){mask();return;}
+      input.type='text';toggle.textContent='Verberg';toggle.setAttribute('aria-pressed','true');
+      toggle.setAttribute('aria-label','Wachtwoord verbergen');
+    });
+    input.addEventListener('input',()=>{if(live())updateMeter();});
+    passwordControls.set(input,mask);
+    // Keep the text label associated with its input, not the toggle.
+    const element=h('div',{class:'field'},h('label',{},caption,wrapper),meter);
+    return {input,element};
   }
   // A fresh password and an explicit, one-use action are required after
   // a rejected unlock. Never expose a session or offer replacement/reset.
@@ -1502,7 +1558,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     form.addEventListener('submit',event=>{
       event.preventDefault();
       if(busy||offer!==current||!canShow()||!form.isConnected)return;
-      const value=password.input.value;password.input.value='';
+      const value=password.input.value;clearField(password.input);
       if(!value)return;
       void execute(current,'recoverInvalid',{password:value});
     });
@@ -1525,7 +1581,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           field('Wachtwoord (bij oudere koppelcode)','password','password',{autocomplete:'current-password'}));
         if(action===pairAction&&incoming?.code)fields[0].input.value=incoming.code;
       }else if(['create','migrate','resume','open'].includes(action)){
-        fields.push(field('Wachtwoord','password','password',{required:true,autocomplete:action==='create'?'new-password':'current-password'}));
+        fields.push(field('Wachtwoord','password','password',{required:true,autocomplete:action==='create'?'new-password':'current-password'},action==='create'));
         if(action==='create')fields.push(field('Herhaal wachtwoord','confirm','password',{required:true,autocomplete:'new-password'}));
       }
       for(const entry of fields)form.append(entry.element);
@@ -1534,7 +1590,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         event.preventDefault();
         if(busy||offer!==current||!canShow())return;
         const values=Object.fromEntries(fields.map(({input})=>[input.name,input.value]));
-        for(const {input} of fields)input.value='';
+        for(const {input} of fields)clearField(input);
         if(action==='create'&&(values.password.length<minPasswordLength||values.password!==values.confirm)){
           notice.textContent='Gebruik minimaal '+minPasswordLength+' tekens en herhaal hetzelfde wachtwoord.';return;
         }
