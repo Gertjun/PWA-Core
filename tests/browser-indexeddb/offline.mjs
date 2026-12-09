@@ -254,4 +254,77 @@ try{
   }
   console.log('D33_TEMPLATE_OFFLINE_CAPACITY '+JSON.stringify({capacity,networkRequests:requests-beforeTemplate,exactPayload:true,closedPreviousDocument:true,settingsKept:true}));
  }finally{await appContext.close();}
+
+ // M4: use a separate browser profile with an actual encrypted legacy
+ // localStorage vault. No migration helper is invoked directly: the
+ // normal verified candidate entry owns the explicit migration offer.
+ const migrationContext=await browser.newContext({serviceWorkers:'allow'});
+ try{
+  const seed=await migrationContext.newPage();await seed.goto(origin+'/');
+  await seed.waitForFunction(()=>!!globalThis.fixture);
+  await seed.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;});
+  await seed.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const legacy=await seed.evaluate(async pw=>{
+   const {createVault}=await import('/js/core/vault-factory.js');
+   const storagePrefix='d33-offline-template';
+   const v=createVault({storagePrefix,kdfIterations:100000,validatePayload:d=>d?.schema===1&&typeof d.text==='string'});
+   try{
+    await v.create(pw,{schema:1,text:'Synthetic legacy history',history:[{id:'synthetic-event-1',sequence:1,value:0},{id:'synthetic-event-2',sequence:2,value:17}],unknown:{keep:true}});
+    v.getDeviceId();await v.setDeviceSettings({__pwaAppSettingsV1:{fixturePreference:'migration-kept'},unknownSetting:'retained'});
+    await v.flush();
+    return Object.fromEntries(['vault','sync','device','device-id'].map(k=>[k,localStorage.getItem(storagePrefix+':'+k)]));
+   }finally{await v.dispose();}
+  },pw);
+  assert.ok(legacy.vault&&legacy.sync&&legacy.device&&legacy['device-id']);
+  await seed.close();
+  await migrationContext.setOffline(true);
+  const beforeMigration=requests;
+  const migration=await migrationContext.newPage();await migration.goto(origin+'/entry.html');await waitEntry(migration);
+  const form=migration.locator('form[data-action=migrate]');await form.waitFor();
+  assert.equal(await migration.locator('form[data-action=create],form[data-action=pair],#app-root').count(),0);
+  await form.locator('[name=password]').fill('Synthetic deliberately incorrect password');
+  await form.locator('button[type=submit]').click();
+  await migration.waitForFunction(()=>document.body.textContent.includes('Het wachtwoord is onjuist.'));
+  assert.equal(await migration.locator('#app-root').count(),0);
+  assert.deepEqual(await migration.evaluate(()=>Object.fromEntries(['vault','sync','device','device-id'].map(k=>[k,localStorage.getItem('d33-offline-template:'+k)]))),legacy);
+  await migration.locator('[data-action=inspect]').click();await form.waitFor();
+  await form.locator('[name=password]').fill(pw);await form.locator('button[type=submit]').click();
+  await migration.locator('form[data-action=open]').waitFor();
+  assert.equal(await migration.locator('#app-root').count(),0);
+  const promoted=await migration.evaluate(async()=>{
+   const {openIndexedVaultStorage}=await import('/js/core/indexeddb-vault-storage.js');
+   const storagePrefix='d33-offline-template',backend=await openIndexedVaultStorage({storagePrefix});
+   try{
+    const record=await backend.read();
+    return {state:record.state,kind:record.sourceKind,revision:record.revision,snapshot:record.snapshot,marker:localStorage.getItem(storagePrefix+':vault')};
+   }finally{backend.close();}
+  });
+  assert.equal(promoted.state,'active');assert.equal(promoted.kind,'legacy');assert.equal(JSON.parse(promoted.marker).version,2);
+  assert.deepEqual(promoted.snapshot,{envelope:legacy.vault,sync:legacy.sync,device:legacy.device,deviceId:legacy['device-id']});
+  // The candidate's legacy factory must refuse the migrated marker.
+  const refused=await migration.evaluate(async pw=>{
+   const {createVault}=await import('/js/core/vault-factory.js');
+   const v=createVault({storagePrefix:'d33-offline-template',kdfIterations:100000});
+   try{await v.unlockWithPassword(pw);return false;}catch(e){return /nieuwere versie/.test(e.message)&&!v.isUnlocked();}
+   finally{await v.dispose();}
+  },pw);
+  assert.equal(refused,true);
+  assert.equal(await migration.evaluate(()=>localStorage.getItem('d33-offline-template:vault')),promoted.marker);
+  await unlock(migration);
+  const inspect=page=>page.evaluate(async()=>{
+   const ctx=globalThis.entryContext;
+   return {data:ctx.data,preference:(await ctx.getAppDeviceSettings()).fixturePreference,
+    marker:localStorage.getItem('d33-offline-template:vault'),revision:ctx.getStorageStatus().durableRevision};
+  });
+  const expected={schema:1,text:'Synthetic legacy history',history:[{id:'synthetic-event-1',sequence:1,value:0},{id:'synthetic-event-2',sequence:2,value:17}],unknown:{keep:true}};
+  const opened=await inspect(migration);
+  assert.deepEqual(opened.data,expected);assert.equal(opened.preference,'migration-kept');assert.equal(opened.marker,promoted.marker);
+  await lock(migration);await migration.close();
+  const reopened=await migrationContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
+  assert.equal(await reopened.locator('form[data-action=migrate],form[data-action=create],#app-root').count(),0);
+  await unlock(reopened);assert.deepEqual(await inspect(reopened),opened);
+  await lock(reopened);
+  assert.equal(requests,beforeMigration,'Unexpected network request during legacy migration: '+JSON.stringify(requestPaths.slice(beforeMigration)));
+  console.log('D33_TEMPLATE_OFFLINE_MIGRATION '+JSON.stringify({wrongPasswordPreservedSource:true,explicitMigration:true,exactEncryptedSnapshot:true,legacyMarkerRefused:true,historyAndUnknownFieldsKept:true,deviceSettingsKept:true,coldReopen:true,networkRequests:requests-beforeMigration}));
+ }finally{await migrationContext.close();}
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
