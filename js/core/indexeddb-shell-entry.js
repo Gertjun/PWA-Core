@@ -22,7 +22,7 @@ function validateConfig(config){
     !Number.isFinite(config.syncDelaySeconds)||config.syncDelaySeconds<0||config.syncDelaySeconds>2147483||
     typeof config.autoBiometricUnlock!=='boolean'||typeof config.validatePayload!=='function'||
     (config.syncDetails!==undefined&&typeof config.syncDetails!=='boolean')||
-    !['replace','merge'].includes(config.restoreMode??'replace')||
+    !['replace','merge'].includes(config.restoreMode===undefined?'replace':config.restoreMode)||
     (config.reconcilePayload!==undefined&&typeof config.reconcilePayload!=='function')||
     (config.restoreMode==='merge'&&typeof config.reconcilePayload!=='function')||
     (config.summarizeRestore!==undefined&&(typeof config.summarizeRestore!=='function'||config.restoreMode!=='merge'))||
@@ -40,7 +40,8 @@ function inspectTemplate(doc){
   const loading=one('screen-loading'),setup=one('screen-setup'),lock=one('screen-lock'),screen=one('screen-app');
   const appRoot=one('app-root'),dialog=one('dlg-settings'),menu=one('settings-menu'),warning=one('version-warning');
   const banner=one('update-banner'),updateButton=one('update-btn'),privacy=one('privacy-cover'),toast=one('toast');
-  if([loading,setup,lock,screen,banner,privacy,toast].some(el=>el.parentElement!==doc.body)||
+  const bodyElements=[loading,setup,lock,screen,banner,privacy,toast];
+  if(bodyElements.some(el=>el.parentElement!==doc.body)||[...doc.body.children].some(el=>!bodyElements.includes(el))||
     !setup.hidden||!lock.hidden||!screen.hidden||dialog.open||dialog.dataset.mode!=='page'||
     !screen.contains(appRoot)||appRoot.children.length||appRoot.textContent.trim()||
     !screen.contains(dialog)||!dialog.contains(menu)||!dialog.contains(warning)||!banner.contains(updateButton))throw invalidMarkup();
@@ -66,7 +67,7 @@ function inspectTemplate(doc){
     if(id==='all'||id==='device'||!section.hasAttribute('data-app-page')||section.children.length||section.textContent.trim())throw invalidMarkup();
     pages.push(Object.freeze({id,label:section.dataset.title}));
   }
-  if([...dialog.querySelectorAll('.settings-section')].some(section=>!entries.includes(section.id.slice('settings-'.length))))throw invalidMarkup();
+  if([...dialog.querySelectorAll('.settings-section')].some(section=>!entries.some(id=>section.id==='settings-'+id)))throw invalidMarkup();
   return {loading,setup,lock,screen,header:header.cloneNode(true),pages:Object.freeze(pages),warning,banner,updateButton,privacy,toast};
 }
 function validateApp(app,pages){
@@ -92,15 +93,16 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
     if(next)incoming=canCapture()?next:null;
   }
   const clear=()=>{incoming=null;};
-  const pagehide=()=>{suspended=true;clear();};
-  const pageshow=()=>{suspended=false;};
-  const blur=()=>{focusLost=true;clear();};
-  const focus=()=>{focusLost=false;};
-  const visibility=()=>{if(document.hidden)clear();};
+  const cover=()=>{template.privacy.hidden=canCapture();};
+  const pagehide=()=>{suspended=true;clear();cover();};
+  const pageshow=()=>{suspended=false;cover();};
+  const blur=()=>{focusLost=true;clear();cover();};
+  const focus=()=>{focusLost=false;cover();};
+  const visibility=()=>{if(document.hidden)clear();cover();};
   const hashchange=()=>{try{capture();}catch{retired=true;clear();}};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],[window,'blur',blur],[window,'focus',focus],
     [document,'visibilitychange',visibility],[window,'hashchange',hashchange]];
-  capture();
+  capture();cover();
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   const stopCapture=()=>{for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);};
   const root=h('div',{id:'indexeddb-shell-root'},h('p',{role:'status'},'Opstartversie controleren…'));
@@ -137,11 +139,11 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
           section.id='settings-'+page;section.dataset.appPage='';section.classList.add('settings-section');
           return app.renderSettings(page,section,ctx);
         }},
-        sharedLayout:{header:template.header,syncDetails:appConfig.syncDetails===true,
+        sharedLayout:{header:template.header,privacyCover:template.privacy,syncDetails:appConfig.syncDetails===true,
           getMutationTimestamp:app.getMutationTimestamp&& (data=>app.getMutationTimestamp(data))},
         passkey:{autoUnlock:appConfig.autoBiometricUnlock,isEnrolled:()=>biometric.isEnrolled()},
         about:{name:appConfig.name,version:appConfig.version,checkUpdate:()=>binding.checkForUpdate()},
-        initialIncoming:pair});
+        initialIncoming:pair,initialVisibility:{suspended,focusLost}});
       if(retired){host.retireForExternalUpdate();return;}
       // No legacy owner or app vault inspection before startVerified.
       await host.start();

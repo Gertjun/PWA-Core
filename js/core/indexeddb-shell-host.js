@@ -32,7 +32,7 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
@@ -57,6 +57,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       throw new TypeError('Ongeldige gedeelde appschil.');
     sharedHeader=header.cloneNode(true);
   }
+  const privacyCover=sharedLayout?.privacyCover;
+  if(privacyCover!==undefined&&(!privacyCover?.isConnected||privacyCover.id!=='privacy-cover'||root.contains(privacyCover)))
+    throw new TypeError('Ongeldige gedeelde privacyafscherming.');
+  if(initialVisibility!==undefined&&(!initialVisibility||typeof initialVisibility.suspended!=='boolean'||typeof initialVisibility.focusLost!=='boolean'))
+    throw new TypeError('Ongeldige initiële zichtbaarheidsstatus.');
   const headerSyncDetails=sharedLayout?.syncDetails===true;
   const mutationTimestamp=sharedLayout?.getMutationTimestamp;
   if(passkey!==undefined&&(typeof passkey?.autoUnlock!=='boolean'||typeof passkey.isEnrolled!=='function'))
@@ -98,7 +103,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const auth=h('section',{class:'auth-card stack','aria-label':'Kluis'}),
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
-  let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
+  let pageSuspended=initialVisibility?.suspended===true,focusLost=initialVisibility?.focusLost===true,disposed=false,busy=false,closing=false,epoch=0;
   let entryStarted=false,pendingIncoming=null,linkRemovalFailed=false;
   let autoPasskeyTimer=null,resumeAuth=false,resumeMayAuto=false,resumeInterrupted=false;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
@@ -246,6 +251,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else{resumeLockedAuth();if(resumeSyncOffer?.returned)resumeForeground();}
   }
   const canShow=()=>!disposed&&root.isConnected&&!pageSuspended&&!focusLost&&!document.hidden;
+  const updatePrivacyCover=()=>{if(privacyCover)privacyCover.hidden=canShow();};
   function retireContext(){
     if(!owner)return;
     const previous=owner;owner=null;previous.retire();
@@ -1645,6 +1651,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void inspectLink(true,allowAuto);
   }
   function pauseStartup(foregroundReturn=false){
+    updatePrivacyCover();
     // A real background transition may allow one new automatic attempt.
     // A blur/focus (including OS authenticator UI) alone never does.
     if(passkeyPolicy&&entryStarted&&!session&&!updateHandoff){
@@ -1667,10 +1674,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup(true);};
-  const pageshow=()=>{pageSuspended=false;enforceIdle();resumeLockedAuth();};
+  const pageshow=()=>{pageSuspended=false;updatePrivacyCover();enforceIdle();resumeLockedAuth();};
   const blur=()=>{focusLost=true;pauseStartup();};
-  const focus=()=>{focusLost=false;enforceIdle();resumeLockedAuth();};
-  const visibility=()=>{if(document.hidden)pauseStartup(true);else{enforceIdle();resumeLockedAuth();}};
+  const focus=()=>{focusLost=false;updatePrivacyCover();enforceIdle();resumeLockedAuth();};
+  const visibility=()=>{if(document.hidden)pauseStartup(true);else{updatePrivacyCover();enforceIdle();resumeLockedAuth();}};
   function readIncomingLink(){
     // Remove URL credentials immediately, even while the worker gate is
     // waiting. No storage inspection or pairing is authorized by the link.
@@ -1709,7 +1716,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   idleMessage();
   // Capture an incoming link without a storage/lock request; only the
   // verified entry is allowed to enable startup controls and inspection.
-  pendingIncoming=readIncomingLink()??initialIncoming??null;if(!canShow()||linkRemovalFailed)pendingIncoming=null;
+  pendingIncoming=readIncomingLink()??initialIncoming??null;initialIncoming=null;
+  if(!canShow()||linkRemovalFailed)pendingIncoming=null;updatePrivacyCover();
   return Object.freeze({start,lock,prepareUpdate,retireForExternalUpdate,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}

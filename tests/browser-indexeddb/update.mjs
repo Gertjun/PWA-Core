@@ -15,6 +15,7 @@ const entryConfig=`export const APP={name:'Synthetic D33 entry',version:'1.0.0',
  syncDelaySeconds:20,syncDetails:true,defaultBranch:'main',defaultDataPath:'fixture.json',
  validatePayload:d=>d?.schema===1&&typeof d.text==='string'};`;
 const entryApp=`globalThis.syntheticAppImported=true;
+if(globalThis.delayEntryApp){globalThis.entryAppLoading=true;await new Promise(resolve=>globalThis.releaseEntryApp=resolve);}
 export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
  initialData:()=>({schema:1,text:'Synthetic entry private data'}),migrate:d=>d,merge:(a,b)=>a,
  render(root,ctx){globalThis.entryContext=ctx;root.textContent=ctx.data.text;},
@@ -229,7 +230,9 @@ const server=createServer(async(req,res)=>{
  if(req.method!=='GET')return res.writeHead(405).end();
  if(req.url==='/')return reply('text/html','<!doctype html><meta charset="utf-8"><title>Synthetic D33 update</title><script type="module" src="/fixture.js"></script>');
  if(req.url==='/entry.html')return reply('text/html',entryTemplate);
- if(req.url==='/js/config.js')return reply('text/javascript',entryConfig);
+ if(req.url==='/entry-malformed.html')return reply('text/html',entryTemplate.replace('</body>','<div id="settings-panel"></div></body>'));
+ if(req.url==='/entry-invalid.html')return reply('text/html',entryTemplate);
+ if(req.url==='/js/config.js')return reply('text/javascript',entryConfig+"\nif(location.pathname==='/entry-invalid.html')APP.restoreMode=null;");
  if(req.url==='/js/app.js')return reply('text/javascript',entryApp);
  if(req.url==='/js/main.js')return reply('text/javascript',"import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);");
  if(req.url==='/css/base.css')return reply('text/css',await readFile(new URL('../../css/base.css',import.meta.url),'utf8'));
@@ -294,7 +297,7 @@ if(process.argv.includes('--serve')){
   }
   // Actual template markup and entry adapter, worker admission before
   // app import or any vault inspection. Public shell.js remains blocked.
-  for(const scenario of ['mismatch','verified']){
+  for(const scenario of ['invalid','malformed','mismatch','delayed','verified']){
    version=scenario==='mismatch'?'2.0.0':'1.0.0';
    const context=await browser.newContext({serviceWorkers:'allow'});
    try{
@@ -304,14 +307,34 @@ if(process.argv.includes('--serve')){
       const original=proto[name];proto[name]=function(...args){globalThis.entryEffects.push(name);return original.apply(this,args);};
      }
     });
-    const page=await context.newPage();await page.goto(origin+'/entry.html#pair=invalid');
+    if(scenario==='delayed')await context.addInitScript(()=>{globalThis.delayEntryApp=true;});
+    const page=await context.newPage();
+    const path=scenario==='invalid'?'/entry-invalid.html':scenario==='malformed'?'/entry-malformed.html':'/entry.html#pair=invalid';
+    await page.goto(origin+path);
+    if(scenario==='delayed'){
+     await page.waitForFunction(()=>globalThis.entryAppLoading===true);
+     await page.evaluate(()=>{window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('pagehide'));globalThis.releaseEntryApp();});
+    }
     await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
-    assert.equal(await page.evaluate(()=>location.hash),'');
-    if(scenario==='mismatch'){
+    if(scenario==='invalid'||scenario==='malformed'){
+     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
+      {outcome:'TypeError',app:false,effects:[],legacy:true,candidate:false});
+    }else if(scenario==='delayed'){
+     assert.equal(await page.evaluate(()=>location.hash),'');
+     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,effects:globalThis.entryEffects,form:!!document.querySelector('form'),covered:!document.querySelector('#privacy-cover').hidden})),
+      {outcome:true,effects:[],form:false,covered:true});
+     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+     assert.equal(await page.locator('form').count(),0);
+     await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+     await page.locator('form[data-action=create]').waitFor();
+     assert.equal(await page.locator('#privacy-cover').isHidden(),true);
+    }else if(scenario==='mismatch'){
+     assert.equal(await page.evaluate(()=>location.hash),'');
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,form:!!document.querySelector('form'),warning:!document.querySelector('#version-warning').hidden})),
       {outcome:false,app:false,effects:[],form:false,warning:true});
     }else{
      assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true);
+     assert.equal(await page.evaluate(()=>location.hash),'');
      const create=page.locator('form[data-action=create]');await create.waitFor();
      await create.locator('[name=password]').fill('Synthetic template password');
      await create.locator('[name=confirm]').fill('Synthetic template password');
@@ -331,6 +354,12 @@ if(process.argv.includes('--serve')){
      await page.evaluate(()=>globalThis.entryContext.update(d=>{d.text='Synthetic entry durable edit';}));
      await page.locator('#app-root').waitFor();
      assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry durable edit');
+     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+     assert.equal(await page.locator('#privacy-cover').isVisible(),true);
+     assert.equal(await page.locator('#screen-app').count(),0);
+     await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+     await page.locator('#app-root').waitFor();
+     assert.equal(await page.locator('#privacy-cover').isHidden(),true);
      await page.locator('#btn-lock').click();
      await page.waitForFunction(()=>document.body.textContent.includes('Kluis vergrendeld.'));
      assert.equal(await page.locator('#screen-app').count(),0);
