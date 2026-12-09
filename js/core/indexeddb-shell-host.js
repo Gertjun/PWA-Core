@@ -87,6 +87,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
+  let entryStarted=false,pendingIncoming=null,linkRemovalFailed=false;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
@@ -229,12 +230,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot.replaceChildren();
   }
   function invalidate(){
-    epoch++;offer=null;startup.invalidate();attempt?.abort();attempt=null;
+    epoch++;offer=null;pendingIncoming=null;startup.invalidate();attempt?.abort();attempt=null;
   }
   function idleMessage(message='Controleer de actuele kluisstatus.'){
     auth.hidden=false;
     if(externalUpdate){
       replaceAuth(h('p',{role:'status'},'Oude appversie geblokkeerd. Controleer of alle kluishandelingen zijn afgerond voordat je de app opnieuw opent.'));
+      return;
+    }
+    if(!entryStarted){
+      replaceAuth(h('p',{role:'status'},'Opstart nog niet bevestigd.'));
       return;
     }
     replaceAuth(h('p',{},message),button('Status controleren','inspect',()=>void refresh()));
@@ -1369,7 +1374,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     auth.append(button('Status opnieuw controleren','inspect',()=>void refresh()));
   }
   async function refresh(incoming){
-    if(updateHandoff||busy||session||!canShow())return;
+    if(!entryStarted||linkRemovalFailed||updateHandoff||busy||session||!canShow())return;
     invalidate();const started=epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Kluisstatus controleren…'));notice.textContent='';
     try{
@@ -1380,7 +1385,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     finally{if(attempt===controller)attempt=null;finishBusy();}
   }
   async function execute(current,action,params){
-    if(updateHandoff||busy||session||!canShow()||offer!==current)return;
+    if(!entryStarted||linkRemovalFailed||updateHandoff||busy||session||!canShow()||offer!==current)return;
     offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
     let inspectAgain=false;
@@ -1436,6 +1441,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function pauseStartup(){
     if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
     if(updateHandoff)return;
+    if(!entryStarted){pendingIncoming=null;idleMessage();return;}
     invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
   const pagehide=()=>{pageSuspended=true;pauseStartup();};
@@ -1443,16 +1449,31 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const blur=()=>{focusLost=true;pauseStartup();};
   const focus=()=>{focusLost=false;enforceIdle();};
   const visibility=()=>{if(document.hidden)pauseStartup();else enforceIdle();};
-  async function inspectLink(inspectWithoutLink=false){
-    // Remove the credential before inspecting storage. Only the current
-    // compatible startup offer can prefill it; a link never executes pairing.
-    let incoming;
-    try{incoming=takeIncomingPairCode();}
-    catch{
+  function readIncomingLink(){
+    // Remove URL credentials immediately, even while the worker gate is
+    // waiting. No storage inspection or pairing is authorized by the link.
+    try{
+      const incoming=takeIncomingPairCode();linkRemovalFailed=false;return incoming;
+    }catch{
+      pendingIncoming=null;linkRemovalFailed=true;
       if(canShow())notice.textContent='De koppellink kon niet veilig worden gewist. Open de app zonder deze link.';
+      return null;
+    }
+  }
+  async function inspectLink(inspectWithoutLink=false){
+    const incoming=readIncomingLink();
+    if(linkRemovalFailed)return;
+    if(!entryStarted){
+      pendingIncoming=canShow()?incoming:null;
       return;
     }
-    if(incoming||inspectWithoutLink)await refresh(incoming);
+    const selected=incoming??pendingIncoming;pendingIncoming=null;
+    if(selected||inspectWithoutLink)await refresh(selected);
+  }
+  async function start(){
+    if(disposed||updateHandoff)return;
+    if(!entryStarted){entryStarted=true;idleMessage();}
+    await inspectLink(true);
   }
   const hashchange=()=>{void inspectLink();};
   const listeners=[[window,'pagehide',pagehide],[window,'pageshow',pageshow],
@@ -1461,7 +1482,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     [document,'pointerdown',activity],[document,'keydown',activity],[document,'input',activity]];
   for(const [target,event,handler] of listeners)target.addEventListener(event,handler);
   idleMessage();
-  return Object.freeze({start:()=>inspectLink(true),lock,prepareUpdate,retireForExternalUpdate,async dispose(){
+  // Capture an incoming link without a storage/lock request; only the
+  // verified entry is allowed to enable startup controls and inspection.
+  pendingIncoming=readIncomingLink();if(!canShow())pendingIncoming=null;
+  return Object.freeze({start,lock,prepareUpdate,retireForExternalUpdate,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
     disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);

@@ -125,15 +125,29 @@ globalThis.runHostUpdateScenario=async(scenario='host')=>{
   status=document.createElement('p'),versionWarning=document.createElement('p');
  button.textContent='Bijwerken';banner.append(button,status);document.body.append(root,banner,versionWarning);
  let ctx,reloads=0;
- const host=createIndexedVaultShellHost({root,startup:createIndexedVaultStartup(options),initialData:()=>({schema:1,text:'unused'}),
+ const startup=createIndexedVaultStartup(options);let inspections=0;
+ const host=createIndexedVaultShellHost({root,startup:{inspect:args=>{inspections++;return startup.inspect(args);},execute:startup.execute,invalidate:startup.invalidate},initialData:()=>({schema:1,text:'unused'}),
   render(node,context){ctx=context;node.textContent=context.data.text;}});
  await setVersion('1');
+ // Exercise the real host, not just a mock start callback: neither the
+ // status button nor an arriving pairing link may bypass worker admission.
+ const wrong=await registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version:'2',scriptURL:'/sw.js'});
+ try{
+  await navigator.serviceWorker.ready;await wait(()=>!!navigator.serviceWorker.controller);
+  check(await wrong.startVerified({timeoutMs:5000})===false,'Mismatched real host started');
+  check(!root.querySelector('[data-action=inspect]')&&!root.querySelector('form')&&inspections===0,'Pre-verification controls exposed');
+  history.replaceState(null,'','/#pair=invalid');
+  window.dispatchEvent(new Event('hashchange'));
+  await Promise.resolve();
+  check(!location.hash&&inspections===0&&!root.querySelector('form'),'Pair link bypassed real host version gate or was retained');
+  window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+  check(!root.querySelector('[data-action=inspect]')&&inspections===0,'Resume bypassed real host version gate');
+ }finally{wrong.dispose();}
  const binding=await registerIndexedVaultUpdates({host,banner,button,status,versionWarning,version:'1',scriptURL:'/sw.js',reload:()=>{reloads++;}});
  try{
   const reg=binding.registration;check(!!reg,'Worker registration failed');
-  await navigator.serviceWorker.ready;await wait(()=>!!navigator.serviceWorker.controller);
   const old=navigator.serviceWorker.controller;
-  check(await binding.startVerified({timeoutMs:5000}),'Active worker version was not confirmed');
+  check(await binding.startVerified({timeoutMs:5000})&&inspections===1,'Active worker version was not confirmed or inspected repeatedly');
   const form=root.querySelector('form[data-action=open]');check(!!form,'Open form missing');
   form.elements.namedItem('password').value=password;form.requestSubmit();
   await wait(()=>!!ctx&&root.querySelector('section[aria-label=Applicatie]')?.hidden===false);
@@ -176,7 +190,7 @@ globalThis.runHostUpdateScenario=async(scenario='host')=>{
    const revision=await globalThis.verifyHostReopen();
    await host.start();check(!root.querySelector('form[data-action=open]'),'Externally retired document can reopen');
    check(reloads===0,'External activation caused a late reload');
-   return {scenario,reloads,active:await globalThis.activeVersion(),revision,denied:2};
+   return {scenario,reloads,active:await globalThis.activeVersion(),revision,denied:2,preStartBlocked:true};
   }
   root.querySelector('[data-action=retry-storage]').click();
   await wait(()=>!root.querySelector('[data-action=retry-storage]')&&root.querySelector('[data-action=reveal]'));
@@ -189,7 +203,7 @@ globalThis.runHostUpdateScenario=async(scenario='host')=>{
   const revision=await globalThis.verifyHostReopen();
   await host.start();check(!root.querySelector('form[data-action=open]'),'Old document can reopen');
   await wait(()=>!versionWarning.hidden);check(versionWarning.textContent.includes('andere appversie'),'Version mismatch missing');
-  return {scenario:'host',reloads,active:await globalThis.activeVersion(),revision,denied:2};
+  return {scenario:'host',reloads,active:await globalThis.activeVersion(),revision,denied:2,preStartBlocked:true};
  }finally{binding.dispose();await host.dispose();}
 };
 `;
