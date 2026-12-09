@@ -5,9 +5,10 @@
 
 Bijgewerkt op 4 december 2026 · v1.10.0 gepubliceerd, v1.11.0 definitieve releasekandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #20. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #21 (voorstel #20 op deze ontwerpbranch; nummer bij integratie afstemmen). Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
+- #20 **Optioneel multipart-transport (ontwerpvoorstel)** — [dossier](docs/MULTIPART-VAULT-TRANSPORT.md), [review](docs/MULTIPART-TRANSPORT-REVIEW.md); T0 ontwerpautorisatie, implementatie pas na acceptatie; D33 afhankelijkheid; geen release/appdistributie.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
