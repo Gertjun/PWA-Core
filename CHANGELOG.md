@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: verouderd afmeldoffer weigert zonder valse externe-conflictclassificatie; dubbele achtergrond-events kunnen een onderbroken automatische passkeypoging niet opnieuw activeren.
 - D33: revision-bound gekoppelde-apparatenbeheer via bestaande Core-verwijderadministratie; statische bestemmingsdefaults vullen uitsluitend lege configuratievelden vooraf in.
 - D33: interne optionele passkey-opstartbinding, één automatische poging bij eerste geverifieerde start of terugkeer, geen poging na handmatige lock/focus alleen, wachtwoordfallback en privacy-intrekking.
 - D33: gedeelde syncdetailsdialoog met afzonderlijke laatst bevestigde sync en app-mutatiemoment, metadata-only headerstatus, queue- en privacygrenzen; geen render-time IDB-herlezing.

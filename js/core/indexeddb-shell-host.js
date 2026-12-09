@@ -100,7 +100,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=false,focusLost=false,disposed=false,busy=false,closing=false,epoch=0;
   let entryStarted=false,pendingIncoming=null,linkRemovalFailed=false;
-  let autoPasskeyTimer=null,resumeAuth=false,resumeMayAuto=false;
+  let autoPasskeyTimer=null,resumeAuth=false,resumeMayAuto=false,resumeInterrupted=false;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
@@ -1607,17 +1607,20 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function resumeLockedAuth(){
     if(!passkeyPolicy||!resumeAuth||!entryStarted||updateHandoff||busy||session||!canShow())return;
-    const allowAuto=resumeMayAuto;resumeAuth=false;resumeMayAuto=false;
+    const allowAuto=resumeMayAuto&&!resumeInterrupted;resumeAuth=false;resumeMayAuto=false;resumeInterrupted=false;
     void inspectLink(true,allowAuto);
   }
   function pauseStartup(foregroundReturn=false){
     // A real background transition may allow one new automatic attempt.
     // A blur/focus (including OS authenticator UI) alone never does.
     if(passkeyPolicy&&entryStarted&&!session&&!updateHandoff){
-      if(!resumeAuth)resumeMayAuto=false;
+      if(!resumeAuth){resumeMayAuto=false;resumeInterrupted=false;}
       resumeAuth=true;
-      if(busy)resumeMayAuto=false;
-      else if(foregroundReturn)resumeMayAuto=true;
+      // Multiple background events may describe the same transition.
+      // An interrupted authentication must never become auto-retryable
+      // merely because a later event arrives after busy has cleared.
+      if(busy){resumeInterrupted=true;resumeMayAuto=false;}
+      else if(foregroundReturn&&!resumeInterrupted)resumeMayAuto=true;
     }
     if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
     if(updateHandoff)return;

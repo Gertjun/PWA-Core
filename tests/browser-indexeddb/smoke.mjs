@@ -890,9 +890,17 @@ try{
         window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
         await waitFor(()=>autoGets===3);await waitFor(autoForm);await waitStable();
         check(autoGets===3&&!autoShown()&&autoForm(),'privacy-interrupted passkey exposed data or auto-retried');
+        // A second pagehide from the same background epoch, after the
+        // interrupted attempt settled, must not re-arm auto authentication.
+        hook=()=>{autoGets++;window.dispatchEvent(new Event('pagehide'));};
+        window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+        await waitFor(()=>autoGets===4);await waitStable();
+        window.dispatchEvent(new Event('pagehide'));
         hook=()=>autoGets++;
+        window.dispatchEvent(new Event('pageshow'));await waitFor(autoForm);await waitStable();
+        check(autoGets===4&&!autoShown(),'duplicate background event re-armed interrupted passkey');
         autoRoot.querySelector('[data-action=passkey]').click();await waitFor(autoShown);
-        check(autoGets===4&&autoRoot.textContent.includes('Passkey migration'),'explicit passkey fallback failed');
+        check(autoGets===5&&autoRoot.textContent.includes('Passkey migration'),'explicit passkey fallback failed');
         await autoHost.lock();
       }finally{hook=null;await autoHost.dispose();autoRoot.remove();}
     }finally{
@@ -2503,6 +2511,7 @@ try{
     check(originalDevices.devices.length===3&&originalDevices.devices.find(d=>d.id===otherDevice).acknowledgedCount===1,'device list lost registry or acknowledgements');
     await rejects(Promise.resolve().then(()=>deviceSession.deactivateSyncDevice(otherDevice,{...exactArgs,confirmed:false})),'TypeError');
     await rejects(deviceSession.deactivateSyncDevice(otherDevice,{...exactArgs,expectedRevision:'stale'}),'StorageRevisionConflictError');
+    check(!deviceSession.getStorageStatus().blocked&&!deviceSession.getStorageStatus().pending,'stale offer falsely classified as external storage conflict');
     for(const id of [ownId,retiredDevice,'unknown'])await rejects(deviceSession.deactivateSyncDevice(id,exactArgs),'Error');
     check(deviceSession.getStorageStatus().durableRevision===deviceRevision,'negative deactivation wrote storage');
     await deviceSession.close();

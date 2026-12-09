@@ -575,12 +575,15 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
       return Object.freeze({durableRevision:durable.revision,devices:devices&&Object.freeze(devices)});
     },signal);
   }
-  function deactivateSyncDevice(deviceId,{expectedRevision,confirmed,signal}={}){
+  async function deactivateSyncDevice(deviceId,{expectedRevision,confirmed,signal}={}){
     requireReady();
     if(confirmed!==true||typeof deviceId!=='string'||!deviceId||typeof expectedRevision!=='string')
       throw new TypeError('Afmelding vereist een expliciete revisiegebonden bevestiging.');
+    // An obsolete offer is not an external storage conflict. Reject it
+    // before entering mutate's conflict-classifying catch. The exclusive
+    // operation still checks the actual durable record and CAS.
+    if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
     return mutate(async()=>{
-      if(expectedRevision!==durable.revision)throw new StorageRevisionConflictError();
       if(!durable.snapshot.deviceId)throw new Error('Synchroniseer eerst dit apparaat.');
       const settings=await core.getDeviceSettings({strict:true});
       if(!settings?.github?.token)throw new Error('Synchronisatie is niet ingesteld.');
