@@ -552,12 +552,20 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
   }
   // UI status only; no raw sync SHA, key flags, credentials or mutable metadata.
   // Use at controlled lifecycle boundaries, not in every synchronous render.
+  function confirmedSyncMetadata(){
+    const meta=core.getSyncMeta(),time=meta.lastSyncAt;
+    return Object.freeze({durableRevision:durable.revision,dirty:meta.dirty===true,
+      lastSyncAt:Number.isSafeInteger(time)&&time>0&&time<=8.64e15?time:null});
+  }
   function readSyncStatus({signal}={}){
-    return readOperation(()=>{
-      const meta=core.getSyncMeta(),time=meta.lastSyncAt;
-      return Object.freeze({durableRevision:durable.revision,dirty:meta.dirty===true,
-        lastSyncAt:Number.isSafeInteger(time)&&time>0&&time<=8.64e15?time:null});
-    },signal);
+    return readOperation(confirmedSyncMetadata,signal);
+  }
+  // Trusted shell only: last locally confirmed metadata, not a fresh
+  // cross-tab read or a new acknowledgement. No full envelope copy/read.
+  function getConfirmedSyncStatus(){
+    requireReady();
+    if(core.getStorageStatus().pending)throw new IndexedVaultStorageError('PENDING');
+    return confirmedSyncMetadata();
   }
   let conflictOffer=null;
   function sameConflictRecord(a,b){
@@ -704,7 +712,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
     prepareConflictRelease,cancelConflictRelease,confirmConflictRelease,
     mergeBackup,replaceBackup,prepareRestorePreview,commitRestorePreview,cancelRestorePreview:preview=>core?.cancelRestorePreview(preview)??false,
     getDeviceSettings:({signal}={})=>readOperation(()=>core.getDeviceSettings({strict:true}),signal),updateDeviceSettings,
-    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,prepareLocalPayload,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
+    changePassword,changePasskey,isPasskeyEnrolled,createPairingCode,syncNow,readSyncFile,readSyncStatus,getConfirmedSyncStatus,prepareLocalPayload,retryFlush,flush,createRecoveryEnvelope,createDeviceSettingsRecovery,prepareReset,cancelReset,confirmReset,close});
 }
 
 

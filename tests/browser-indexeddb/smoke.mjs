@@ -1229,7 +1229,7 @@ try{
     let ctx,host;
     const config={root,startup:createIndexedVaultStartup(options),initialData:()=>({schema:1,text:''}),
       navigation:{createNav,screens:[{id:'overview',label:'Overzicht'},{id:'other',label:'Ander scherm'}]},
-      sharedLayout:{header,syncDetails:true},
+      sharedLayout:{header,syncDetails:true,getMutationTimestamp:data=>data.changedAt??null},
       sync:{merge:(a,b)=>a,migrate:d=>d,schemaVersion:1,appName:'Synthetic D33'},
       render(node,current){ctx=current;node.textContent=current.screen+' '+current.data.text;}};
     const waitFor=async(fn,stage)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Shared layout timeout: '+stage);};
@@ -1249,7 +1249,23 @@ try{
       check(app().querySelector('[data-screen-title]').textContent==='Overzicht'&&appRoot().textContent.includes(privateText)&&
         app().querySelector('#btn-sync').dataset.state==='off'&&!header.isConnected,'shared header identity or false green sync');
       const oldLock=app().querySelector('#btn-lock'),oldSync=app().querySelector('#btn-sync');
-      oldSync.click();
+      const originalGet=IDBObjectStore.prototype.get;let reads=0;
+      IDBObjectStore.prototype.get=function(...args){reads++;return originalGet.apply(this,args);};
+      let oldDialog,oldDetailsAction;
+      try{
+        oldSync.click();oldSync.click();
+        oldDialog=root.querySelector('#dlg-core-sync-details');
+        check(oldDialog?.open&&root.querySelectorAll('#dlg-core-sync-details').length===1&&app().dataset.screen==='overview'&&
+          oldSync.getAttribute('aria-haspopup')==='dialog'&&oldDialog.textContent.includes('Synchronisatie niet ingesteld')&&
+          oldDialog.querySelectorAll('dd').length===2&&[...oldDialog.querySelectorAll('dd')].every(d=>d.textContent==='Onbekend')&&reads===0,
+          'sync details did not open a single modal from confirmed metadata without extra IDB reads');
+        oldDetailsAction=oldDialog.querySelector('[data-action=sync-details-action]');
+      }finally{IDBObjectStore.prototype.get=originalGet;}
+      await ctx.update(d=>{d.changedAt=1760000000000;});
+      check(oldDialog.querySelectorAll('time').length===1&&oldDialog.querySelector('time').dateTime===new Date(1760000000000).toISOString()&&
+        oldDialog.querySelector('dd').textContent==='Onbekend','local mutation timestamp confused with sync confirmation');
+      oldDetailsAction.click();
+      check(!root.querySelector('#dlg-core-sync-details'),'settings transition retained sync dialog');
       const settings=app().querySelector('section[aria-label="Instellingen"]');
       check(app().dataset.screen==='settings'&&getComputedStyle(appRoot()).display==='none'&&getComputedStyle(settings).display!=='none'&&
         !root.textContent.includes(privateText)&&settings.querySelector('[data-action=settings-sync-now]')&&
@@ -1258,13 +1274,15 @@ try{
       app().querySelector('button[data-screen=other]').click();
       oldAction.click();
       check(shown()&&settings.hidden&&settings.childNodes.length===0&&appRoot().textContent==='other '+privateText,'stale settings action or old DOM retained');
+      app().querySelector('#btn-sync').click();
+      const retiredDialog=root.querySelector('#dlg-core-sync-details'),retiredAction=retiredDialog.querySelector('[data-action=sync-details-action]');
       const retired=ctx;
       window.dispatchEvent(new Event('pagehide'));
-      check(!app()&&!root.textContent.includes(privateText),'shared chrome survived privacy');
+      check(!app()&&!root.textContent.includes(privateText)&&!retiredDialog.open&&!retiredDialog.isConnected,'shared chrome or sync details survived privacy');
       await rejects(Promise.resolve().then(()=>retired.data),'IndexedVaultStorageError','SESSION_REQUIRED');
       window.dispatchEvent(new Event('pageshow'));await waitFor(shown,'resume');
-      oldLock.click();oldSync.click();
-      check(shown()&&ctx!==retired&&app().dataset.screen==='overview','stale header acted on new session');
+      oldLock.click();oldSync.click();oldDetailsAction.click();retiredAction.click();
+      check(shown()&&!root.querySelector('#dlg-core-sync-details')&&ctx!==retired&&app().dataset.screen==='overview','stale header acted on new session');
       app().querySelector('#btn-lock').click();await waitFor(()=>!app()&&root.textContent.includes('Kluis vergrendeld.'),'header lock');
       check(!root.textContent.includes(privateText)&&root.querySelector('section[aria-label="Kluis"]').hidden===false,'header lock retained private DOM');
     }finally{if(host)await host.dispose();root.remove();css.remove();}
@@ -2566,7 +2584,7 @@ try{
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

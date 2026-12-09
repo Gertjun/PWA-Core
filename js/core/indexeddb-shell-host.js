@@ -4,7 +4,7 @@ import {h,saveFile} from './dom.js';
 import {extractPairCode,isFullPairCode,takeIncomingPairCode} from './pairing-ui.js';
 import {bindIndexedVaultShellLifecycle} from './indexeddb-vault-session.js';
 import {createIndexedVaultAppContext} from './indexeddb-app-context.js';
-import {describeSync} from './sync-factory.js';
+import {describeSync,resolveMutationTimestamp} from './sync-factory.js';
 import {createClient} from './github.js';
 
 const descriptions={
@@ -51,12 +51,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       header.querySelectorAll('button#btn-lock').length!==1||
       header.querySelectorAll('button#btn-sync').length!==1||
       header.querySelectorAll('[data-screen-title]').length!==1||
-      typeof sharedLayout.syncDetails!=='boolean'||document.getElementById('screen-app')||
+      typeof sharedLayout.syncDetails!=='boolean'||
+      (sharedLayout.getMutationTimestamp!==undefined&&typeof sharedLayout.getMutationTimestamp!=='function')||document.getElementById('screen-app')||
       document.getElementById('app-root'))
       throw new TypeError('Ongeldige gedeelde appschil.');
     sharedHeader=header.cloneNode(true);
   }
   const headerSyncDetails=sharedLayout?.syncDetails===true;
+  const mutationTimestamp=sharedLayout?.getMutationTimestamp;
   // Page descriptors are trusted static configuration, not vault payload.
   const reservedPages=new Set(['all','device','sync','security','backup','danger','about']);
   const pages=settings?.pages??[];
@@ -92,7 +94,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
-  let reconnectOffer=null,syncAttempt=null;
+  let reconnectOffer=null,syncAttempt=null,syncFailed=false,refreshVisibleSync=null;
   let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
@@ -142,6 +144,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   // legacy startup/reconnect, it uses an existing configured connection,
   // not the autoSync-after-mutation switch. Never replay a retired offer.
   function reconnect(){
+    refreshVisibleSync?.();
     if(!syncLifecycle||!syncConfigured||reconnectOffer||!owner||covered||busy||closing||
       updateRequired||policyUnconfirmed||!canShow()||!navigator.onLine||!enforceIdle())return;
     const captured={session,owner};reconnectOffer=captured;
@@ -155,6 +158,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }).catch(error=>{if(valid())fail(error);}).finally(()=>{if(reconnectOffer===captured)reconnectOffer=null;});
   }
   function offline(){
+    refreshVisibleSync?.();
     if(!syncLifecycle)return;
     reconnectOffer=null;cancelAutoSync();
     syncAttempt?.abort();
@@ -211,7 +215,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     void drain.then(()=>draining.delete(drain));
   }
   function hidePrivate(){
-    reconnectOffer=null;cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
+    refreshVisibleSync=null;reconnectOffer=null;cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
     if(restorePrepared){
       restorePrepared.session.cancelRestorePreview(restorePrepared.preview);
       restorePrepared=null;
@@ -1014,13 +1018,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const configured=!!settings?.github?.token;
       if(run&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
         await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
+        if(live())syncFailed=false;
       }
       if(!live())return;
       const meta=await current.readSyncStatus({signal:controller.signal});
       if(!live()||meta.durableRevision!==current.getStorageStatus().durableRevision)return;
       observation={revision:meta.durableRevision,mutationEpoch,status:describeSync({configured,online:navigator.onLine,meta,storage:current.getStorageStatus()})};
     }catch(error){
-      failed=true;
+      failed=true;if(run&&session===current&&!controller.signal.aborted)syncFailed=true;
       if(error?.name==='UpdateRequiredError')updateRequired=true;
       if(live())message=updateRequired?'Synchronisatie vereist een nieuwere appversie.':
         'Synchronisatie of statuscontrole niet bevestigd. Controleer de verbinding en opslag.';
@@ -1092,6 +1097,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     };
     const openSettings=(page)=>{
       if(!active()||!owner.isIdle())return;
+      closeSyncDetails();
       // Preserve the legacy settings lifecycle before any new controls or
       // private page are rendered. A listener can retire the current scope.
       document.dispatchEvent(new CustomEvent('settings:open',{detail:{section:page}}));
@@ -1132,17 +1138,74 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       },
       onSettingsStarted:()=>beginPolicyWrite(current),
       onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
-      onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active)});
+      onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active),
+      onQueueChanged:()=>{if(active())refreshHeaderStatus();}});
     const context=owner.ctx;
-    let headerSync=null;
+    let headerSync=null,syncDialog=null;
+    const closeSyncDetails=()=>{
+      const previous=syncDialog;syncDialog=null;
+      if(previous){if(previous.dialog.open)previous.dialog.close();previous.dialog.remove();}
+    };
+    const syncLabels={off:'Synchronisatie niet ingesteld',offline:'Offline',pending:'Lokale wijzigingen wachten op synchronisatie',
+      unconfirmed:'Nog geen bevestigde synchronisatie',ok:'Synchronisatie bevestigd',error:'Synchronisatie mislukt',
+      blocked:'Synchronisatie geblokkeerd','storage-error':'Lokale opslag niet bevestigd',syncing:'Synchronisatie wordt uitgevoerd'};
+    const showTimestamp=(node,time)=>{
+      if(time===null){node.textContent='Onbekend';return;}
+      node.replaceChildren(h('time',{datetime:new Date(time).toISOString()},new Date(time).toLocaleString('nl-NL')));
+    };
     const refreshHeaderStatus=()=>{
-      if(!headerSync)return;
-      // Do not infer a confirmed green status from the mere presence of a
-      // connection. Explicit syncAction observes durable storage metadata.
-      const configured=ui.syncConfigured;
-      headerSync.dataset.state=configured?'unconfirmed':'off';
-      headerSync.setAttribute('aria-label',configured?'Synchronisatie: status niet bevestigd':'Synchronisatie niet ingesteld');
+      if(!headerSync||!active())return;
+      // Clear any old confirmation before computing the new presentation.
+      // No full IndexedDB read here; only the last confirmed local revision.
+      headerSync.dataset.state='off';
+      headerSync.setAttribute('aria-label','Synchronisatie: status niet bevestigd');
       headerSync.title=headerSync.getAttribute('aria-label');
+      const configured=ui.syncConfigured,storage=current.getStorageStatus();
+      let meta=null;
+      if(owner.isIdle()&&!policyUnconfirmed&&!storage.closed&&!storage.busy&&!storage.pending&&!storage.blocked){
+        try{meta=current.getConfirmedSyncStatus();}catch{/* Show unknown, not a previous acknowledgement. */}
+      }
+      const observed=describeSync({configured,online:navigator.onLine,blocked:storage.blocked,failed:syncFailed,meta,storage});
+      const unknown=configured&&!meta;
+      const label=unknown?'Synchronisatiestatus niet bevestigd':syncLabels[observed.state]??'Synchronisatiestatus onbekend';
+      const colors={offline:observed.dirty?'pending':'off',unconfirmed:'off',blocked:'error','storage-error':'error'};
+      headerSync.dataset.state=unknown?'off':colors[observed.state]??observed.state;
+      headerSync.title=label+(observed.state==='ok'&&!unknown?' '+new Date(observed.lastSyncAt).toLocaleString('nl-NL'):'');
+      headerSync.setAttribute('aria-label',(headerSyncDetails?'Synchronisatiedetails: ':'Synchroniseren: ')+headerSync.title);
+      if(!syncDialog)return;
+      const {phase,confirmed,changed,local,action}=syncDialog;
+      phase.textContent=label;
+      showTimestamp(confirmed,configured&&!unknown?observed.lastSyncAt:null);
+      if(changed){
+        let time=null;
+        if(meta)try{time=resolveMutationTimestamp(mutationTimestamp,current.getData());}catch{/* Unknown. */}
+        showTimestamp(changed,time);
+      }
+      local.textContent=!meta?'Lokale status niet bevestigd':observed.pendingStorage?'Lokale opslag nog niet bevestigd':
+        observed.dirty?'Lokale wijzigingen wachten op synchronisatie':'Geen openstaande lokale wijzigingen';
+      action.textContent=configured?'Nu synchroniseren':'Synchronisatie instellen';
+      action.setAttribute('aria-disabled',String(!owner.isIdle()||policyUnconfirmed||storage.busy||storage.pending||storage.blocked||
+        (configured&&(!navigator.onLine||!meta))));
+    };
+    const openSyncDetails=()=>{
+      if(!active()||!owner.isIdle()||syncDialog)return;
+      const phase=h('p',{role:'status'}),confirmed=h('dd'),changed=mutationTimestamp?h('dd'):null,local=h('p',{class:'hint'});
+      const action=button('Nu synchroniseren','sync-details-action',()=>{
+        if(!active()||syncDialog?.dialog!==dialog||!dialog.open||!owner.isIdle()||action.getAttribute('aria-disabled')==='true')return;
+        if(ui.syncConfigured){if(navigator.onLine)void syncAction(true);}
+        else{closeSyncDetails();openSettings('sync');}
+      });
+      const close=button('Sluiten','sync-details-close',()=>{if(syncDialog?.dialog===dialog)closeSyncDetails();});
+      close.autofocus=true;
+      const dialog=h('dialog',{class:'sheet',id:'dlg-core-sync-details','aria-labelledby':'core-sync-title'},
+        h('header',{class:'sheet-header'},h('h2',{id:'core-sync-title'},'Synchronisatie')),
+        h('div',{class:'sheet-body'},phase,h('dl',{},h('dt',{},'Laatst bevestigd'),confirmed,
+          changed&&h('dt',{},'Laatste bekende gegevensmutatie'),changed),local,h('div',{class:'button-row'},action,close)));
+      dialog.addEventListener('close',()=>{if(syncDialog?.dialog===dialog)closeSyncDetails();});
+      syncDialog={dialog,phase,confirmed,changed,local,action};
+      privateRoot.append(dialog);
+      refreshHeaderStatus();
+      try{dialog.showModal();}catch{closeSyncDetails();}
     };
     const renderCurrent=()=>{
       if(!active())return;
@@ -1216,10 +1279,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         const liveControl=control=>active()&&!privateRoot.hidden&&privateRoot.contains(control);
         lockButton.addEventListener('click',()=>{if(liveControl(lockButton))void lock();});
         headerSync.hidden=!syncOptions;
-        headerSync.removeAttribute('aria-haspopup');
+        if(headerSyncDetails)headerSync.setAttribute('aria-haspopup','dialog');else headerSync.removeAttribute('aria-haspopup');
         headerSync.addEventListener('click',()=>{
           if(!syncOptions||!liveControl(headerSync)||!owner.isIdle())return;
-          if(headerSyncDetails)openSettings('sync');else void syncAction(true);
+          if(headerSyncDetails)openSyncDetails();else if(ui.syncConfigured)void syncAction(true);else openSettings('sync');
         });
         layout=h('div',{id:'screen-app',class:'screen'},header,
           h('div',{class:'app-main'},appRoot,settingsRoot,hasSettingsPanel?panel:null));
@@ -1228,12 +1291,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(navigation){
         nav=navigation.createNav({screens:navigation.screens,host:layout,
           isCurrent:active,
-          onChange:()=>{settingsOpen=false;settingsPage=null;viewEpoch++;showShellSettings(null);renderCurrent();},
+          onChange:()=>{closeSyncDetails();settingsOpen=false;settingsPage=null;viewEpoch++;showShellSettings(null);renderCurrent();},
           onSettings:()=>openSettings(),onLeaveSettings:()=>{}});
       }
       renderCurrent();
       if(owner?.ctx!==context||!canAccess())return;
-      privateRoot.hidden=false;notice.textContent='';showSessionControls();
+      privateRoot.hidden=false;refreshVisibleSync=refreshHeaderStatus;notice.textContent='';showSessionControls();
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
@@ -1241,7 +1304,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
-    session=opened;autoEnabled=false;syncConfigured=false;policyUnconfirmed=false;cancelAutoSync();
+    session=opened;autoEnabled=false;syncConfigured=false;syncFailed=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
       canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
       abortRequests:()=>retireContext(),onError:fail});
