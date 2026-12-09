@@ -244,7 +244,7 @@ if(process.argv.includes('--serve')){
     const page=await context.newPage();await page.goto(origin+'/');
     await page.waitForFunction(()=>typeof globalThis.runInitialVersionGate==='function');
     const actual=await page.evaluate(()=>globalThis.runInitialVersionGate());
-    assert.deepEqual(actual,{starts:1,retirements:1,mismatchBlocked:true,active:'2'});
+    assert.deepEqual(actual,{starts:1,retirements:1,mismatchBlocked:true,manualDiscovery:true,active:'2'});
     console.log('D33_WORKER_VERSION_GATE',JSON.stringify(actual));
    }finally{await context.close();}
   }
