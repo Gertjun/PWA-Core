@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- D33: page-template behoudt app-eigen instellingenclasses, data-title en relatieve menuvolgorde; afzonderlijke apparaatinstellingen blijven vooraan. Onondersteunde markup blijft expliciet geweigerd.
 - D33: herstel bestaande appnaam-hint voor wachtwoordmanagers in normale unlock- en wachtwoordwijzigingsformulieren; uitsluitend presentatie, geen authenticatieparameter of nieuw herstelcontract.
 - D33: offline entry hergebruikt uitsluitend de exact passende actieve controlling service worker; geen register/updatefetch of fallback vanuit de app.
 - D33: sessiegebonden passkey-onboarding met expliciete nieuwe/bestaande keuze, app-eigen bestaande dismissvoorkeur en bestaande beveiligingsactie; geen automatische registratie.

@@ -99,6 +99,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     (sync&&sync.schemaVersion!==localMigration.schemaVersion)))throw new TypeError('Ongeldige lokale migratieconfiguratie.');
   const migrationOptions=localMigration&&Object.freeze({migrate:localMigration.migrate,schemaVersion:localMigration.schemaVersion});
   const syncOptions=sync&&Object.freeze({merge:sync.merge,migrate:sync.migrate,schemaVersion:sync.schemaVersion,appName:sync.appName});
+  // The candidate page template supplies the original menu order. The
+  // separate D33 device settings entry is kept before that sequence.
+  const menuIds=['security','backup','danger',...(syncOptions?['sync']:[]),...(aboutPage?['about']:[]),...appPages.map(p=>p.id)];
+  const suppliedOrder=settings?.menuOrder;
+  if(suppliedOrder!==undefined&&(!Array.isArray(suppliedOrder)||suppliedOrder.length!==menuIds.length||
+    new Set(suppliedOrder).size!==menuIds.length||suppliedOrder.some(id=>!menuIds.includes(id))))
+    throw new TypeError('Ongeldige volgorde van instellingen.');
+  const menuOrder=suppliedOrder===undefined?null:Object.freeze(['device',...suppliedOrder]);
   // Only static app-owned destinations, never credentials or automatic
   // connection authorization. Existing saved values always take precedence.
   const destinationKeys=['owner','repo','branch','path'];
@@ -1221,6 +1229,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       ...(aboutPage?[{id:'about',label:'Over deze app'}]:[]),
       {id:'danger',label:'Dit apparaat wissen',open:()=>void openReset()}
     ];
+    const availablePages=[...centralPages,...appPages];
+    const orderedPages=menuOrder?menuOrder.map(id=>availablePages.find(p=>p.id===id)):availablePages;
     const showShellSettings=group=>{
       if(!hasSettingsPanel||!active())return;
       const generation=++panelEpoch;
@@ -1401,7 +1411,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           const valid=()=>active()&&settingsOpen&&viewEpoch===generation;
           const title=centralPages.find(p=>p.id===settingsPage)?.label??appPages.find(p=>p.id===settingsPage)?.label??'Instellingen';
           const heading=h('h2',{tabindex:'-1'},title);
-          const content=h('div',{class:'stack'});
+          const content=h(appPages.some(p=>p.id===settingsPage)?'section':'div',{class:'stack'});
           settingsRoot.replaceChildren(heading,button('Terug','settings-back',()=>{
             if(!valid())return;
             if(settingsPage)openSettings();else leaveSettings();
@@ -1439,7 +1449,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
               content.append(control);
             }
           }else if(settingsPage)result=settingsRenderer(settingsPage,content,context);
-          else for(const entry of [...centralPages,...appPages])content.append(button(entry.label,'settings-page-'+entry.id,()=>{
+          else for(const entry of orderedPages)content.append(button(entry.label,'settings-page-'+entry.id,()=>{
             if(valid())openSettings(entry.id);
           }));
           if(valid())heading.focus({preventScroll:true});

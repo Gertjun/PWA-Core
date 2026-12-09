@@ -8,7 +8,7 @@ const helper=await readFile(new URL('../../js/core/indexeddb-update-handoff.js',
 const manifest=JSON.parse(await readFile(new URL('../../core-manifest.json',import.meta.url),'utf8'));
 const corePaths=new Set(manifest.allowlist.filter(path=>path.startsWith('js/core/')).map(path=>'/'+path));
 const entryTemplate=(await readFile(new URL('../browser-pairing/index.html',import.meta.url),'utf8'))
- .replace('<section id="settings-sync"', '<section id="settings-fixture" class="settings-section" data-title="Synthetische instellingen" data-app-page hidden></section><section id="settings-sync"')
+ .replace('<section id="settings-sync"', '<section id="settings-fixture" class="settings-section app-settings" data-title="Synthetische instellingen" data-app-page hidden></section><section id="settings-sync"')
  .replace('<li><button type="button" class="menu-row" data-page="sync">','<li><button type="button" class="menu-row" data-page="fixture">Synthetische instellingen</button></li><li><button type="button" class="menu-row" data-page="sync">');
 const entryConfig=`export const APP={name:'Synthetic D33 entry',version:'1.0.0',vaultStorageBackend:'indexedDB',
  storagePrefix:'d33-template-entry',kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,
@@ -389,7 +389,13 @@ if(process.argv.includes('--serve')){
      assert.equal(await page.locator('#screen-app').count(),1);
      assert.equal(await page.locator('#screen-setup,#screen-lock').count(),0);
      await page.evaluate(()=>globalThis.entryContext.openSettings('fixture'));
-     assert.equal(await page.locator('#settings-fixture').textContent(),'fixture Synthetic entry private data');
+     const fixtureSection=page.locator('#settings-fixture');
+     assert.equal(await fixtureSection.textContent(),'fixture Synthetic entry private data');
+     assert.deepEqual(await fixtureSection.evaluate(el=>[el.tagName,el.dataset.title,el.hasAttribute('data-app-page'),el.classList.contains('settings-section'),el.classList.contains('app-settings')]),['SECTION','Synthetische instellingen',true,true,true]);
+     await page.locator('[data-action=settings-back]').click();
+     assert.deepEqual(await page.locator('[data-action^=settings-page-]').evaluateAll(els=>els.map(el=>el.dataset.action)),['settings-page-device','settings-page-fixture','settings-page-sync','settings-page-security','settings-page-backup','settings-page-about','settings-page-danger']);
+     await page.locator('[data-action=settings-page-fixture]').click();
+     assert.equal(await fixtureSection.textContent(),'fixture Synthetic entry private data');
      await page.locator('[data-action=settings-back]').click();
      await page.locator('[data-action=settings-back]').click();
      await page.evaluate(()=>globalThis.entryContext.update(d=>{d.text='Synthetic entry durable edit';}));

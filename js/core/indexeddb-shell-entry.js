@@ -65,10 +65,10 @@ function inspectTemplate(doc){
     if(!dialog.contains(section)||!section.classList.contains('settings-section')||!nonempty(section.dataset.title))throw invalidMarkup();
     if(centralPages.includes(id)){if(section.hasAttribute('data-app-page'))throw invalidMarkup();continue;}
     if(id==='all'||id==='device'||!section.hasAttribute('data-app-page')||section.children.length||section.textContent.trim())throw invalidMarkup();
-    pages.push(Object.freeze({id,label:section.dataset.title}));
+    pages.push(Object.freeze({id,label:section.dataset.title,classes:Object.freeze([...section.classList])}));
   }
   if([...dialog.querySelectorAll('.settings-section')].some(section=>!entries.some(id=>section.id==='settings-'+id)))throw invalidMarkup();
-  return {loading,setup,lock,screen,header:header.cloneNode(true),pages:Object.freeze(pages),warning,banner,updateButton,privacy,toast};
+  return {loading,setup,lock,screen,header:header.cloneNode(true),pages:Object.freeze(pages),menuOrder:Object.freeze(entries),warning,banner,updateButton,privacy,toast};
 }
 function validateApp(app,pages){
   if(!app||!Number.isSafeInteger(app.schemaVersion)||app.schemaVersion<1||
@@ -136,8 +136,11 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
         restorePreview:typeof appConfig.summarizeRestore==='function',
         restoreMerge:restoreMode==='merge'&&appConfig.summarizeRestore===undefined,restoreReplace:restoreMode==='replace',
         navigation:{createNav:nav.createNav,screens:app.screens},
-        settings:{pages:template.pages,render:(page,section,ctx)=>{
-          section.id='settings-'+page;section.dataset.appPage='';section.classList.add('settings-section');
+        settings:{pages:template.pages,menuOrder:template.menuOrder,render:(page,section,ctx)=>{
+          const descriptor=template.pages.find(entry=>entry.id===page);
+          if(!descriptor)throw invalidMarkup();
+          section.id='settings-'+page;section.dataset.appPage='';section.dataset.title=descriptor.label;
+          section.classList.add(...descriptor.classes);
           return app.renderSettings(page,section,ctx);
         }},
         sharedLayout:{header:template.header,privacyCover:template.privacy,syncDetails:appConfig.syncDetails===true,
