@@ -3148,7 +3148,146 @@ try{
       for(const source of sources)await source.vault.dispose();
     }
   }
-  return {integralBundleAndPairingFeasibility:true,multiVaultFoundation:true,openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  // H1.5: feasibility of locked preparation and exact staged promotion.
+  // This trusted synthetic harness is NOT a persistent group coordinator.
+  {
+    const c=await import('/js/core/crypto.js');
+    const {createFullPairingCode,openFullPairingCode,assertPairingNotUsed,markPairingUsed}=await import('/js/core/pair.js');
+    const {pairingUsedKey}=await import('/js/core/pairing-ui.js');
+    const {createClient}=await import('/js/core/github.js');
+    const ids=['a','b','c'];
+    const domains=ids.map(id=>({storagePrefix:'d33-h1-locked-'+id,kdfIterations:100000,
+      password:'Synthetic locked fixture '+id,
+      validatePayload:d=>d?.schema===1&&d.domain===id&&Array.isArray(d.history),
+      target:{owner:'fixture-only',repo:'never-real',branch:'main',path:'locked/'+id+'.json',token:'synthetic-only'}}));
+    const sources=[];
+    const fields={envelope:'vault',sync:'sync',device:'device',deviceId:'device-id'};
+    for(let i=0;i<3;i++){
+      const d=domains[i],vault=createVault({...d,storagePrefix:d.storagePrefix+'-source',storage:memory()});
+      await vault.create(d.password,{schema:1,domain:ids[i],history:[{id:ids[i]+'-1'}],unknown:{keep:true}});
+      sources.push({vault,key:vault.getDataKey(),envelope:vault.getEnvelope(),data:vault.getData()});
+    }
+    const original=sources.map(s=>structuredClone(s.envelope));
+    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const originalFetch=globalThis.fetch;
+    let gets=0,unexpected=0,changed=false;
+    globalThis.fetch=async(url,opt)=>{
+      const i=domains.findIndex(d=>url==='https://api.github.com/repos/fixture-only/never-real/contents/'+d.target.path+'?ref=main');
+      if(i<0||i>1||opt.method!=='GET'||opt.headers.Authorization!=='Bearer synthetic-only'){unexpected++;throw Error('Unexpected locked fixture request');}
+      gets++;
+      const envelope=changed?{...original[i],updatedAt:original[i].updatedAt+1}:original[i];
+      return Response.json({sha:'synthetic-locked-'+i+(changed?'-changed':''),encoding:'base64',content:c.bytesToB64(new TextEncoder().encode(JSON.stringify(envelope)))});
+    };
+    const held=[],backends=[];
+    const releaseAll=async()=>{for(const b of backends.splice(0).reverse())b.close();for(const h of held.splice(0).reverse())await h.handle.release();};
+    const acquire=async()=>{
+      try{
+        for(let i=0;i<2;i++){
+          const lock=createSessionLock(domains[i]),handle=await lock.acquireSessionLock();
+          if(!handle)throw new lock.SessionLockBusyError();
+          held.push({lock,handle});
+          backends.push(await openIndexedVaultStorage(domains[i]));
+        }
+      }catch(error){await releaseAll();throw error;}
+    };
+    const inspect=async i=>backends[i].inspect({storage:localStorage,hasSession:held[i].lock.hasSessionLock});
+    const sameRecord=(a,b)=>equal(a,b);
+    try{
+      // Contention on the second domain must release the first without writes.
+      const blocker=createSessionLock(domains[1]),blocked=await blocker.acquireSessionLock();
+      check(!!blocked,'fixture blocker unavailable');
+      try{
+        await rejects(acquire(),'SessionLockBusyError');
+        const probe=createSessionLock(domains[0]),handle=await probe.acquireSessionLock();
+        check(!!handle,'failed acquisition retained earlier lock');await handle.release();
+      }finally{await blocked.release();}
+      await acquire();
+      const epoch={active:true},tickets=[];
+      for(let i=0;i<2;i++){
+        check((await inspect(i)).state==='empty','fixture destination not empty');
+        const competitor=createSessionLock(domains[i]);
+        check(await competitor.acquireSessionLock()===null,'competing lock admitted');
+        const d=domains[i],code=await createFullPairingCode({syncConfig:d.target,dataKey:sources[i].key,context:d.storagePrefix});
+        const decoded=await openFullPairingCode({payload:code.payload,context:d.storagePrefix});
+        check(equal(decoded.syncConfig,d.target),'wrong target');
+        assertPairingNotUsed(localStorage,decoded.pairingId,{storageKey:pairingUsedKey(d.storagePrefix)});
+        const remote=await createClient(decoded.syncConfig).getFile();
+        check(remote.sha==='synthetic-locked-'+i,'unexpected prepared sha');
+        const m=memory(),v=createVault({...d,storage:m});
+        let snapshot;
+        try{
+          await v.importEnvelopeWithKey(remote.envelope,decoded.dataKey,{syncMeta:{sha:remote.sha,dirty:false,lastSyncAt:Date.now()},deviceSettings:{github:decoded.syncConfig,autoSync:true}});
+          v.getDeviceId();await v.flush();
+          snapshot=Object.freeze(Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,m.getItem(d.storagePrefix+':'+suffix)])));
+        }finally{await v.dispose();}
+        const verify=async candidate=>{
+          if(!epoch.active||Date.now()>=decoded.expiresAt||!held[i]?.lock.hasSessionLock()||!equal(candidate,snapshot))return false;
+          const plain=await c.decryptJSON(JSON.parse(candidate.envelope).payload,decoded.dataKey);
+          return equal(plain,sources[i].data)&&!!d.validatePayload(plain)&&epoch.active;
+        };
+        tickets.push(Object.freeze({i,snapshot,verify,pairingId:decoded.pairingId,expiresAt:decoded.expiresAt}));
+      }
+      check(gets===2&&await backends[0].read()===null&&await backends[1].read()===null,'prepare wrote state');
+      // Deliberately change the mock remote response after preparation.
+      // No new GET is allowed during stage/promote; use the verified snapshot.
+      changed=true;
+      const assertLive=()=>{check(epoch.active&&tickets.length===2&&tickets.every(t=>Date.now()<t.expiresAt&&held[t.i].lock.hasSessionLock()),'retired preparation');};
+      const stage=async t=>{
+        assertLive();
+        check((await inspect(t.i)).state==='empty','destination changed after preparation');
+        return backends[t.i].stageFresh({storage:localStorage,hasSession:held[t.i].lock.hasSessionLock,snapshot:t.snapshot,verify:t.verify});
+      };
+      // A stale local source must block promotion before any staging write.
+      const markerKey=domains[1].storagePrefix+':vault';
+      localStorage.setItem(markerKey,'synthetic-invalid-source');
+      try{
+        let refused=false;try{for(const t of tickets)check((await inspect(t.i)).state==='empty','destination changed');}catch{refused=true;}
+        check(refused&&await backends[0].read()===null&&await backends[1].read()===null,'changed destination admitted');
+      }finally{localStorage.removeItem(markerKey);}
+      for(const t of tickets)check((await inspect(t.i)).state==='empty','recheck failed');
+      const staged=[];
+      for(const t of tickets)staged.push(await stage(t));
+      check(staged.every((r,i)=>r.state==='staged'&&equal(r.snapshot,tickets[i].snapshot)),'wrong staged snapshot');
+      const promote=async t=>{
+        assertLive();
+        const r=await backends[t.i].read();
+        check(r.state==='staged'&&r.revision===staged[t.i].revision&&equal(r.snapshot,t.snapshot),'stale stage');
+        markPairingUsed(localStorage,t.pairingId,{storageKey:pairingUsedKey(domains[t.i].storagePrefix)});
+        return backends[t.i].activateFresh({storage:localStorage,hasSession:held[t.i].lock.hasSessionLock,verify:t.verify});
+      };
+      const first=await promote(tickets[0]);
+      // Retire the entire in-memory preparation after first confirmation.
+      epoch.active=false;
+      let retired=false;try{await promote(tickets[1]);}catch{retired=true;}
+      check(retired&&sameRecord(await backends[0].read(),first)&&sameRecord(await backends[1].read(),staged[1]),'retired ticket changed durable state');
+      check(localStorage.getItem(pairingUsedKey(domains[1].storagePrefix))===null,'retired ticket consumed second code');
+      check(gets===2&&unexpected===0,'promotion refetched or mutated remote');
+      await releaseAll();
+      await rejects(openIndexedVaultSession(domains[1]),'IndexedVaultStorageError','MIGRATION_STAGE');
+      // Explicit per-domain password resume uses existing D33 logic. This
+      // does not infer a group from arbitrary existing records after restart.
+      const resumed=await initializeIndexedVault({...domains[1],mode:'resume'});
+      const opened=[];
+      try{
+        for(let i=0;i<2;i++)opened.push(await openIndexedVaultSession(domains[i]));
+        for(let i=0;i<2;i++){
+          check(equal(opened[i].getData(),sources[i].data),'exact prepared payload lost');
+          check(equal(opened[i].getEnvelope(),original[i]),'prepared envelope changed');
+          check(equal((await opened[i].getDeviceSettings()).github,domains[i].target),'prepared settings lost');
+        }
+        check(opened[0].getStorageStatus().durableRevision===first.revision&&opened[1].getStorageStatus().durableRevision===resumed.revision,'unexpected durable revisions');
+      }finally{for(const s of opened.reverse())await s.close();}
+      const third=await openIndexedVaultStorage(domains[2]);
+      try{check(await third.read()===null&&localStorage.getItem(domains[2].storagePrefix+':vault')===null&&localStorage.getItem(pairingUsedKey(domains[2].storagePrefix))===null,'third domain touched');}
+      finally{third.close();}
+      check(gets===2&&unexpected===0,'explicit resume refetched or mutated remote');
+    }finally{
+      await releaseAll();
+      globalThis.fetch=originalFetch;
+      for(const s of sources)await s.vault.dispose();
+    }
+  }
+  return {lockedPreparationFeasibility:true,integralBundleAndPairingFeasibility:true,multiVaultFoundation:true,openUnavailable:true,openSynchronousFailure:true,openFailureLockReleased:true,nativeBlockedUpgradeAbandoned:true,newerDatabaseRefused:true,domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domPasskeyOnboardingBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.

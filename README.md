@@ -23,7 +23,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15: [PR #83](https://github.com/Gertjun/PWA-Core/pull/83), [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md), [uniforme Template-architectuur](docs/TEMPLATE-SHELL-HARMONIZATION.md). Stand 9 december 2026: H1.3 6ffbf3d92503bb915a0a25705eb26defa7ea762e / 8aabc1818fac6fa3fd75f084ddd95cfb3fcd1304, [CI 48400205681](https://github.com/Gertjun/PWA-Core/actions/runs/48400205681) success. H1.4 integrale bundle-/pairinghaalbaarheidsproef en gebundeld ontwerpvoorstel, exacte CI vereist. Alle acht apps, geen deelvrijgave; groepslocks/tickets/remote pinning, native en schema/securityreview open. Geheugenrisico en alle lokale/fysieke/releasepoorten behouden.
+- D33 / PT-D15: [PR #83](https://github.com/Gertjun/PWA-Core/pull/83), [harmonisatie #90](https://github.com/Gertjun/PWA-Core/issues/90), [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md) en [uniforme Template-architectuur](docs/TEMPLATE-SHELL-HARMONIZATION.md). Stand 9 december 2026: H1.4 c5f647ddac34c86f703cd504e51917957ffd9a1a / ddf4615ce186e1b5c617b631bf7c50f6a94180a0, [CI 48401272084](https://github.com/Gertjun/PWA-Core/actions/runs/48401272084) success, 257/257 en vier Chromium-suites. H1.5 locked prepare/stage/promote/retire/resume fixture, CI vereist; gebundelde G-H1 ontwerp-/securityreview inclusief duurzaam intentjournalvoorstel. Alle acht apps, geen deelvrijgave; native, lokale en risico-/releasepoorten open.
 
 ## Principes
 
