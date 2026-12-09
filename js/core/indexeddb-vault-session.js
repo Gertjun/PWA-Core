@@ -866,10 +866,10 @@ export function createIndexedVaultExposureGate({session,setCovered,canReveal}={}
 // Explicitly bind one authenticated session to browser lifecycle events.
 // The caller owns DOM hiding (including dialogs), idle policy and session
 // replacement. Never attach this alongside the legacy lock owner.
-export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abortRequests,onError,
+export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abortRequests,onError,onResume,
   document:doc=globalThis.document,window:win=globalThis.window}={}){
   if(typeof setCovered!=='function'||typeof canReveal!=='function'||typeof abortRequests!=='function'||
-    typeof onError!=='function'||!doc||!win)throw new TypeError('Onvolledige shell-lifecyclebinding.');
+    typeof onError!=='function'||(onResume!==undefined&&typeof onResume!=='function')||!doc||!win)throw new TypeError('Onvolledige shell-lifecyclebinding.');
   let suspended=false,focusLost=false,disposed=false;
   const gate=createIndexedVaultExposureGate({
     session,
@@ -881,7 +881,13 @@ export function bindIndexedVaultShellLifecycle({session,setCovered,canReveal,abo
   });
   const hide=()=>gate.hide();
   const reveal=()=>gate.reveal();
-  const resume=()=>{void reveal().catch(error=>{if(!disposed)onError(error);});};
+  const resume=()=>{
+    if(onResume){
+      if(disposed||suspended||focusLost||doc.hidden)return;
+      // The host may require a new foreground sync before revealing.
+      try{onResume();}catch(error){if(!disposed)onError(error);}
+    }else void reveal().catch(error=>{if(!disposed)onError(error);});
+  };
   const pagehide=()=>{suspended=true;hide();};
   const pageshow=()=>{suspended=false;resume();};
   const visibility=()=>{if(doc.hidden)hide();else resume();};

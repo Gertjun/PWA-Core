@@ -105,7 +105,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
-  let reconnectOffer=null,syncAttempt=null,syncFailed=false,refreshVisibleSync=null;
+  let reconnectOffer=null,syncAttempt=null,syncFailed=false,refreshVisibleSync=null,resumeSyncOffer=null;
   let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
@@ -168,6 +168,32 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       return syncAction(true);
     }).catch(error=>{if(valid())fail(error);}).finally(()=>{if(reconnectOffer===captured)reconnectOffer=null;});
   }
+  // A true background transition reserves a single NEW foreground decision,
+  // not a retired timer, request or app context. Wait for old work to settle
+  // before making the decision; a second hide retires the captured offer.
+  function resumeForeground(){
+    const captured=resumeSyncOffer;
+    if(!captured){void reveal();return;}
+    captured.returned=true;
+    if(captured.running||busy||!canShow()||!enforceIdle())return;
+    if(session!==captured.session||closing||updateHandoff||updateRequired||policyUnconfirmed){
+      resumeSyncOffer=null;return;
+    }
+    captured.running=true;
+    const valid=()=>resumeSyncOffer===captured&&session===captured.session&&!closing&&!updateHandoff&&!updateRequired&&
+      !policyUnconfirmed&&canShow()&&enforceIdle();
+    void Promise.all([...draining,binding?.drain()]).then(()=>{
+      if(!valid())return;
+      if(busy){captured.running=false;return;}
+      const status=session.getStorageStatus();
+      resumeSyncOffer=null;
+      if(status.closed||status.pending||status.blocked||status.busy)return;
+      if(syncConfigured&&navigator.onLine)return syncAction(true,false,true);
+      return reveal();
+    }).catch(error=>{if(valid()){resumeSyncOffer=null;fail(error);}}).finally(()=>{
+      if(resumeSyncOffer===captured)captured.running=false;
+    });
+  }
   function offline(){
     refreshVisibleSync?.();
     if(!syncLifecycle)return;
@@ -217,7 +243,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function finishBusy(){
     busy=false;
     if(lockRequest)void finishLock();
-    else resumeLockedAuth();
+    else{resumeLockedAuth();if(resumeSyncOffer?.returned)resumeForeground();}
   }
   const canShow=()=>!disposed&&root.isConnected&&!pageSuspended&&!focusLost&&!document.hidden;
   function retireContext(){
@@ -1079,7 +1105,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   // No polling or render-time durable reads. Each explicit status/sync action
   // retires app writes first and captures settings from the current session.
-  async function syncAction(run,automatic=false){
+  async function syncAction(run,automatic=false,returning=false){
     if(!syncOptions||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     const current=session,status=current.getStorageStatus();
     if(status.closed||status.pending||status.blocked)return;
@@ -1095,7 +1121,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const settings=await current.getDeviceSettings({signal:controller.signal});
       if(!live())return;
       const configured=!!settings?.github?.token;
-      if(run&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
+      let due=true;
+      if(returning&&configured&&navigator.onLine){
+        const meta=await current.readSyncStatus({signal:controller.signal});
+        if(!live()||!enforceIdle()||meta.durableRevision!==current.getStorageStatus().durableRevision)return;
+        const age=meta.lastSyncAt===null?Infinity:Date.now()-meta.lastSyncAt;
+        due=meta.dirty||age<0||age>30000;
+      }
+      if(run&&due&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
         await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
         if(live())syncFailed=false;
       }
@@ -1380,13 +1413,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
-    if(!binding||closing||busy||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    if(!binding||resumeSyncOffer||closing||busy||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
-    session=opened;autoEnabled=false;syncConfigured=false;syncFailed=false;policyUnconfirmed=false;cancelAutoSync();
+    session=opened;resumeSyncOffer=null;autoEnabled=false;syncConfigured=false;syncFailed=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
+      canReveal:()=>session===opened&&!resumeSyncOffer&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
+      onResume:syncLifecycle?resumeForeground:undefined,
       abortRequests:()=>retireContext(),onError:fail});
   }
   function lock(){
@@ -1397,7 +1431,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     lockRequest={promise,resolve,session};
     // The intent takes effect immediately, even during a host operation.
     // The operation may already have committed; wait for its outcome.
-    closing=true;clearIdle();attempt?.abort();hidePrivate();
+    closing=true;resumeSyncOffer=null;clearIdle();attempt?.abort();hidePrivate();
     const previous=binding;binding=null;
     if(previous){
       previous.dispose();
@@ -1622,7 +1656,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(busy){resumeInterrupted=true;resumeMayAuto=false;}
       else if(foregroundReturn&&!resumeInterrupted)resumeMayAuto=true;
     }
-    if(session){attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;}
+    if(session){
+      if(syncLifecycle&&foregroundReturn&&!closing&&!updateRequired&&!updateHandoff&&!policyUnconfirmed)
+        resumeSyncOffer={session,returned:false,running:false};
+      else if(resumeSyncOffer)resumeSyncOffer.returned=false;
+      attempt?.abort();if(settingsOffer){hidePrivate();showSessionControls('Kluis afgeschermd.');}return;
+    }
     if(updateHandoff)return;
     if(!entryStarted){pendingIncoming=null;idleMessage();return;}
     invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');

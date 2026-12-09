@@ -2709,13 +2709,58 @@ try{
       window.dispatchEvent(new Event('pagehide'));releaseLate();await rejected;
       window.dispatchEvent(new Event('pageshow'));await waitFor(lifeExposed);await sleep(200);
       check(gets===beforeHide.gets&&puts===beforeHide.puts&&!lifeCtx.data.entries.includes('retired-edit'),'privacy retired reconnect replayed or installed cancelled mutation');
+      // Accepted D33 lifecycle: no background/lock request; a fresh
+      // foreground decision uses the durable dirty flag or >30s staleness.
+      const fresh={gets,puts};
+      window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));
+      await waitFor(lifeExposed);await sleep(100);
+      check(gets===fresh.gets&&puts===fresh.puts,'focus alone created sync');
+      await lifeCtx.update(d=>{d.entries.push('return-dirty');});
+      const dirty={gets,puts};let enterReturn,releaseReturn;
+      const returnEntered=new Promise(r=>enterReturn=r);
+      const returnHeld=new Promise(r=>releaseReturn=r);
+      globalThis.fetch=async(url,opt)=>{
+        if(opt.method==='GET'){enterReturn(opt.signal);await returnHeld;}
+        return lifeFetch(url,opt);
+      };
+      window.dispatchEvent(new Event('pagehide'));
+      await sleep(100);
+      check(!lifeExposed()&&gets===dirty.gets&&puts===dirty.puts,'background started network');
+      window.dispatchEvent(new Event('pageshow'));
+      const returnSignal=await returnEntered;
+      check(!returnSignal.aborted&&!lifeExposed(),'return exposed before sync');
+      window.dispatchEvent(new Event('pageshow'));releaseReturn();
+      await waitFor(()=>lifeRoot.textContent.includes('Synchronisatie bevestigd.'));
+      check(lifeExposed()&&gets===dirty.gets+1&&puts===dirty.puts+1&&lifeCtx.data.entries.includes('return-dirty'),'dirty return did not sync exactly once');
+      globalThis.fetch=lifeFetch;
+      const clean={gets,puts};
+      window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+      await waitFor(lifeExposed);await sleep(100);
+      check(gets===clean.gets&&puts===clean.puts,'fresh clean return used network');
+      const now=Date.now;
+      try{
+        Date.now=()=>now()+31000;
+        window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+        await waitFor(()=>lifeRoot.textContent.includes('Synchronisatie bevestigd.')&&lifeExposed());
+        check(gets===clean.gets+1&&puts===clean.puts,'stale return did not perform one read-only sync');
+      }finally{Date.now=now;}
+      await lifeCtx.update(d=>{d.entries.push('offline-return-dirty');});
+      lifeOnline(false);window.dispatchEvent(new Event('offline'));
+      const offlineReturn={gets,puts};
+      window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));
+      await waitFor(lifeExposed);await sleep(100);
+      check(gets===offlineReturn.gets&&puts===offlineReturn.puts&&lifeCtx.data.entries.includes('offline-return-dirty'),'offline return lost durable data or contacted remote');
+      await lifeHost.lock();check(gets===offlineReturn.gets&&puts===offlineReturn.puts,'lock started network');
+      const durableReturn=await openIndexedVaultSession(lifeOptions);
+      try{check(durableReturn.getData().entries.includes('offline-return-dirty')&&(await durableReturn.readSyncStatus()).dirty,'lock lost offline dirty change');}
+      finally{await durableReturn.close();}
       await lifeHost.dispose();
     }finally{
       if(lifeOnlineDescriptor)Object.defineProperty(navigator,'onLine',lifeOnlineDescriptor);else delete navigator.onLine;
       globalThis.fetch=lifeFetch;lifeRoot.remove();
     }
   }finally{globalThis.fetch=nativeFetch;}
-  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
+  return {domInvalidRecoveryBoundary:true,lockedInvalidRecoveryBoundary:true,domLocalMigrationBoundary:true,domConflictReleaseBoundary:true,conflictReleaseBoundary:true,domSyncLifecycleBoundary:true,domReturnSyncBoundary:true,domAppSettingsBoundary:true,domSettingsPreviewAndDurableRenderBoundary:true,domRecoveryControlBoundary:true,appRetryStorageBoundary:true,domAboutUpdateCheckBoundary:true,domSharedLayoutBoundary:true,domSyncDetailsBoundary:true,domAutoPasskeyBoundary:true,domSyncDevicesBoundary:true,appAuxiliarySyncNegativeBoundary:true,appAuxiliarySyncReadBoundary:true,domPlainExportBoundary:true,replacementInterruptionBoundary:true,domReplacementBoundary:true,stagedReplacementBoundary:true,domDirectMergeBoundary:true,domRegularBackupBoundary:true,domPairLinkBoundary:true,domRestorePreviewBoundary:true,domPairResetBoundary:true,domSecurityBoundary:true,domPolicyCommitRace:true,domDevicePolicyBoundary:true,domAutoSyncBoundary:true,domIdleBoundary:true,domLockIntent:true,domConnectionBoundary:true,atomicSyncTarget:true,domSyncBoundary:true,domRecoveryBoundary:true,domShellHost:true,appContextBoundary:true,startupOfferBoundary:true,syncStatusBoundary:true,shellLifecycleBinding:true,exposureGate:true,resetGeneration:true,resetCleanup:true,resetTombstone:true,resetIntent:true,pairingSession:true,passkeySession:true,startupOrchestration:true,capacityWrites,syncDurableBeforePut:true,syncRetry:true,postPutAbort:true,passwordReopen:true,puts,gets,authenticatedSession:true,durableD30D31D32:true,failedWriteRetry:true,freshCreate:true,freshInterruptedResume:true,missingDatabaseRejected:true,exclusiveSession:true,migrationCutover:true,interruptedResume:true,legacyRejected:true,markerQuotaFailure:true,missingMarkerRejected:true,plainBytes:target,envelopeBytes,staged:true,casRace:true,aborted:true,reopened:true,namespaceIsolation:true,versionchange:true};
  });
  // Keep both documents loaded before disabling networking. The second tab
  // must acquire its own Web Lock and reopen durable state while offline.
