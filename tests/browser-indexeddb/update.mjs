@@ -420,6 +420,11 @@ if(process.argv.includes('--serve')){
      await change.locator('[name=next]').fill('Synthetic changed template password');
      await change.locator('[name=confirm]').fill('Synthetic changed template password');
      await change.locator('button[type=submit]').click();
+     // A successful security mutation explicitly locks the host. A fresh
+     // status inspection is required before another authentication offer.
+     await page.waitForFunction(()=>document.body.textContent.includes('Wachtwoord lokaal gewijzigd.'));
+     assert.equal(await page.locator('#screen-app').count(),0);
+     await page.locator('[data-action=inspect]').click();
      await open.waitFor();await checkAccount(open);
      assert.deepEqual(await page.evaluate(()=>[globalThis.retiredChangeHint.value,globalThis.retiredChangeHint.isConnected]),['',false]);
      await open.locator('[name=password]').fill('Synthetic changed template password');
