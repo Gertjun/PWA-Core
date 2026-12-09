@@ -232,7 +232,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/entry.html')return reply('text/html',entryTemplate);
  if(req.url==='/entry-malformed.html')return reply('text/html',entryTemplate.replace('</body>','<div id="settings-panel"></div></body>'));
  if(req.url==='/entry-invalid.html')return reply('text/html',entryTemplate);
- if(req.url==='/js/config.js')return reply('text/javascript',entryConfig+"\nif(location.pathname==='/entry-invalid.html')APP.restoreMode=null;");
+ if(req.url==='/js/config.js')return reply('text/javascript',entryConfig+"\nif(location.pathname==='/entry-invalid.html')APP.restoreMode=null; if(globalThis.alternateEntryIdentity){APP.name='Synthetic D33 alternate';APP.storagePrefix='d33-template-alt';}");
  if(req.url==='/js/app.js')return reply('text/javascript',entryApp);
  if(req.url==='/js/main.js')return reply('text/javascript',"import {APP} from './config.js'; import {startIndexedTemplateEntry} from './core/indexeddb-shell-entry.js'; startIndexedTemplateEntry({config:APP}).then(v=>globalThis.entryOutcome=v,e=>globalThis.entryOutcome=e.name);");
  if(req.url==='/css/base.css')return reply('text/css',await readFile(new URL('../../css/base.css',import.meta.url),'utf8'));
@@ -310,7 +310,7 @@ if(process.argv.includes('--serve')){
      }
     });
     if(scenario==='delayed')await context.addInitScript(()=>{globalThis.delayEntryApp=true;});
-    if(scenario==='persist-retired')await context.addInitScript(()=>{globalThis.delayPersist=true;});
+    if(scenario==='persist-retired')await context.addInitScript(()=>{globalThis.delayPersist=true;globalThis.alternateEntryIdentity=true;});
     const page=await context.newPage();
     const path=scenario==='invalid'?'/entry-invalid.html':scenario==='malformed'?'/entry-malformed.html':'/entry.html#pair=invalid';
     await page.goto(origin+path);
@@ -339,7 +339,15 @@ if(process.argv.includes('--serve')){
     }else{
      assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true);
      assert.equal(await page.evaluate(()=>location.hash),'');
+     const accountName=scenario==='persist-retired'?'Synthetic D33 alternate':'Synthetic D33 entry';
+     const checkAccount=async(form)=>{
+      const hint=form.locator('input[name=username]');
+      assert.equal(await hint.count(),1);
+      assert.deepEqual(await hint.evaluate(el=>[el.value,el.type,el.autocomplete,el.tabIndex,el.required,el.getAttribute('aria-hidden')]),[accountName,'text','username',-1,false,'true']);
+      assert.equal(await hint.evaluate(el=>el.classList.contains('visually-hidden')),true);
+     };
      const create=page.locator('form[data-action=create]');await create.waitFor();
+     assert.equal(await create.locator('[name=username]').count(),0);
      const password=create.locator('[name=password]'),toggle=create.locator('.pw-toggle').first(),meter=create.locator('.pw-meter');
      await password.fill('short');
      assert.equal(await meter.getAttribute('data-score'),'0');
@@ -362,10 +370,14 @@ if(process.argv.includes('--serve')){
      await create.locator('[name=confirm]').fill('Synthetic template password');
      await create.locator('button[type=submit]').click();
      const open=page.locator('form[data-action=open]');await open.waitFor();
+     await checkAccount(open);
+     assert.equal(await open.locator('[name=password]').getAttribute('autocomplete'),'current-password');
+     await open.locator('[name=username]').evaluate(el=>{globalThis.retiredAccountHint=el;el.value='Ignored synthetic account';});
      await open.locator('[name=password]').fill('Synthetic template password');
      await open.locator('button[type=submit]').click();
      await page.locator('#app-root').waitFor();
      assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry private data');
+     assert.deepEqual(await page.evaluate(()=>[globalThis.retiredAccountHint.value,globalThis.retiredAccountHint.isConnected]),['',false]);
      await page.waitForFunction(()=>globalThis.persistChecks===1);
      if(scenario==='persist-retired'){
       await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));globalThis.releasePersist(false);});
@@ -395,8 +407,23 @@ if(process.argv.includes('--serve')){
      assert.equal(await page.locator('#screen-app').count(),0);
      assert.equal(await page.evaluate(()=>document.body.textContent.includes('Synthetic entry durable edit')),false);
      await page.reload();await page.waitForFunction(()=>globalThis.entryOutcome===true);
+     await open.waitFor();await checkAccount(open);
      await page.locator('form[data-action=open] [name=password]').fill('Synthetic template password');
      await page.locator('form[data-action=open] button[type=submit]').click();
+     await page.locator('#app-root').waitFor();
+     assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry durable edit');
+     await page.evaluate(()=>globalThis.entryContext.openSettings('security'));
+     const change=page.locator('form[data-action=change-password]');await change.waitFor();await checkAccount(change);
+     assert.deepEqual(await change.locator('input[type=password]').evaluateAll(els=>els.map(el=>el.autocomplete)),['current-password','new-password','new-password']);
+     await change.locator('[name=username]').evaluate(el=>{globalThis.retiredChangeHint=el;el.value='Ignored synthetic account';});
+     await change.locator('[name=current]').fill('Synthetic template password');
+     await change.locator('[name=next]').fill('Synthetic changed template password');
+     await change.locator('[name=confirm]').fill('Synthetic changed template password');
+     await change.locator('button[type=submit]').click();
+     await open.waitFor();await checkAccount(open);
+     assert.deepEqual(await page.evaluate(()=>[globalThis.retiredChangeHint.value,globalThis.retiredChangeHint.isConnected]),['',false]);
+     await open.locator('[name=password]').fill('Synthetic changed template password');
+     await open.locator('button[type=submit]').click();
      await page.locator('#app-root').waitFor();
      assert.equal(await page.locator('#app-root').textContent(),'Synthetic entry durable edit');
     }

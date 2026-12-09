@@ -128,6 +128,7 @@ export async function startIndexedTemplateEntry({config,loadApp=()=>import('../a
       const pair=canCapture()?incoming:null;
       clear();stopCapture();
       host=createIndexedVaultShellHost({root,startup,initialData:()=>app.initialData(),minPasswordLength:appConfig.minPasswordLength,
+        passwordAccountName:appConfig.name,
         defaultAutoLockMinutes:appConfig.autoLockMinutes,render:(node,ctx)=>app.render(node,ctx),
         sync:{merge:(a,b)=>app.merge(a,b),migrate:data=>app.migrate(data),schemaVersion:app.schemaVersion,appName:appConfig.name,
           defaults,lifecycle:true,delaySeconds:appConfig.syncDelaySeconds},

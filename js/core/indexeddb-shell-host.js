@@ -32,11 +32,13 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
-export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility,persistentStorage=false}={}){
+export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility,persistentStorage=false,passwordAccountName}={}){
   if(!root?.isConnected||typeof startup?.inspect!=='function'||typeof startup?.execute!=='function'||
     typeof startup?.invalidate!=='function'||typeof initialData!=='function'||typeof render!=='function'||typeof saveRecovery!=='function'||typeof saveBackup!=='function'||
     !Number.isSafeInteger(minPasswordLength)||minPasswordLength<1||!Number.isFinite(defaultAutoLockMinutes)||defaultAutoLockMinutes<0)
     throw new TypeError('Onvolledige IndexedDB-opstartinterface.');
+  if(passwordAccountName!==undefined&&(typeof passwordAccountName!=='string'||!passwordAccountName.trim()))
+    throw new TypeError('Ongeldige appnaam voor wachtwoordbeheer.');
   if(typeof persistentStorage!=='boolean')throw new TypeError('Ongeldige opslagvoorkeur.');
   if([restorePreview,restoreMerge,restoreReplace].some(value=>typeof value!=='boolean')||[restorePreview,restoreMerge,restoreReplace].filter(Boolean).length>1)
     throw new TypeError('Kies één herstelroute.');
@@ -843,7 +845,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       const fields=[field('Huidig wachtwoord','current','password',{required:true,autocomplete:'current-password'}),
         field('Nieuw wachtwoord','next','password',{required:true,minlength:minPasswordLength,autocomplete:'new-password'},true),
         field('Herhaal nieuw wachtwoord','confirm','password',{required:true,autocomplete:'new-password'})];
-      const form=h('form',{class:'stack',dataset:{action:'change-password'}},fields.map(f=>f.element),
+      const form=h('form',{class:'stack',dataset:{action:'change-password'}},passwordAccountHint(),fields.map(f=>f.element),
         h('button',{type:'submit',class:'btn btn-primary'},'Wachtwoord wijzigen'));
       settingsOffer=captured;
       const valid=()=>settingsOffer===captured&&!busy&&!closing&&canShow()&&enforceIdle();
@@ -1563,6 +1565,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(pw.length>=16||kinds>=3)return 2;
     return 1;
   }
+  // Presentation only: preserve the legacy app-specific autofill hint. Never
+  // include this input in the fields used to construct authentication parameters.
+  function passwordAccountHint(){
+    if(passwordAccountName===undefined)return null;
+    return h('input',{type:'text',name:'username',autocomplete:'username',value:passwordAccountName,
+      class:'visually-hidden',tabindex:'-1','aria-hidden':'true'});
+  }
   function field(label,name,type='password',attributes={},strength=false){
     const input=h(type==='textarea'?'textarea':'input',{name,...(type==='textarea'?{}:{type}),...attributes});
     // A GitHub token is not a password; never offer a reveal control for it.
@@ -1631,6 +1640,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }else if(['create','migrate','resume','open'].includes(action)){
         fields.push(field('Wachtwoord','password','password',{required:true,autocomplete:action==='create'?'new-password':'current-password'},action==='create'));
         if(action==='create')fields.push(field('Herhaal wachtwoord','confirm','password',{required:true,autocomplete:'new-password'}));
+      }
+      if(action==='open'){
+        const hint=passwordAccountHint();if(hint)form.append(hint);
       }
       for(const entry of fields)form.append(entry.element);
       form.append(h('button',{type:'submit',class:'btn btn-primary'},labels[action]));
