@@ -6,7 +6,7 @@ import {snapshotDigest} from '../../js/core/h1/snapshot-codec.js';
 const registryStores=['abandon-progress','journal','source-intent','unresolved-index'];
 const vaultStores=['receipt','staged-candidate','vault-record'];
 // Deterministic private-copy transaction fault harness; NOT native IDB proof.
-class Db{
+export class Db{
  constructor(name,stores,initial={}){
   this.name=name;this.version=1;this.objectStoreNames=stores;
   this.data=Object.fromEntries(stores.map(n=>[n,new Map(initial[n]||[])]));

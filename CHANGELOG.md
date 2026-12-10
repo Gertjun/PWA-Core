@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: verse geïsoleerde two-vault group-write, beide kluizen eerst opgenomen en gestaged, geordende promotie met afzonderlijk transactiebewijs en blokkade bij gedeeltelijke uitvoering; geen cross-DB-atomiciteit, authentieke herstelautorisatie of groepsvrijgave.
 - H1: verse geïsoleerde single-vault group-write met duurzame opname vóór opslag, exacte fysieke/journaalcontrole per stap en weigering van herhaalde schrijfpogingen; geen echte authenticatie, productie-integratie of groepsvrijgave.
 - H1: geïsoleerde fysieke readback van kluisrecords, stages en receipts gekoppeld aan journaalbevestiging voor één/twee kluizen; nieuwe native fixture voorbereid, geen productie-integratie of groepsvrijgave.
 - H1: geïsoleerde journaalbevestiging met exact CAS op de synthetische registry, hercontrole fysieke kluisindex en behoud van alle onvoltooide bewerkingen; geen groepsvrijgave, distributie of actieve runtime. Native H1-proeven blijven open.

@@ -1,4 +1,4 @@
-// Isolated single-domain synthetic transaction primitive. No production entry,
+// Isolated per-vault synthetic transaction primitive. No production entry,
 // authentication, durable registry authorization, or automatic database setup.
 import {requireVerifiedProfile,physicalVaultName} from './profile.js';
 import {snapshotDigest} from './snapshot-codec.js';
@@ -48,12 +48,12 @@ async function transaction(db,coordinator,handle,epoch,mode,body){
 // All inputs are supplied by an explicitly trusted synthetic fixture coordinator.
 // No live APP may construct this capability. Journal evidence is not yet read
 // from the durable registry; this is a component proof, not integrated admission.
-export async function createVaultTransaction({db,profile,coordinator,handle,epoch,preparedJournal,baseline,candidate}){
+async function prepareVaultStep({db,profile,coordinator,handle,epoch,preparedJournal,baseline,candidate,index}){
  const p=requireVerifiedProfile(profile);
  const owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
- if(owner.profile!==p||p.required.length!==1)fail();
- const domain=p.domains.find(d=>d.domainRef===p.required[0]);
+ if(owner.profile!==p||![1,2].includes(p.required.length)||!Number.isInteger(index)||index<0||index>=p.required.length)fail();
+ const domain=p.domains.find(d=>d.domainRef===p.required[index]);
  if(!db||db.name!==physicalVaultName(domain.vaultId)||db.version!==1||!equal(Array.from(db.objectStoreNames),stores))fail();
  // Capture caller data before any asynchronous digest. The codec rejects
  // unexpected fields and surrogates, but envelope/decryption proof is external.
@@ -66,11 +66,11 @@ export async function createVaultTransaction({db,profile,coordinator,handle,epoc
  const oldDigest=await snapshotDigest(old.snapshot),nextDigest=await snapshotDigest(next);
  coordinator.assertCurrent(handle,epoch);
  let a;try{a=JSON.parse(preparedJournal);}catch{fail();}
- if(!Array.isArray(a)||!Array.isArray(a[10])||a[10].length!==1||!Array.isArray(a[10][0]))fail();
- const d=a[10][0],op=d[1],intent=a[3];
+ if(!Array.isArray(a)||!Array.isArray(a[10])||a[10].length!==p.required.length||!Array.isArray(a[10][index]))fail();
+ const d=a[10][index],op=d[1],intent=a[3];
  if(old.version!==1||old.state!=='active'||!['legacy','fresh'].includes(old.sourceKind)||
  old.revision!==d[4]||old.migrationId!==d[5]||nextDigest!==d[11])fail();
- const inspector=createGroupWriteInspector(p,preparedJournal,JSON.stringify([[d[0],domain.vaultId,d[4],d[5],oldDigest]]));
+ const baselineRow=Object.freeze([d[0],domain.vaultId,d[4],d[5],oldDigest]);
  const stage={version:1,intentId:intent,domainRef:d[0],operationId:op,stageRevision:d[6],expectedRevision:d[4],
  plannedCommitRevision:d[7],migrationId:d[5],snapshotDigest:d[11],snapshot:next};
  const stageTuple=tuple('h1-stage',intent,d[0],op,d[6],d[4],d[7],d[5],d[11]);
@@ -91,8 +91,9 @@ export async function createVaultTransaction({db,profile,coordinator,handle,epoc
  };
  let attemptedStage=false,attemptedCommit=false;
  return Object.freeze({
-  async stage(currentJournal){
-   if(attemptedStage||currentJournal!==preparedJournal)fail();
+  baselineRow,
+  async stage(){
+   if(attemptedStage)fail();
    attemptedStage=true;
    // No hash/network awaits inside the write transaction.
    await transaction(db,coordinator,handle,epoch,'readwrite',async s=>{
@@ -102,13 +103,9 @@ export async function createVaultTransaction({db,profile,coordinator,handle,epoc
    await observe(1);
    return Object.freeze({status:'stage-observed'});
   },
-  async commit(currentJournal,nextJournalRevision){
+  async commit(){
    if(attemptedCommit)fail();
    attemptedCommit=true;
-   // Requires exact committing state, staged fact, and unchanged original plan.
-   const observed=await observe(1);
-   const result=await inspector.inspect(currentJournal,observed,nextJournalRevision);
-   if(JSON.parse(currentJournal)[9]!=='committing'||result.status!=='requires-verified-storage-step')fail();
    coordinator.assertCurrent(handle,epoch);
    await transaction(db,coordinator,handle,epoch,'readwrite',async s=>{
     assertFact(await read(s,op),1);coordinator.assertCurrent(handle,epoch);
@@ -121,5 +118,75 @@ export async function createVaultTransaction({db,profile,coordinator,handle,epoc
   // Read only; caller specifies which exact physical fact to confirm.
   // Never infer success from absence, nor retry a dispatched write.
   async observe(fact){if(![0,1,2].includes(fact))fail();return observe(fact);}
+ });
+}
+
+// Preserve the original single-vault API and its exact group-inspector guard.
+export async function createVaultTransaction(args){
+ const p=requireVerifiedProfile(args.profile),preparedJournal=args.preparedJournal;
+ if(p.required.length!==1)fail();
+ const step=await prepareVaultStep({...args,preparedJournal,index:0});
+ const inspector=createGroupWriteInspector(p,preparedJournal,JSON.stringify([step.baselineRow]));
+ let attemptedCommit=false;
+ return Object.freeze({
+  async stage(currentJournal){
+   if(currentJournal!==preparedJournal)fail();
+   return step.stage();
+  },
+  async commit(currentJournal,nextJournalRevision){
+   if(attemptedCommit)fail();
+   attemptedCommit=true;
+   const observed=await step.observe(1);
+   const result=await inspector.inspect(currentJournal,observed,nextJournalRevision);
+   if(JSON.parse(currentJournal)[9]!=='committing'||result.status!=='requires-verified-storage-step')fail();
+   return step.commit();
+  },
+  observe:fact=>step.observe(fact)
+ });
+}
+
+// Two-domain component for the trusted fresh-only synthetic coordinator.
+// No caller observation callback; both exact physical facts are read here.
+// The outer coordinator additionally verifies the durable registry and owner
+// index; this component alone is NOT durable admission or authentication.
+export async function createTwoVaultTransactionSet({vaultDbs,profile,coordinator,handle,epoch,preparedJournal,baselines,candidates}){
+ const p=requireVerifiedProfile(profile);
+ const owner=coordinator.inspect(handle);
+ coordinator.assertCurrent(handle,epoch);
+ if(owner.profile!==p||p.required.length!==2||
+    ![vaultDbs,baselines,candidates].every(a=>Array.isArray(a)&&a.length===2)||
+    new Set(vaultDbs).size!==2)fail();
+ const steps=await Promise.all([0,1].map(index=>prepareVaultStep({
+  db:vaultDbs[index],profile:p,coordinator,handle,epoch,preparedJournal,
+  baseline:baselines[index],candidate:candidates[index],index
+ })));
+ const baselineRaw=JSON.stringify(steps.map(s=>s.baselineRow));
+ const inspector=createGroupWriteInspector(p,preparedJournal,baselineRaw);
+ let busy=false;
+ const attempted=new Set();
+ async function run(kind,index,raw){
+  coordinator.assertCurrent(handle,epoch);
+  if(busy||![0,1].includes(index))fail();
+  const key=kind+':'+index;
+  if(attempted.has(key))fail();
+  busy=true;attempted.add(key);
+  try{
+   const expectedK=[0,1].map(i=>kind==='stage'?(i<index?1:0):(i<index?3:1));
+   const facts=[0,1].map(i=>kind==='stage'?(i<index?1:0):(i<index?2:1));
+   const a=JSON.parse(raw);
+   if(a[9] !== (kind==='stage'?'prepared':'committing')||
+      !equal(a[10].map(d=>d[13]),expectedK))fail();
+   const observed=[];
+   for(let i=0;i<2;i++)observed.push(JSON.parse(await steps[i].observe(facts[i]))[0]);
+   const result=await inspector.inspect(raw,JSON.stringify(observed),globalThis.crypto.randomUUID());
+   coordinator.assertCurrent(handle,epoch);
+   if(result.status!=='requires-verified-storage-step'||result.expectedJournal!==raw)fail();
+   return await steps[index][kind]();
+  }finally{busy=false;}
+ }
+ return Object.freeze({baselineRaw,
+  async observeInitial(){for(const step of steps)await step.observe(0);},
+  stage:(index,raw)=>run('stage',index,raw),
+  commit:(index,raw)=>run('commit',index,raw)
  });
 }
