@@ -1,18 +1,23 @@
 // Isolated source-intent registry for one unresolved source operation.
-// Exact four-store fixture inventory; no history, finalization, dispatch
+// Exact four-store or explicitly selected empty eight-store fixture inventory;
+// no history, finalization, dispatch
 // recovery or independent authentication/provenance.
 import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSourceObservationReader} from './source-vault-transaction.js';
-const stores=['abandon-progress','journal','source-intent','unresolved-index'];
+const baseStores=['abandon-progress','journal','source-intent','unresolved-index'];
+const completionStores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const fail=()=>{throw new Error('H1-bronregistratie geblokkeerd; expliciete controle vereist.');};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 const claims=new Set(),attempts=new WeakMap();
-const empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
 export async function createSourceIntentRegistry(args){
  const {db,vaultDb,profiles,profile,coordinator,handle,epoch,preparedIntent,priorCursorRaw,authorizeFixture}=args;
+ const extended=args.completionRegistry===true;
+ if(args.completionRegistry!==undefined&&typeof args.completionRegistry!=='boolean')fail();
+ if(extended&&(args.firstScope!==true||args.firstVault!==true||priorCursorRaw!==null||args.positiveInitialCursorAbsence!==true))fail();
+ const stores=extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||p.required.length!==1||typeof authorizeFixture!=='function')fail();
@@ -63,7 +68,7 @@ export async function createSourceIntentRegistry(args){
  }
  async function permit(action,raw,before,physical,next=null){
   const q=Object.freeze({action,intentId,epoch,preparedIntent,currentIntent:raw,
-   binding,priorCursorRaw,registry:JSON.stringify(before),observations:physical.observedRaw,nextIntent:next});
+   binding,priorCursorRaw,...(extended?{firstScope:true,firstVault:true}:{}),registry:JSON.stringify(before),observations:physical.observedRaw,nextIntent:next});
   if(await authorizeFixture(q)!==q)fail();
   coordinator.assertCurrent(handle,epoch);
  }
