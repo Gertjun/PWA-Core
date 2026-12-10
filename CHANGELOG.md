@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7e.4 (synthetische kandidaat): atomaire archivering van oorspronkelijke bronintentie en vrijgave van exact bijbehorende reservering na bevestigde stageverwijdering; afzonderlijke readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.
+
 - H1 M-H1d.7e.3 (synthetische kandidaat): afzonderlijke deleted-bevestiging met volledige registry-CAS, positieve afwezigheid en hercontrole; uitsluitend progresswijziging, geen indexvrijgave/archivering. Afzonderlijke exacte readback na onzekere uitkomst; CI nog vereist.
 
 - M-H1d.7e.2: exacte synthetische delete-intent-readback en gecontroleerde verwijdering van uitsluitend de eigen tijdelijke stage, met behoud van intentie/index/bewijs; acht tests geschreven, exacte CI vereist. Geen definitieve opruimack, migratie of productiewijziging.

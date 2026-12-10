@@ -7,7 +7,7 @@ import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSourceObservationReader,createSourceAbandonStageAccess} from './source-vault-transaction.js';
 import {createLocalSourceCancelAuthorityReadback} from './source-cancel-authority.js';
 import {createSourceCancelRecoveryEvidence} from './source-cancel-recovery-evidence.js';
-const stores=['abandon-progress','abandon-witness','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
+const baseStores=['abandon-progress','abandon-witness','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const fail=()=>{throw new Error('H1-annuleringsbewijs niet bevestigd; herstel geblokkeerd.');};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const tuple=(tag,...tail)=>JSON.stringify(['pwa-core',tag,1,...tail]);
@@ -26,12 +26,20 @@ async function hash(raw){
 }
 const removalAttempts=new WeakMap(),removalClaims=new Set();
 const ackAttempts=new WeakMap(),ackClaims=new Set();
+const retireAttempts=new WeakMap(),retireClaims=new Set();
 export function createFirstSourceAbandonReadback(args){return createReadback(args,'retained');}
 export function createFirstSourceAbandonDeleteIntentReadback(args){return createReadback(args,'delete-intent');}
 export function createFirstSourceAbandonStageRemoval(args){return createReadback(args,'remove-stage');}
 export function createFirstSourceAbandonDeletedAck(args){return createReadback(args,'ack-deleted');}
 export function createFirstSourceAbandonDeletedReadback(args){return createReadback(args,'deleted');}
+export function createFirstSourceAbandonRetirement(args){return createReadback(args,'retire');}
+export function createFirstSourceAbandonRetiredReadback(args){return createReadback(args,'retired');}
 function createReadback(args,mode){
+ const retiring=mode==='retire',retired=mode==='retired',archival=retiring||retired;
+ if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
+ // This is a preprovisioned synthetic inventory only. All other paths
+ // retain their exact prior inventory and deny admission here.
+ const stores=archival?['abandon-archive',...baseStores]:baseStores;
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,preparedIntent,terminalIntent,
   firstScope,firstVault,priorCursorRaw,positiveInitialCursorAbsence,authorizeFixture,
   approvedWitnessRaw,approvedProgressRaw,generationAnchorRaw,priorHeadRaw,verifiedFirstEnrollment,
@@ -43,10 +51,10 @@ function createReadback(args,mode){
   positiveInitialCursorAbsence!==true||args.completionRegistry!==true||typeof authorizeFixture!=='function')fail();
  const common={...args,profiles:Object.freeze([...profiles]),expectedBinding:Object.freeze([...args.expectedBinding])};
  const empty=Object.fromEntries(stores.map(n=>[n,[]]));
- const plan=createAdmissionValidator(common.profiles).check(empty,'source-intent',preparedIntent,p),intentId=plan.intentId;
+ const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p),intentId=plan.intentId;
  const j=parse(preparedIntent,27),a=parse(terminalIntent,27),progress=parse(approvedProgressRaw,8);
  const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained',removing=mode==='remove-stage';
- const acknowledging=mode==='ack-deleted',deleted=mode==='deleted';
+ const acknowledging=mode==='ack-deleted',deleted=mode==='deleted'||archival;
  const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw,approvedDeletedRaw=args.approvedDeletedRaw;
  const next=deleteIntent?parse(approvedDeleteIntentRaw,8):null;
  const stageRow=originalWitness[10]?.[0];
@@ -60,14 +68,24 @@ function createReadback(args,mode){
  }
  if(a[3]!==intentId||!['prepared','staged'].includes(a[26])||typeof progress[4]!=='string'||progress[4].length!==36||
   !uuid.test(progress[4])||j.includes(progress[4])||a.includes(progress[4]))fail();
+ const d=deleted?parse(approvedDeletedRaw,8):null;
  if(deleted){
-  const d=parse(approvedDeletedRaw,8);
   if(typeof d[4]!=='string'||d[4].length!==36||!uuid.test(d[4])||j.includes(d[4])||a.includes(d[4])||[progress[4],next[4]].includes(d[4]))fail();
   const n=structuredClone(next);n[4]=d[4];n[7][0][3]='deleted';
   if(JSON.stringify(n)!==approvedDeletedRaw)fail();
  }
+ const approvedRetiredRaw=args.approvedRetiredRaw;
+ const validRetired=raw=>{
+  const t=parse(raw,8);
+  if(typeof t[4]!=='string'||t[4].length!==36||!uuid.test(t[4])||j.includes(t[4])||a.includes(t[4])||[progress[4],next[4],d[4]].includes(t[4]))fail();
+  const n=structuredClone(d);n[4]=t[4];n[6]='retired';if(JSON.stringify(n)!==raw)fail();
+ };
+ if(archival&&(!eq(plan.rows.map(r=>r[0]),[j[10]])||d[7].some(r=>r[3]!=='deleted')))fail();
+ if(retired)validRetired(approvedRetiredRaw);
  let expected={...empty,'abandon-progress':[[intentId,deleted?approvedDeletedRaw:deleteIntent?approvedDeleteIntentRaw:approvedProgressRaw]],'abandon-witness':[[intentId,approvedWitnessRaw]],
   'source-intent':[[intentId,terminalIntent]],'unresolved-index':plan.rows};
+ const archived=raw=>({...expected,'abandon-archive':[[intentId,terminalIntent]],'abandon-progress':[[intentId,raw]],'source-intent':[],'unresolved-index':[]});
+ if(retired)expected=archived(approvedRetiredRaw);
  const inspector=createSourceIntentInspector(common);
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
@@ -88,8 +106,11 @@ function createReadback(args,mode){
     return [n,keys.map((k,i)=>[k,values[i]])];
    })));
    if(replacement!==undefined){
-    if(!acknowledging||!eq(rows,expected))fail();live();
-    await req(handles['abandon-progress'].put(replacement,intentId));
+    if((!acknowledging&&!retiring)||!eq(rows,expected))fail();live();
+    const writes=[req(handles['abandon-progress'].put(replacement,intentId))];
+    if(retiring)writes.push(req(handles['abandon-archive'].add(terminalIntent,intentId)),
+     req(handles['source-intent'].delete(intentId)),req(handles['unresolved-index'].delete(j[10])));
+    await Promise.all(writes);
    }
    await done;live();checkDb();return rows;
   }catch(e){abort();await done.catch(()=>{});throw e;}
@@ -109,6 +130,12 @@ function createReadback(args,mode){
    let used=ackAttempts.get(db);if(!used){used=new Set();ackAttempts.set(db,used);}
    const key=JSON.stringify([intentId,approvedDeleteIntentRaw]);
    if(used.has(key))fail();used.add(key);ackClaims.add(claim);
+  }
+  if(retiring){
+   if(retireClaims.has(claim))fail();
+   let used=retireAttempts.get(db);if(!used){used=new Set();retireAttempts.set(db,used);}
+   const key=JSON.stringify([intentId,approvedDeletedRaw]);
+   if(used.has(key))fail();used.add(key);retireClaims.add(claim);
   }
   try{
   // Absence of either or both records is NOT permission to retry.
@@ -170,11 +197,18 @@ function createReadback(args,mode){
    if(typeof d[4]!=='string'||d[4].length!==36||!uuid.test(d[4])||j.includes(d[4])||a.includes(d[4])||[progress[4],next[4]].includes(d[4]))fail();
    d[7][0][3]='deleted';nextDeletedRaw=JSON.stringify(d);
   }
-  const request=Object.freeze({action:acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  let nextRetiredRaw;
+  if(retiring){
+   const t=structuredClone(d);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
+   nextRetiredRaw=JSON.stringify(t);validRetired(nextRetiredRaw);
+  }
+  const request=Object.freeze({action:retiring?'retire-first-source-abandon':retired?'readback-first-source-abandon-retired':acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
    ...(deleteIntent?{deleteIntentProgress:approvedDeleteIntentRaw,stagePresent:before.fact===1}:{}),
-   ...(acknowledging?{nextDeletedProgress:nextDeletedRaw}:deleted?{deletedProgress:approvedDeletedRaw}:{})});
+   ...(acknowledging?{nextDeletedProgress:nextDeletedRaw}:deleted?{deletedProgress:approvedDeletedRaw}:{}),
+   ...(archival?{archiveKey:intentId,archiveRaw:terminalIntent,archiveDigest:terminalDigest,
+    ...(retiring?{nextRetiredProgress:nextRetiredRaw}:{retiredProgress:approvedRetiredRaw})}:{})});
   if(await approve(request)!==request)fail();
   if(!eq(await check(),before))fail();live();
   if(removing){
@@ -197,10 +231,18 @@ function createReadback(args,mode){
    if(!eq(await check(),before))fail();live();
    return Object.freeze({status:'source-abandon-stage-deleted-acknowledged',witnessDigest,progress:nextDeletedRaw});
   }
+  if(retiring){
+   if(!eq(await physical(),before))fail();live();
+   await read(nextRetiredRaw);
+   expected=archived(nextRetiredRaw);
+   if(!eq(await check(),before))fail();live();
+   return Object.freeze({status:'source-abandon-retired',witnessDigest,progress:nextRetiredRaw});
+  }
+  if(retired)return Object.freeze({status:'source-abandon-retired-readback',witnessDigest});
   if(deleted)return Object.freeze({status:'source-abandon-deleted-readback',witnessDigest});
   // Readback only; absence is observed, not a durable deletion ACK.
   return Object.freeze({status:deleteIntent?(before.fact===1?'source-abandon-delete-intent-stage-retained':'source-abandon-delete-intent-stage-absent'):'source-abandon-readback-retained',witnessDigest});
-  }finally{if(removing)removalClaims.delete(claim);if(acknowledging)ackClaims.delete(claim);}
+  }finally{if(removing)removalClaims.delete(claim);if(acknowledging)ackClaims.delete(claim);if(retiring)retireClaims.delete(claim);}
  }
- return Object.freeze(removing||acknowledging?{run}:{inspect:run});
+ return Object.freeze(removing||acknowledging||retiring?{run}:{inspect:run});
 }
