@@ -33,6 +33,7 @@ export async function createSubsequentSourceObservationReader(args){return creat
 export async function createSourcePriorObservationReader(args){return createSourcePhysical(args,'prior-source');}
 // Internal retirement-only primitive; caller verifies durable delete intent.
 export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
+export async function createSubsequentSourceRetirementAccess(args){return createSourcePhysical(args,'retirement',true);}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
  priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
