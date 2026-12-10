@@ -33,6 +33,8 @@ export async function createSubsequentSourceObservationReader(args){return creat
 export async function createSourcePriorObservationReader(args){return createSourcePhysical(args,'prior-source');}
 // Internal retirement-only primitive; caller verifies durable delete intent.
 export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
+// Internal fixture-only primitive; caller rechecks exact durable delete intent.
+export async function createSourceAbandonStageAccess(args){return createSourcePhysical(args,'abandon-stage');}
 export async function createSubsequentSourceRetirementAccess(args){return createSourcePhysical(args,'retirement',true);}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
  priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false){
@@ -134,6 +136,26 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
   coordinator.assertCurrent(handle,epoch);
   return JSON.stringify({observedRaw,retainedSourceReceipts:retained});
  };
+ if(readOnly==='abandon-stage'){
+  if(!changed||subsequent||priorCursorRaw!==null||positiveInitialCursorAbsence!==true||typeof authorizeFixture!=='function')fail();
+  let used=false;
+  async function read(){
+   const rows=await transaction('readonly',scan),matches=[0,1].filter(f=>equal(rows,expected(f)));
+   if(matches.length!==1)fail();
+   return Object.freeze({fact:matches[0],observedRaw:observation(rows)});
+  }
+  return Object.freeze({async remove(before){
+   if(used)fail();used=true;
+   if(!before||before.fact!==1||!equal(await read(),before))fail();
+   const q=Object.freeze({action:'remove-abandoned-source-stage-physical',intentId:intent,operationId:op,epoch,observations:before.observedRaw});
+   if(await authorizeFixture(q)!==q)fail();coordinator.assertCurrent(handle,epoch);
+   await transaction('readwrite',async s=>{
+    assertFact(await scan(s),1);coordinator.assertCurrent(handle,epoch);
+    await req(s['staged-candidate'].delete(op));
+   });
+   const after=await read();if(after.fact!==0)fail();return after;
+  }});
+ }
  if(readOnly==='retirement'){
   function terminalRows(removed){
    if(!Array.isArray(removed)||removed.length!==2||removed.some(v=>typeof v!=='boolean')||
