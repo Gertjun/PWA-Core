@@ -72,18 +72,16 @@ function observation(data,domain,intent,d){
  // and checks their physical fact against the original baseline and journal.
  return [d[0],domain.vaultId,a.revision,a.migrationId,a.snapshot,stage,stagedSnapshot,receipt];
 }
-export function createPhysicalJournal({db,vaultDbs,profiles,profile,coordinator,handle,epoch,preparedJournal,baselineRaw}){
+export function createPhysicalObservationReader({vaultDbs,profile,coordinator,handle,epoch,preparedJournal}){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||!Array.isArray(vaultDbs)||vaultDbs.length!==p.required.length||
     new Set(vaultDbs).size!==vaultDbs.length)fail();
  const domains=p.required.map(ref=>p.domains.find(d=>d.domainRef===ref)),physical=[...vaultDbs];
  domains.forEach((domain,i)=>database(physical[i],domain));
- // The acknowledgement constructor validates the exact original prepared plan.
- // No caller-supplied observation callback is accepted by this facade.
+ // The consuming inspector validates the exact original prepared plan.
  const a=JSON.parse(preparedJournal);
- return createJournalAcknowledgement({db,profiles,profile:p,coordinator,handle,epoch,preparedJournal,baselineRaw,
-  async readObservations(){
+ return async function readObservations(){
    const out=[];
    for(let i=0;i<domains.length;i++){
     const data=await scan(physical[i],domains[i],coordinator,handle,epoch,owner.signal);
@@ -91,6 +89,11 @@ export function createPhysicalJournal({db,vaultDbs,profiles,profile,coordinator,
    }
    coordinator.assertCurrent(handle,epoch);
    return JSON.stringify(out);
-  }
- });
+ };
+}
+export function createPhysicalJournal(args){
+ // The acknowledgement constructor validates the exact original prepared plan.
+ // No caller-supplied observation callback is accepted by this facade.
+ const readObservations=createPhysicalObservationReader(args);
+ return createJournalAcknowledgement({...args,readObservations});
 }

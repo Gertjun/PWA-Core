@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: eerste geïsoleerde groepsafsluiting met atomaire registratie van bewijs, voortgang en ankers; bestaande tijdelijke artefacten blijven behouden, geen echte authenticatie of groepsvrijgave.
 - H1: geïsoleerde projectie van onveranderlijk transactiebewijs, afzonderlijke scope-/kluisankers en exacte tijdelijke artefactlijst; nog geen duurzame afsluiting, opruiming of authenticatie.
 - H1: geïsoleerde herstelpreview met eenmalige revisie- en sessiegebonden bevestiging van uitsluitend aantoonbare journaalstappen; geen herhaling van kluiswrites of authentieke herstelautorisatie.
 - H1: verse geïsoleerde two-vault group-write, beide kluizen eerst opgenomen en gestaged, geordende promotie met afzonderlijk transactiebewijs en blokkade bij gedeeltelijke uitvoering; geen cross-DB-atomiciteit, authentieke herstelautorisatie of groepsvrijgave.
