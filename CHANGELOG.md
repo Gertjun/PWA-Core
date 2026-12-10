@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: uitsluitend leesgerichte verificatie van afgesloten groepshistorie en afzonderlijke scope-/kluisankers, inclusief overlappende profielen; nog geen toelating van vervolgbewerkingen of actuele gegevensverificatie.
 - H1: geïsoleerde geordende eerste groepsopruiming met duurzame verwijderintentie, exacte artefactcontrole en atomaire indexvrijgave; actieve kluis en blijvende historie behouden, geen productieactivering.
 - H1: eerste geïsoleerde groepsafsluiting met atomaire registratie van bewijs, voortgang en ankers; bestaande tijdelijke artefacten blijven behouden, geen echte authenticatie of groepsvrijgave.
 - H1: geïsoleerde projectie van onveranderlijk transactiebewijs, afzonderlijke scope-/kluisankers en exacte tijdelijke artefactlijst; nog geen duurzame afsluiting, opruiming of authenticatie.

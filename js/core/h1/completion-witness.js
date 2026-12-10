@@ -32,7 +32,7 @@ function pointer(v){
  id(v[0]);id(v[1]);digest(v[2]);
 }
 const scopeKey=a=>JSON.stringify(a.slice(3,6));
-function decodeWitness(raw,catalog){
+export function decodeWitness(raw,catalog){
  const w=record(raw,'h1-completion-witness',13);
  const p=catalog.get(scopeKey(w));
  if(!p||w[7]!=='group-write'||!Array.isArray(w[12])||w[12].length!==p.required.length)fail();
