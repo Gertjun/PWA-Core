@@ -25,6 +25,8 @@ const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.
 const attempts=new WeakMap(),claims=new Set();
 export async function createSourceVaultTransaction(args){return createSourcePhysical(args,false);}
 export async function createSourceObservationReader(args){return createSourcePhysical(args,true);}
+// Read-only full retained source inventory for subsequent admission.
+export async function createSourcePriorObservationReader(args){return createSourcePhysical(args,'prior-source');}
 // Internal retirement-only primitive; caller verifies durable delete intent.
 export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
@@ -75,7 +77,7 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  async function scan(s){
   return Object.fromEntries(await Promise.all(stores.map(async n=>{
    const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
-   if(keys.length!==values.length||keys.length>1)fail();
+   if(keys.length!==values.length||keys.length>(readOnly==='prior-source'&&n==='source-receipt'?256:1))fail();
    return [n,keys.map((k,i)=>[k,values[i]])];
   })));
  }
@@ -101,6 +103,21 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  }
  // A fresh recovery session may observe any exact physical fact, including
  // a durable effect one step ahead. No mutating capability is returned.
+ if(readOnly==='prior-source')return async function readPrior(){
+  const rows=await transaction('readonly',scan),receipts=rows['source-receipt'];
+  if(receipts.some(([k,v])=>typeof k!=='string'||typeof v!=='string')||
+     new Set(receipts.map(([k])=>k)).size!==receipts.length)fail();
+  const retained=[...receipts].sort(([a],[b])=>a<b?-1:a>b?1:0);
+  // Compare all remaining actual stores to the exact original prestate.
+  // Return ALL retained source rows for separate history verification;
+  // never infer that unknown evidence is disposable.
+  const pre={...rows,'source-receipt':[]};
+  assertFact(pre,0);
+  const observedRaw=observation(pre),result=await inspector.inspect(preparedIntent,observedRaw,globalThis.crypto.randomUUID());
+  if(result.status!==(changed?'blocked-storage-step':'source-intent-only-proposal'))fail();
+  coordinator.assertCurrent(handle,epoch);
+  return JSON.stringify({observedRaw,retainedSourceReceipts:retained});
+ };
  if(readOnly==='retirement'){
   function terminalRows(removed){
    if(!Array.isArray(removed)||removed.length!==2||removed.some(v=>typeof v!=='boolean')||

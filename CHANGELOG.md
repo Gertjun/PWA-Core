@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: afzonderlijke vervolgbronopname na volledige controle van bestaande bronbewijzen, cursor en kluisankers; nog geen fysieke vervolgschrijfactie.
 - H1: expliciet leesgerichte gemengde historieverificatie voor bronimports en gewone kluistransacties; bestaande schrijfgrenzen blijven ongewijzigd.
 - H1: gecontroleerde bronretirement met duurzame verwijderintentie en behoud van bronbewijs, cursor, actieve kluis en historie; geen productieactivering.
 - H1: onveranderlijk bronafsluitbewijs en atomaire eerste bronafsluiting in een vooraf ingericht synthetisch register; geen productieactivering.
