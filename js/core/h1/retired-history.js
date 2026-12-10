@@ -32,7 +32,7 @@ async function scan(s){
 }
 // Entire retired-only fixture registry, not a normative history limit.
 // Reject unknown or incomplete inventory, rather than silently filtering.
-async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest){
+async function verifyInventory(snapshot,catalog){
  if(['journal','unresolved-index','source-intent','abandon-progress'].some(n=>snapshot[n].length))fail();
  const rows=snapshot['completion-witness'],progress=new Map(snapshot['completion-progress']);
  if(!rows.length||rows.length>256||progress.size!==rows.length)fail();
@@ -54,8 +54,6 @@ async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest){
   entries.set(k,{w,h,progress:g});
  }
  if([...progressRevs].some(r=>anchorRevs.has(r)))fail();
- const target=entries.get(intentId);
- if(!target||target.h!==expectedWitnessDigest||!eq(target.w.slice(3,6),scope))fail();
  // Build independent linear scope and vault chains, plus a shared
  // dependency graph to reject cross-chain cycles. Each predecessor
  // must name the exact stored witness digest AND its own anchor revision.
@@ -104,9 +102,22 @@ async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest){
   visiting.add(k);for(const p of parents.get(k))visit(p);visiting.delete(k);done.add(k);
  }
  for(const k of entries.keys())visit(k);
+ return entries;
+}
+async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest){
+ const entries=await verifyInventory(snapshot,catalog),target=entries.get(intentId);
+ if(!target||target.h!==expectedWitnessDigest||!eq(target.w.slice(3,6),scope))fail();
  return Object.freeze({status:'historical-retirement-verified',intentId,witnessDigest:target.h,
   progressRevision:target.progress[4]});
 }
+// Internal fixture component: verifies inventory consistency, not authority,
+// a current payload or an independently observed anti-rollback anchor.
+export async function verifyRetiredInventory(snapshot,profiles){
+ const trusted=profiles.map(requireVerifiedProfile),verified=createProfileCatalog(trusted);
+ const catalog=new Map(trusted.map(q=>[key([q.scopeId,q.profileId,q.roleId]),verified.resolve(q)]));
+ await verifyInventory(snapshot,catalog);
+}
+
 export function createRetiredHistoryReader({db,profiles,profile,coordinator,handle,epoch,authorizeFixture}){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
