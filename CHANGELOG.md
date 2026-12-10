@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: geïsoleerde single-/multi-vault vervolgschrijfcyclus tot terminale journaalstatus, met ongewijzigde historische bewijzen; nog geen definitieve afsluiting of vrijgave.
 - H1: geïsoleerde opname van een vervolgbewerking met controle van historie, actuele kluisrevisies en snapshots; geen overschrijving van bestaande bewijzen, nog geen volledige vervolgbewerkingscyclus.
 - H1: uitsluitend leesgerichte verificatie van afgesloten groepshistorie en afzonderlijke scope-/kluisankers, inclusief overlappende profielen; nog geen toelating van vervolgbewerkingen of actuele gegevensverificatie.
 - H1: geïsoleerde geordende eerste groepsopruiming met duurzame verwijderintentie, exacte artefactcontrole en atomaire indexvrijgave; actieve kluis en blijvende historie behouden, geen productieactivering.

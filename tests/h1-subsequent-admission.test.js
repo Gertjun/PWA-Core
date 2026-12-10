@@ -1,40 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFirstFinalization} from '../js/core/h1/first-finalization.js';
-import {createFirstRetirement} from '../js/core/h1/first-retirement.js';
 import {createSubsequentAdmission} from '../js/core/h1/subsequent-admission.js';
 import {snapshotDigest} from '../js/core/h1/snapshot-codec.js';
-import {setup} from './h1/first-finalization-fixture.js';
 import {U} from './h1/fixtures.js';
+import {progress,retired,permanent,quiet,next} from './h1/subsequent-admission-fixture.js';
 const edit=(raw,fn)=>{const a=JSON.parse(raw);fn(a);return JSON.stringify(a);};
-const progress=x=>x.db.data['completion-progress'].get(x.intentId);
-async function retired(n=2){
- const x=await setup(n);await createFirstFinalization(x.args()).run();
- for(let i=0;i<6*n+1;i++)await createFirstRetirement(x.args()).run(progress(x));
- return x;
-}
-function permanent(x){return structuredClone(['completion-witness','completion-progress','scope-anchor','vault-anchor'].map(n=>[...x.db.data[n]]));}
-const quiet=x=>x.db.data.journal.size===0&&x.db.data['unresolved-index'].size===0;
-async function next(x,overlap=false){
- const p=overlap?x.profiles[1]:x.profile;
- let handle=x.handle;
- if(overlap){await x.close();handle=await x.coordinator.acquire(p);}
- const vaultDbs=x.vaultDbs.slice(0,p.required.length),j=JSON.parse(x.preparedJournal);
- j[3]=U(600);j[4]=U(601);j[6]=p.scopeId;j[7]=p.profileId;j[8]=p.roleId;j[10]=j[10].slice(0,p.required.length);
- const baseline=[];
- for(const [i,d] of j[10].entries()){
-  const a=vaultDbs[i].data['vault-record'].get('current'),domain=p.domains.find(x=>x.domainRef===p.required[i]);
-  d[0]=domain.domainRef;d[1]=U(610+i*10);d[4]=a.revision;d[5]=a.migrationId;
-  d[6]=U(611+i*10);d[7]=U(612+i*10);d[11]=await snapshotDigest({...a.snapshot,envelope:'next-synthetic-'+i});
-  baseline.push([d[0],domain.vaultId,d[4],d[5],await snapshotDigest(a.snapshot)]);
- }
- const epoch=x.coordinator.inspect(handle).epoch;
- return {db:x.db,vaultDbs,profiles:x.profiles,profile:p,coordinator:x.coordinator,handle,epoch,
-  preparedJournal:JSON.stringify(j),baselineRaw:JSON.stringify(baseline),
-  expectedScopeAnchor:overlap?null:[...x.db.data['scope-anchor'].values()][0],firstScope:overlap,
-  expectedVaultAnchors:baseline.map(b=>x.db.data['vault-anchor'].get(b[1])),authorizeFixture:async a=>a,
-  close:()=>x.coordinator.close(handle)};
-}
 test('subsequent one/two-vault admission atomically adds exact new intent and indexes while retaining history and active bytes',async()=>{
  for(const n of [1,2]){
   const x=await retired(n);try{
