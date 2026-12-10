@@ -1,4 +1,4 @@
-// Initial source-abandon readback, §15.3. No mutation or retirement.
+// Initial source-abandon readback and isolated deleted acknowledgment, §15.3.
 // Exact approved bytes must come from an independent trusted fixture;
 // a durable anchor across real process loss is NOT implemented here.
 import {requireVerifiedProfile,registryName} from './profile.js';
@@ -25,9 +25,12 @@ async function hash(raw){
  return Array.from(new Uint8Array(h),b=>b.toString(16).padStart(2,'0')).join('');
 }
 const removalAttempts=new WeakMap(),removalClaims=new Set();
+const ackAttempts=new WeakMap(),ackClaims=new Set();
 export function createFirstSourceAbandonReadback(args){return createReadback(args,'retained');}
 export function createFirstSourceAbandonDeleteIntentReadback(args){return createReadback(args,'delete-intent');}
 export function createFirstSourceAbandonStageRemoval(args){return createReadback(args,'remove-stage');}
+export function createFirstSourceAbandonDeletedAck(args){return createReadback(args,'ack-deleted');}
+export function createFirstSourceAbandonDeletedReadback(args){return createReadback(args,'deleted');}
 function createReadback(args,mode){
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,preparedIntent,terminalIntent,
   firstScope,firstVault,priorCursorRaw,positiveInitialCursorAbsence,authorizeFixture,
@@ -43,7 +46,8 @@ function createReadback(args,mode){
  const plan=createAdmissionValidator(common.profiles).check(empty,'source-intent',preparedIntent,p),intentId=plan.intentId;
  const j=parse(preparedIntent,27),a=parse(terminalIntent,27),progress=parse(approvedProgressRaw,8);
  const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained',removing=mode==='remove-stage';
- const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw;
+ const acknowledging=mode==='ack-deleted',deleted=mode==='deleted';
+ const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw,approvedDeletedRaw=args.approvedDeletedRaw;
  const next=deleteIntent?parse(approvedDeleteIntentRaw,8):null;
  const stageRow=originalWitness[10]?.[0];
  if(deleteIntent){
@@ -56,14 +60,20 @@ function createReadback(args,mode){
  }
  if(a[3]!==intentId||!['prepared','staged'].includes(a[26])||typeof progress[4]!=='string'||progress[4].length!==36||
   !uuid.test(progress[4])||j.includes(progress[4])||a.includes(progress[4]))fail();
- const expected={...empty,'abandon-progress':[[intentId,deleteIntent?approvedDeleteIntentRaw:approvedProgressRaw]],'abandon-witness':[[intentId,approvedWitnessRaw]],
+ if(deleted){
+  const d=parse(approvedDeletedRaw,8);
+  if(typeof d[4]!=='string'||d[4].length!==36||!uuid.test(d[4])||j.includes(d[4])||a.includes(d[4])||[progress[4],next[4]].includes(d[4]))fail();
+  const n=structuredClone(next);n[4]=d[4];n[7][0][3]='deleted';
+  if(JSON.stringify(n)!==approvedDeletedRaw)fail();
+ }
+ let expected={...empty,'abandon-progress':[[intentId,deleted?approvedDeletedRaw:deleteIntent?approvedDeleteIntentRaw:approvedProgressRaw]],'abandon-witness':[[intentId,approvedWitnessRaw]],
   'source-intent':[[intentId,terminalIntent]],'unresolved-index':plan.rows};
  const inspector=createSourceIntentInspector(common);
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
- async function read(){
+ async function read(replacement){
   live();checkDb();
-  const tx=db.transaction(stores,'readonly');
+  const tx=db.transaction(stores,replacement===undefined?'readonly':'readwrite',replacement===undefined?undefined:{durability:'strict'});
   const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error('H1-leestransactie afgebroken.'));});
   done.catch(()=>{});
   const abort=()=>{try{tx.abort();}catch{}};
@@ -77,6 +87,10 @@ function createReadback(args,mode){
     if(keys.length!==values.length||keys.length>1||keys.some(k=>typeof k!=='string')||values.some(v=>typeof v!=='string'))fail();
     return [n,keys.map((k,i)=>[k,values[i]])];
    })));
+   if(replacement!==undefined){
+    if(!acknowledging||!eq(rows,expected))fail();live();
+    await req(handles['abandon-progress'].put(replacement,intentId));
+   }
    await done;live();checkDb();return rows;
   }catch(e){abort();await done.catch(()=>{});throw e;}
   finally{owner.signal.removeEventListener('abort',abort);}
@@ -89,6 +103,12 @@ function createReadback(args,mode){
    if(removalClaims.has(claim))fail();
    let used=removalAttempts.get(vaultDb);if(!used){used=new Set();removalAttempts.set(vaultDb,used);}
    if(used.has(intentId))fail();used.add(intentId);removalClaims.add(claim);
+  }
+  if(acknowledging){
+   if(ackClaims.has(claim))fail();
+   let used=ackAttempts.get(db);if(!used){used=new Set();ackAttempts.set(db,used);}
+   const key=JSON.stringify([intentId,approvedDeleteIntentRaw]);
+   if(used.has(key))fail();used.add(key);ackClaims.add(claim);
   }
   try{
   // Absence of either or both records is NOT permission to retry.
@@ -111,7 +131,7 @@ function createReadback(args,mode){
    live();
    if(!eq(await read(),expected))fail();
    const fact=await physical();
-   if(![0,1].includes(fact.fact))fail();
+   if(![0,1].includes(fact.fact)||((acknowledging||deleted)&&fact.fact!==0))fail();
    // A missing formerly retained stage is legal only with the exact
    // separately approved delete-intent progress. Inspect actual fact 0
    // against the original prepared plan, never against invented bytes.
@@ -144,10 +164,17 @@ function createReadback(args,mode){
   }
   const before=await check();
   if(removing&&before.fact!==1)fail();
-  const request=Object.freeze({action:removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  let nextDeletedRaw;
+  if(acknowledging){
+   const d=structuredClone(next);d[4]=globalThis.crypto.randomUUID();
+   if(typeof d[4]!=='string'||d[4].length!==36||!uuid.test(d[4])||j.includes(d[4])||a.includes(d[4])||[progress[4],next[4]].includes(d[4]))fail();
+   d[7][0][3]='deleted';nextDeletedRaw=JSON.stringify(d);
+  }
+  const request=Object.freeze({action:acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
-   ...(deleteIntent?{deleteIntentProgress:approvedDeleteIntentRaw,stagePresent:before.fact===1}:{})});
+   ...(deleteIntent?{deleteIntentProgress:approvedDeleteIntentRaw,stagePresent:before.fact===1}:{}),
+   ...(acknowledging?{nextDeletedProgress:nextDeletedRaw}:deleted?{deletedProgress:approvedDeletedRaw}:{})});
   if(await approve(request)!==request)fail();
   if(!eq(await check(),before))fail();live();
   if(removing){
@@ -161,9 +188,19 @@ function createReadback(args,mode){
    if(after.fact!==0||!eq(await check(),after))fail();live();
    return Object.freeze({status:'source-abandon-stage-removed-unacknowledged',witnessDigest});
   }
+  if(acknowledging){
+   // Only the exact progress revision changes. Physical absence and all
+   // evidence were reverified; no physical operation or index release.
+   if(!eq(await physical(),before))fail();live();
+   await read(nextDeletedRaw);
+   expected={...expected,'abandon-progress':[[intentId,nextDeletedRaw]]};
+   if(!eq(await check(),before))fail();live();
+   return Object.freeze({status:'source-abandon-stage-deleted-acknowledged',witnessDigest,progress:nextDeletedRaw});
+  }
+  if(deleted)return Object.freeze({status:'source-abandon-deleted-readback',witnessDigest});
   // Readback only; absence is observed, not a durable deletion ACK.
   return Object.freeze({status:deleteIntent?(before.fact===1?'source-abandon-delete-intent-stage-retained':'source-abandon-delete-intent-stage-absent'):'source-abandon-readback-retained',witnessDigest});
-  }finally{if(removing)removalClaims.delete(claim);}
+  }finally{if(removing)removalClaims.delete(claim);if(acknowledging)ackClaims.delete(claim);}
  }
- return Object.freeze(removing?{run}:{inspect:run});
+ return Object.freeze(removing||acknowledging?{run}:{inspect:run});
 }

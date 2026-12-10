@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7e.3 (synthetische kandidaat): afzonderlijke deleted-bevestiging met volledige registry-CAS, positieve afwezigheid en hercontrole; uitsluitend progresswijziging, geen indexvrijgave/archivering. Afzonderlijke exacte readback na onzekere uitkomst; CI nog vereist.
+
 - M-H1d.7e.2: exacte synthetische delete-intent-readback en gecontroleerde verwijdering van uitsluitend de eigen tijdelijke stage, met behoud van intentie/index/bewijs; acht tests geschreven, exacte CI vereist. Geen definitieve opruimack, migratie of productiewijziging.
 - M-H1d.7e.1: afzonderlijke transactionele verwijderintentie voor exact behouden synthetische stage; alleen voortgangs-CAS na herverificatie, acht tests geschreven, exacte CI vereist. Geen fysieke verwijdering, migratie of productiewijziging.
 - M-H1d.7d.2: afzonderlijke leesgerichte verificatie van geregistreerde initiële bronannulering na onzeker transactieresultaat, exacte bewijsreconstructie en herverificatie; acht tests geschreven, exacte CI vereist. Geen retry, opslagverwijdering of productiewijziging.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
-import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval} from '../js/core/h1/source-abandon-readback.js';
+import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createFirstSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createFreshSourceWrite,createSubsequentSourceWrite} from '../js/core/h1/source-write.js';
@@ -686,4 +686,132 @@ test('source abandon stage removal late owner loss proves absence only by separa
    assert.deepEqual(writes(x),[w[0],w[1]+1]);assert.equal(x.registry.data['unresolved-index'].size,1);
   }finally{await x.coordinator.close(fresh);}
  }finally{x.db.afterWrite=null;await x.close();}
+});
+
+const ackDeleted=(x,approved,patch={})=>createFirstSourceAbandonDeletedAck({...x.args,...approved,...patch});
+const deletedReadback=(x,approved,patch={})=>createFirstSourceAbandonDeletedReadback({...x.args,...approved,...patch});
+async function removedForAck(x){
+ const approved=await registeredDeleteIntent(x);
+ await removeStage(x,approved).run();return approved;
+}
+test('source abandon deleted ACK updates only progress, independent readback retains all reservations',async()=>{
+ for(const at of ['staged','stage-ahead']){
+  const x=await abandonFixture({at,marker:null});try{
+   const approved=await removedForAck(x),before=data(x),w=writes(x);
+   const r=ackDeleted(x,approved),q=await r.run(),d=JSON.parse(q.progress),g=JSON.parse(approved.approvedDeleteIntentRaw);
+   assert.equal(q.status,'source-abandon-stage-deleted-acknowledged');assert.equal(q.witnessDigest,hash(approved.approvedWitnessRaw));
+   assert.notEqual(d[4],g[4]);g[4]=d[4];g[7][0][3]='deleted';assert.deepEqual(d,g);
+   assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),q.progress);
+   for(const n of abandonStores.filter(n=>n!=='abandon-progress'))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   assert.deepEqual(await deletedReadback(x,{...approved,approvedDeletedRaw:q.progress}).inspect(),{status:'source-abandon-deleted-readback',witnessDigest:q.witnessDigest});
+   await assert.rejects(r.run());await assert.rejects(ackDeleted(x,approved).run());
+   assert.equal(x.registry.data['unresolved-index'].size,1);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.close();}
+ }
+});
+test('source abandon deleted ACK denies retained stage and absent committed intent',async()=>{
+ for(const fault of ['retained','missing-intent','missing-witness','missing-index']){
+  const x=await abandonFixture({at:'staged'});try{
+   const approved=fault==='retained'?await registeredDeleteIntent(x):await removedForAck(x);
+   if(fault==='missing-intent')x.registry.data['abandon-progress'].clear();
+   if(fault==='missing-witness')x.registry.data['abandon-witness'].clear();
+   if(fault==='missing-index')x.registry.data['unresolved-index'].clear();
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>ackDeleted(x,approved).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('source abandon deleted ACK denies altered physical baseline, receipt and cursor',async()=>{
+ for(const fault of ['active','receipt','cursor']){
+  const x=await abandonFixture({at:'staged'});try{
+   const approved=await removedForAck(x);
+   if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+   if(fault==='receipt')x.db.data.receipt.set(x.j[5],'foreign');
+   if(fault==='cursor')x.db.data['source-cursor'].set(x.key,'foreign');
+   const before=data(x),w=writes(x);
+   await assert.rejects(ackDeleted(x,approved).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('source abandon deleted ACK binds exact next revision and repeats fresh evidence before and after CAS',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const approved=await removedForAck(x),before=data(x),w=writes(x);let g=0,m=0,d=0,c=0,v=0,final=0,next;
+  const r=ackDeleted(x,approved,{
+   readGenerationFixture:async()=>{g++;return x.generationRaw;},
+   readMarkerFixture:async()=>{m++;return x.markerRaw;},
+   readDispatchFixture:async()=>{d++;return x.dispatchRaw;},
+   readRecoveryFixture:async()=>{c++;return x.copy;},
+   verifyRecoveryFixture:async q=>{v++;return x.args.verifyRecoveryFixture(q);},
+   authorizeFixture:async q=>{if(q.action==='ack-first-source-abandon-stage-deleted'){
+    final++;assert.deepEqual([g,m,d,c,v],[2,2,2,2,2]);
+    assert.equal(q.stagePresent,false);assert.equal(q.deleteIntentProgress,approved.approvedDeleteIntentRaw);
+    next=q.nextDeletedProgress;assert.equal(JSON.parse(next)[7][0][3],'deleted');assert.deepEqual(data(x),before);
+   }return q;}});
+  const out=await r.run();assert.equal(out.progress,next);assert.deepEqual([g,m,d,c,v,final],[6,6,6,6,6,1]);
+  assert.deepEqual(writes(x),[w[0]+1,w[1]]);assert.deepEqual(x.db.data,before[1]);
+ }finally{await x.close();}
+});
+test('source abandon deleted ACK blocks permission races and substituted approval',async()=>{
+ for(const fault of ['generation','marker','dispatch','copy','physical','registry','owner','deny']){
+  const x=await abandonFixture({at:'staged'});try{
+   const approved=await removedForAck(x),w=writes(x);let changed=false,final=0;
+   const r=ackDeleted(x,approved,{
+    readGenerationFixture:async()=>changed&&fault==='generation'?null:x.generationRaw,
+    readMarkerFixture:async()=>changed&&fault==='marker'?null:x.markerRaw,
+    readDispatchFixture:async()=>changed&&fault==='dispatch'?null:x.dispatchRaw,
+    readRecoveryFixture:async()=>changed&&fault==='copy'?null:x.copy,
+    authorizeFixture:async q=>{if(q.action==='ack-first-source-abandon-stage-deleted'){
+     changed=true;final++;
+     if(fault==='physical')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+     if(fault==='registry')x.registry.data['unresolved-index'].clear();
+     if(fault==='owner')x.coordinator.revoke(x.args.handle);
+     if(fault==='deny')return {...q};
+    }return q;}});
+   await assert.rejects(r.run());await assert.rejects(r.run());assert.equal(final,1);
+   assert.deepEqual(writes(x),w);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),approved.approvedDeleteIntentRaw);
+  }finally{await x.close();}
+ }
+});
+test('source abandon deleted ACK rolls back failed CAS and never retries same progress',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const approved=await removedForAck(x),before=data(x),w=writes(x);
+  x.registry.rejectWrite=(n,method)=>n==='abandon-progress'&&method==='put';
+  const r=ackDeleted(x,approved);await assert.rejects(r.run());x.registry.rejectWrite=null;
+  await assert.rejects(r.run());await assert.rejects(ackDeleted(x,approved).run());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('source abandon deleted ACK late owner loss requires fresh exact committed readback',async()=>{
+ const x=await abandonFixture({at:'staged'});try{
+  const approved=await removedForAck(x),w=writes(x);let next;
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(ackDeleted(x,approved,{authorizeFixture:async q=>{
+   if(q.action==='ack-first-source-abandon-stage-deleted')next=q.nextDeletedProgress;return q;
+  }}).run());x.registry.afterWrite=null;
+  assert(next);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),next);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  await x.close();const fresh=await x.coordinator.acquire(x.args.profile);
+  try{
+   const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+   const q=await deletedReadback(x,{...approved,approvedDeletedRaw:next},session).inspect();
+   assert.equal(q.status,'source-abandon-deleted-readback');
+   await assert.rejects(ackDeleted(x,approved,session).run());assert.equal(x.registry.data['unresolved-index'].size,1);
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.coordinator.close(fresh);}
+ }finally{x.registry.afterWrite=null;await x.close();}
+});
+test('source abandon deleted readback rejects unapproved or altered revision and changed evidence',async()=>{
+ const x=await abandonFixture({at:'staged'});try{
+  const approved=await removedForAck(x),q=await ackDeleted(x,approved).run(),w=writes(x);
+  await assert.rejects(async()=>deletedReadback(x,approved).inspect());
+  await assert.rejects(async()=>deletedReadback(x,{...approved,approvedDeletedRaw:edit(q.progress,a=>a[4]=U(999))}).inspect());
+  await assert.rejects(async()=>deletedReadback(x,{...approved,approvedDeletedRaw:edit(q.progress,a=>a[6]='retired')}).inspect());
+  let changed=false;
+  await assert.rejects(deletedReadback(x,{...approved,approvedDeletedRaw:q.progress},{
+   readMarkerFixture:async()=>changed?null:x.markerRaw,
+   authorizeFixture:async r=>{if(r.action==='readback-first-source-abandon-deleted')changed=true;return r;}
+  }).inspect());
+  assert.deepEqual(writes(x),w);assert.equal(x.registry.data['unresolved-index'].size,1);
+ }finally{await x.close();}
 });
