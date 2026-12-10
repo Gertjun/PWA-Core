@@ -2,6 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- M-H1d.7c.1 testcorrectie: eerdere CI 479/484 door dubbele synthetische sessievergrendeling; expliciete overlapweigering en gegarandeerde vrijgave vóór opvolgende test. Geen runtime- of criteriumwijziging; nieuwe CI vereist.
 - M-H1d.7c.1: geïsoleerde lokale generatie-/authority-readback als uitsluitend structurele synthetische voorwaarde voor bronannulering; acht tests geschreven, exacte CI vereist. Geen authenticatie, marker-/herstelbronbewijs, annulering, schema- of distributiewijziging.
 - H1: leesgerichte bronannuleringscontrole met positieve synthetische autoriteits- en markerbevestiging; geen opslagverwijdering of vrijgave.
 - H1: afzonderlijke bronherstelpreview en eenmalige expliciete bevestiging van bewezen intentvoortgang; annulering van preview zonder opslagverwijdering.

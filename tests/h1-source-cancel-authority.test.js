@@ -12,7 +12,7 @@ const b64=n=>Buffer.alloc(n,1).toString('base64url');
 const edit=(s,f)=>{const a=JSON.parse(s);f(a);return JSON.stringify(a);};
 async function fixture({prior=false}={}){
  const raw=profile(),[p]=verifiedProfiles({...raw,required:[raw.required[0]]});
- const d=p.domains[0],coordinator=createOwnerCoordinator(new Locks()),handle=await coordinator.acquire(p),epoch=coordinator.inspect(handle).epoch;
+ const d=p.domains[0];
  const t=tuple('h1-transition',p.scopeId,p.profileId,p.roleId,U(60),U(61),'active',
   p.domains.map(d=>[d.domainRef,d.vaultId,d.legacyPrefix,physicalVaultName(d.vaultId)]),null,null);
  const a=[tuple('h1-authority',d.authorityRef,p.scopeId,U(62),U(63),'local',null,null,
@@ -25,6 +25,8 @@ async function fixture({prior=false}={}){
   [[d.domainRef,d.vaultId,b64(32),b64(12),b64(48)]]);
  const previous=prior?tuple('h1-credential-head',p.scopeId,p.profileId,p.roleId,U(68),null,U(69),'active','local',hash(b)):null;
  const anchorRaw=JSON.stringify([t,a,h,g,b,u]);
+ // Build fixture metadata before acquiring, so setup errors cannot leak a lock.
+ const coordinator=createOwnerCoordinator(new Locks()),handle=await coordinator.acquire(p),epoch=coordinator.inspect(handle).epoch;
  const args={profile:p,coordinator,handle,epoch,anchorRaw,priorHeadRaw:previous,verifiedFirstEnrollment:!prior,
   expectedRpId:'example.invalid',expectedOrigin:'https://example.invalid',readFixture:async()=>anchorRaw,authorizeFixture:async q=>q};
  return {args,close:()=>coordinator.close(handle)};
@@ -52,12 +54,18 @@ test('local generation rejects matching but disabled, legacy, foreign or mismatc
  }}finally{await x.close();}
 });
 test('local generation requires explicit first fixture proof or exact predecessor head relation',async()=>{
- const first=await fixture(),next=await fixture({prior:true});try{
+ const first=await fixture();try{
   await deny({...first.args,verifiedFirstEnrollment:false});
+  // The same scope must remain exclusive even across coordinators.
+  await assert.rejects(fixture({prior:true}),/H1-sessie is bezet/);
+ }finally{await first.close();}
+ // Only acquire the successor after the first owner's guaranteed cleanup.
+ const next=await fixture({prior:true});try{
   await deny({...next.args,priorHeadRaw:null,verifiedFirstEnrollment:true});
   await deny({...next.args,priorHeadRaw:edit(next.args.priorHeadRaw,a=>a[8]=U(800))});
   await deny({...next.args,priorHeadRaw:edit(next.args.priorHeadRaw,a=>a[6]=U(800))});
- }finally{await first.close();await next.close();}
+  assert.deepEqual(await create(next.args).inspect(),{status:'local-generation-readback-only'});
+ }finally{await next.close();}
 });
 test('local generation binds exact authority descriptor and one required domain without third slots',async()=>{
  const x=await fixture();try{for(const raw of [
