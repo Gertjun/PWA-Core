@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
+import {createFirstSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
+import {createSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createFreshSourceWrite,createSubsequentSourceWrite} from '../js/core/h1/source-write.js';
 import {createFirstSourceFinalization} from '../js/core/h1/source-finalization.js';
 import {createFirstSourceRetirement} from '../js/core/h1/source-retirement.js';
@@ -175,4 +177,136 @@ test('integrated source cancellation refuses inner and final approval substituti
   }
   assert.deepEqual(data(x),before);assert.equal(x.registry.data['unresolved-index'].size,1);assert.equal(x.db.data['staged-candidate'].size,1);
  }finally{await x.close();}
+});
+
+const abandonStores=['abandon-progress','abandon-witness',...stores.slice(1)];
+async function abandonFixture(opts={}){
+ const x=await fixture(opts);
+ try{
+  // Explicit synthetic provisioning from exact captured prestate, not a
+  // DB upgrade, migration or claim of real storage atomicity.
+  const registry=new Db(registryName,abandonStores,Object.fromEntries(stores.map(n=>[n,[...x.registry.data[n]]])));
+  return {...x,registry,args:{...x.args,db:registry,terminalIntent:x.current()}};
+ }catch(e){await x.close();throw e;}
+}
+const abandon=(x,patch={})=>createFirstSourceAbandonRegistration({...x.args,...patch});
+test('source abandon atomically adds exact witness and progress for prepared changed/no-change, retains index',async()=>{
+ for(const changed of [true,false]){
+  const x=await abandonFixture({changed});try{
+   const before=data(x),w=writes(x),j=x.j,terminal=x.current();
+   const r=abandon(x),out=await r.run();
+   const markerDigest=hash('synthetic-existing-marker'),recordDigest=hash(tuple('h1-prestate',j[10],'active',j[19],j[20],null,j[21],markerDigest));
+   const witness=tuple('h1-abandon-witness','source',j[6],j[7],j[8],j[3],j[4],hash(terminal),
+    [[j[9],j[10],j[5],recordDigest,markerDigest,null,null,null,null,null,null,null,j[21]]]);
+   assert.deepEqual(out,{status:'source-abandon-registered-retained',witnessDigest:hash(witness)});
+   assert.equal(x.registry.data['abandon-witness'].get(j[3]),witness);
+   const progress=JSON.parse(x.registry.data['abandon-progress'].get(j[3]));
+   assert.deepEqual(progress.slice(0,4),['pwa-core','h1-abandon-progress',1,j[3]]);
+   assert.match(progress[4],/^[0-9a-f-]{36}$/);
+   assert.deepEqual(progress.slice(5),[hash(witness),'prepared',[]]);
+   assert.deepEqual(x.db.data,before[1]);
+   for(const n of stores.filter(n=>n!=='abandon-progress'))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   await assert.rejects(r.run());await assert.rejects(abandon(x).run());
+  }finally{await x.close();}
+ }
+});
+test('source abandon retains exact owned stage and records only retained artifact',async()=>{
+ for(const at of ['stage-ahead','staged']){
+  const x=await abandonFixture({at,marker:null});try{
+   const before=data(x),j=x.j,w=writes(x),out=await abandon(x).run();
+   const stageDigest=hash(tuple('h1-stage',j[3],j[9],j[5],j[22],j[19],j[23],j[20],j[24]));
+   const witness=JSON.parse(x.registry.data['abandon-witness'].get(j[3]));
+   assert.equal(witness[9],hash(x.current()));assert.equal(witness[8],JSON.parse(x.current())[4]);
+   assert.deepEqual(witness[10][0].slice(4,6),[null,stageDigest]);
+   const progress=JSON.parse(x.registry.data['abandon-progress'].get(j[3]));
+   assert.deepEqual(progress.slice(5),[out.witnessDigest,'prepared',[[j[10],j[5],stageDigest,'retained']]]);
+   assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   assert.equal(x.registry.data['unresolved-index'].size,1);assert.equal(x.db.data['staged-candidate'].size,1);
+  }finally{await x.close();}
+ }
+});
+test('source abandon registry inspection is read-only and existing writers refuse nine-store inventory',async()=>{
+ const x=await abandonFixture();try{
+  const w=writes(x);
+  const r=await createSourceIntentRegistry({...x.args,abandonInspection:true});
+  assert.equal((await r.inspect(x.current())).expectedIntent,x.current());
+  await assert.rejects(r.admit());await assert.rejects(r.acknowledge(x.current()));
+  await assert.rejects(createSourceIntentRegistry(x.args));
+  await assert.rejects(createFreshSourceWrite(x.args).run());
+  await abandon(x).run();
+  await assert.rejects(r.inspect(x.current()));await assert.rejects(r.acknowledge(x.current()));
+  await assert.rejects(createFreshSourceWrite(x.args).run());
+  assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+ }finally{await x.close();}
+});
+test('source abandon rejects missing stage, index, pre-existing witness and wrong registry shape',async()=>{
+ for(const fault of ['stage','index','witness','shape']){
+  const x=await abandonFixture({at:'staged'});try{
+   if(fault==='stage')x.db.data['staged-candidate'].clear();
+   if(fault==='index')x.registry.data['unresolved-index'].clear();
+   if(fault==='witness')x.registry.data['abandon-witness'].set(x.j[3],'foreign');
+   if(fault==='shape')x.registry.objectStoreNames=stores;
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>abandon(x).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('source abandon permission binds exact records, rejects substitution and evidence loss',async()=>{
+ for(const fault of ['deny','copy','marker','owner','registry']){
+  const x=await abandonFixture();try{
+   let final=false,count=0;
+   const w=writes(x),r=abandon(x,{
+    readMarkerFixture:async()=>final&&fault==='marker'?null:x.markerRaw,
+    readRecoveryFixture:async()=>final&&fault==='copy'?null:x.copy,
+    authorizeFixture:async q=>{
+     if(q.action==='register-first-source-abandon'){
+      final=true;count++;assert.equal(q.terminalIntent,x.current());
+      assert.equal(q.witnessDigest,hash(q.witness));
+      assert.equal(JSON.parse(q.progress)[5],q.witnessDigest);
+      if(fault==='owner')x.coordinator.revoke(x.args.handle);
+      if(fault==='registry')x.registry.data['unresolved-index'].clear();
+      if(fault==='deny')return {...q};
+     }return q;
+    }});
+   await assert.rejects(r.run());assert.equal(count,1);assert.deepEqual(writes(x),w);
+   assert.equal(x.registry.data['abandon-witness'].size,0);assert.equal(x.registry.data['abandon-progress'].size,0);
+  }finally{await x.close();}
+ }
+});
+test('source abandon both ADDs roll back on either injected fault without automatic retry',async()=>{
+ for(const store of ['abandon-witness','abandon-progress']){
+  const x=await abandonFixture();try{
+   const before=data(x),w=writes(x);
+   x.registry.rejectWrite=(n,method)=>n===store&&method==='add';
+   const r=abandon(x);await assert.rejects(r.run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+   x.registry.rejectWrite=null;
+   await assert.rejects(r.run());await assert.rejects(abandon(x).run());
+   assert.deepEqual(data(x),before);
+  }finally{await x.close();}
+ }
+});
+test('source abandon late owner loss retains committed pair and refuses duplicate registration',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const w=writes(x),before=data(x);
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(abandon(x).run());
+  x.registry.afterWrite=null;
+  assert.equal(x.registry.data['abandon-witness'].size,1);assert.equal(x.registry.data['abandon-progress'].size,1);
+  assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  await x.close();
+  const fresh=await x.coordinator.acquire(x.args.profile);
+  try{await assert.rejects(async()=>abandon(x,{handle:fresh,epoch:x.coordinator.inspect(fresh).epoch}).run());}
+  finally{await x.coordinator.close(fresh);}
+  assert.equal(x.registry.data['unresolved-index'].size,1);
+ }finally{await x.close();}
+});
+test('source abandon blocks committing, acknowledged and subsequent paths',async()=>{
+ for(const opts of [{at:'committing',changed:false},{at:'acknowledged',changed:false},{subsequent:true}]){
+  const x=await abandonFixture(opts);try{
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>abandon(x).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
 });

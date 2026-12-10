@@ -20,7 +20,12 @@ async function createRegistry(args,subsequent){
  const extended=subsequent||args.completionRegistry===true;
  if(args.completionRegistry!==undefined&&typeof args.completionRegistry!=='boolean')fail();
  if(extended&&!subsequent&&(args.firstScope!==true||args.firstVault!==true||priorCursorRaw!==null||args.positiveInitialCursorAbsence!==true))fail();
- const stores=extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
+ // The already-designed abandon store is supported only in the explicit
+ // initial-source inspection fixture. No admission or acknowledgment there.
+ const abandonInspection=args.abandonInspection===true;
+ if(args.abandonInspection!==undefined&&typeof args.abandonInspection!=='boolean')fail();
+ if(abandonInspection&&(!extended||subsequent))fail();
+ const stores=abandonInspection?['abandon-progress','abandon-witness',...completionStores.slice(1)]:extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||p.required.length!==1||typeof authorizeFixture!=='function')fail();
@@ -97,7 +102,7 @@ async function createRegistry(args,subsequent){
  }
  return Object.freeze({
   async admit(){return serial(async()=>{
-   if(subsequent)fail();
+   if(subsequent||abandonInspection)fail();
    consume('admit');
    const before=await read();if(!eq(before,empty()))fail();
    const physical=await readPhysical(),result=await inspector.inspect(preparedIntent,physical.observedRaw,globalThis.crypto.randomUUID());
@@ -118,7 +123,7 @@ async function createRegistry(args,subsequent){
    return Object.freeze({...result,observedRaw:physical.observedRaw,fact:physical.fact});
   });},
   async acknowledge(raw){return serial(async()=>{
-   if(typeof raw!=='string')fail();consume(['ack',raw]);
+   if(abandonInspection||typeof raw!=='string')fail();consume(['ack',raw]);
    const {before,physical,result}=await proposal(raw);
    if(result.status!=='source-intent-only-proposal')return Object.freeze({status:result.status});
    await permit('source-intent-ack',raw,before,physical,result.nextIntent);
