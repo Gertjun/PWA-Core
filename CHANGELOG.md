@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: gecontroleerde bronretirement met duurzame verwijderintentie en behoud van bronbewijs, cursor, actieve kluis en historie; geen productieactivering.
 - H1: onveranderlijk bronafsluitbewijs en atomaire eerste bronafsluiting in een vooraf ingericht synthetisch register; geen productieactivering.
 - H1: duurzame bron-intentregistratie en gecontroleerde voortgang tot bevestigd resultaat in het synthetische model; uitsluitend bewezen herstelbevestiging, geen automatische herhaling.
 - H1: geïsoleerde transactionele bronopslag met atomaire bronbewijzen en cursor; bij ongewijzigd resultaat geen actieve kluiswijziging. Nog geen productieactivering.

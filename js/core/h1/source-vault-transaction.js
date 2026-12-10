@@ -25,6 +25,8 @@ const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.
 const attempts=new WeakMap(),claims=new Set();
 export async function createSourceVaultTransaction(args){return createSourcePhysical(args,false);}
 export async function createSourceObservationReader(args){return createSourcePhysical(args,true);}
+// Internal retirement-only primitive; caller verifies durable delete intent.
+export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
  priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture},readOnly){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
@@ -99,6 +101,34 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  }
  // A fresh recovery session may observe any exact physical fact, including
  // a durable effect one step ahead. No mutating capability is returned.
+ if(readOnly==='retirement'){
+  function terminalRows(removed){
+   if(!Array.isArray(removed)||removed.length!==2||removed.some(v=>typeof v!=='boolean')||
+      (!changed&&removed.some(v=>!v))||(removed[1]&&!removed[0]))fail();
+   const rows=expected(2);
+   if(removed[0])rows['staged-candidate']=[];
+   if(removed[1])rows.receipt=[];
+   return rows;
+  }
+  async function read(){
+   const rows=await transaction('readonly',scan);
+   const removed=[rows['staged-candidate'].length===0,rows.receipt.length===0];
+   if(!equal(rows,terminalRows(removed)))fail();
+   return Object.freeze({removed:Object.freeze(removed),observedRaw:observation(rows)});
+  }
+  return Object.freeze({read,async remove(kind,before){
+   if(!changed||!['stage','receipt'].includes(kind))fail();
+   const i=kind==='stage'?0:1,store=i===0?'staged-candidate':'receipt';
+   if(!before||before.removed[i]||(i===1&&!before.removed[0])||!equal(await read(),before))fail();
+   await transaction('readwrite',async s=>{
+    if(!equal(await scan(s),terminalRows(before.removed)))fail();
+    coordinator.assertCurrent(handle,epoch);await req(s[store].delete(op));
+   });
+   const after=await read(),removed=[...before.removed];removed[i]=true;
+   if(!equal(after.removed,removed))fail();
+   return after;
+  }});
+ }
  if(readOnly)return async function read(){
   const rows=await transaction('readonly',scan);
   const matches=(changed?[0,1,2]:[0,2]).filter(fact=>equal(rows,expected(fact)));
