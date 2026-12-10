@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: herstelpreview en eenmalige journaalbevestiging voor vervolgtransacties met exacte historische bewijzen; geen automatische schrijfhervatting of productieactivering.
 - H1: atomaire vervolgafsluiting en geordende opruiming met behoud van eerdere bewijzen, afzonderlijke scope-/kluisankers en geïsoleerde herhaalbare groepscyclus; geen productieactivering.
 - H1: geïsoleerde single-/multi-vault vervolgschrijfcyclus tot terminale journaalstatus, met ongewijzigde historische bewijzen; nog geen definitieve afsluiting of vrijgave.
 - H1: geïsoleerde opname van een vervolgbewerking met controle van historie, actuele kluisrevisies en snapshots; geen overschrijving van bestaande bewijzen, nog geen volledige vervolgbewerkingscyclus.
