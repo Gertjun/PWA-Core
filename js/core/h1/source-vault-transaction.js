@@ -1,0 +1,156 @@
+// Isolated single-source physical transaction component. Preprovisioned
+// synthetic DB only; no durable registry admission, source retrieval,
+// actual authentication, dispatch recovery or production entry.
+import {requireVerifiedProfile,physicalVaultName} from './profile.js';
+import {snapshotDigest} from './snapshot-codec.js';
+import {createSourceIntentInspector} from './source-intent-inspector.js';
+const stores=['receipt','source-cursor','source-receipt','staged-candidate','vault-record'];
+const fail=()=>{throw new Error('H1-bronopslag geblokkeerd; expliciete controle vereist.');};
+const tuple=(tag,...tail)=>JSON.stringify(['pwa-core',tag,1,...tail]);
+function equal(a,b){
+ if(Object.is(a,b))return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Object.getPrototypeOf(a)!==Object.getPrototypeOf(b))return false;
+ if(![Object.prototype,Array.prototype].includes(Object.getPrototypeOf(a)))return false;
+ const ak=Reflect.ownKeys(a),bk=Reflect.ownKeys(b);
+ return ak.length===bk.length&&ak.every(k=>{
+  const x=Object.getOwnPropertyDescriptor(a,k),y=Object.getOwnPropertyDescriptor(b,k);
+  return !!y&&Object.hasOwn(x,'value')&&Object.hasOwn(y,'value')&&x.enumerable===y.enumerable&&equal(x.value,y.value);
+ });
+}
+function exact(v,keys){
+ if(!v||Object.getPrototypeOf(v)!==Object.prototype||Reflect.ownKeys(v).length!==keys.length)fail();
+ for(const k of keys){const d=Object.getOwnPropertyDescriptor(v,k);if(!d||!d.enumerable||!Object.hasOwn(d,'value'))fail();}
+}
+const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+const attempts=new WeakMap(),claims=new Set();
+export async function createSourceVaultTransaction({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
+ priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture}){
+ const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
+ coordinator.assertCurrent(handle,epoch);
+ if(owner.profile!==p||p.required.length!==1||typeof authorizeFixture!=='function')fail();
+ const inspector=createSourceIntentInspector({profile:p,profiles,preparedIntent,priorCursorRaw,positiveInitialCursorAbsence,expectedBinding});
+ const j=JSON.parse(preparedIntent),intent=j[3],op=j[5],ref=j[9],vault=j[10],source=j[11],lineage=j[14],changed=j[25]==='changed';
+ const cursorKey=Object.freeze([source,lineage]);
+ const binding=Object.freeze([...expectedBinding]);
+ function checkDb(){
+  if(!db||db.name!==physicalVaultName(vault)||db.version!==1||!equal(Array.from(db.objectStoreNames),stores))fail();
+ }
+ checkDb();
+ exact(baseline,['version','revision','state','snapshot','migrationId','sourceKind']);
+ for(const s of [baseline.snapshot,candidate]){
+  exact(s,['envelope','sync','device','deviceId']);
+  if(typeof s.envelope!=='string'||['sync','device','deviceId'].some(k=>s[k]!==null&&typeof s[k]!=='string'))fail();
+ }
+ const old=structuredClone(baseline),next=structuredClone(candidate);
+ if(old.version!==1||old.state!=='active'||!['fresh','legacy'].includes(old.sourceKind)||
+  old.revision!==j[19]||old.migrationId!==j[20]||(!changed&&!equal(old.snapshot,next)))fail();
+ if(await snapshotDigest(old.snapshot)!==j[21]||await snapshotDigest(next)!==j[24])fail();
+ coordinator.assertCurrent(handle,epoch);
+ const stage=changed?{version:1,intentId:intent,domainRef:ref,operationId:op,stageRevision:j[22],expectedRevision:j[19],
+  plannedCommitRevision:j[23],migrationId:j[20],snapshotDigest:j[24],snapshot:next}:null;
+ const stageRaw=changed?tuple('h1-stage',intent,ref,op,j[22],j[19],j[23],j[20],j[24]):null;
+ const generic=changed?tuple('h1-receipt',intent,ref,op,'group-write',j[19],j[22],j[20],j[23],null,j[24]):null;
+ const sourceReceipt=tuple('h1-source-receipt',intent,op,ref,...j.slice(11,17),j[19],j[23],j[25],j[24]);
+ const cursor=tuple('h1-source-cursor',...j.slice(11,16),j[18],op,j[23],j[25]);
+ const promoted=changed?{...old,revision:j[23],snapshot:next}:old;
+ async function transaction(mode,body){
+  coordinator.assertCurrent(handle,epoch);checkDb();
+  const tx=db.transaction(stores,mode,mode==='readwrite'?{durability:'strict'}:undefined);
+  const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error('H1-brontransactie afgebroken.'));});
+  done.catch(()=>{});
+  const abort=()=>{try{tx.abort();}catch{}};
+  owner.signal.addEventListener('abort',abort,{once:true});
+  try{
+   coordinator.assertCurrent(handle,epoch);
+   const handles=Object.fromEntries(stores.map(n=>[n,tx.objectStore(n)]));
+   if(Object.values(handles).some(s=>s.keyPath!==null||s.autoIncrement))fail();
+   const result=await body(handles);await done;coordinator.assertCurrent(handle,epoch);checkDb();return result;
+  }catch(e){abort();await done.catch(()=>{});throw e;}
+  finally{owner.signal.removeEventListener('abort',abort);}
+ }
+ async function scan(s){
+  return Object.fromEntries(await Promise.all(stores.map(async n=>{
+   const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
+   if(keys.length!==values.length||keys.length>1)fail();
+   return [n,keys.map((k,i)=>[k,values[i]])];
+  })));
+ }
+ // Narrow component: no retained source-receipt inventory yet. An explicitly
+ // supplied previous cursor is allowed; any unexpected receipt/cursor blocks.
+ function expected(fact){
+  return {'receipt':changed&&fact===2?[[op,generic]]:[],
+   'source-cursor':fact===2?[[cursorKey,cursor]]:priorCursorRaw===null?[]:[[cursorKey,priorCursorRaw]],
+   'source-receipt':fact===2?[[op,sourceReceipt]]:[],
+   'staged-candidate':changed&&fact!==0?[[op,stage]]:[],
+   'vault-record':[['current',fact===2?promoted:old]]};
+ }
+ function assertFact(rows,fact){if(!equal(rows,expected(fact)))fail();}
+ function observation(rows){
+  const active=rows['vault-record'][0][1],s=rows['staged-candidate'][0]?.[1];
+  return JSON.stringify({activeRevision:active.revision,migrationId:active.migrationId,activeSnapshot:active.snapshot,
+   stage:s?stageRaw:null,stagedSnapshot:s?s.snapshot:null,receipt:rows.receipt[0]?.[1]??null,
+   sourceReceipt:rows['source-receipt'][0]?.[1]??null,cursor:rows['source-cursor'][0]?.[1]??null});
+ }
+ async function observe(fact){
+  if(![0,1,2].includes(fact)||(!changed&&fact===1))fail();
+  const rows=await transaction('readonly',scan);assertFact(rows,fact);return observation(rows);
+ }
+ // Verify exact physical prestate and original cursor digest before issuing
+ // any synthetic capability; no hash awaits inside IDB write transactions.
+ const initial=await observe(0),start=await inspector.inspect(preparedIntent,initial,globalThis.crypto.randomUUID());
+ if(start.status!==(changed?'blocked-storage-step':'source-intent-only-proposal'))fail();
+ coordinator.assertCurrent(handle,epoch);
+ let attemptedStage=false,attemptedCommit=false,stagedHere=false;
+ async function permit(action,currentIntent,observations){
+  const q=Object.freeze({action,intentId:intent,operationId:op,epoch,preparedIntent,currentIntent,
+   binding,priorCursorRaw,observations});
+  if(await authorizeFixture(q)!==q)fail();
+  coordinator.assertCurrent(handle,epoch);
+ }
+ async function serial(action,body){
+  coordinator.assertCurrent(handle,epoch);
+  const claim=JSON.stringify([vault,intent,action]);
+  if(claims.has(claim))fail();
+  let used=attempts.get(db);if(!used){used=new Set();attempts.set(db,used);}
+  if(used.has(claim))fail();used.add(claim);claims.add(claim);
+  try{return await body();}finally{claims.delete(claim);}
+ }
+ return Object.freeze({observe,async stage(currentIntent){
+  if(!changed||attemptedStage||attemptedCommit||currentIntent!==preparedIntent)fail();
+  attemptedStage=true;
+  return serial('stage',async()=>{
+   const before=await observe(0);
+   if((await inspector.inspect(currentIntent,before,globalThis.crypto.randomUUID())).status!=='blocked-storage-step')fail();
+   await permit('source-stage',currentIntent,before);
+   await transaction('readwrite',async s=>{
+    assertFact(await scan(s),0);coordinator.assertCurrent(handle,epoch);
+    await req(s['staged-candidate'].add(stage,op));
+   });
+   const after=await observe(1);
+   if((await inspector.inspect(currentIntent,after,globalThis.crypto.randomUUID())).status!=='source-intent-only-proposal')fail();
+   coordinator.assertCurrent(handle,epoch);stagedHere=true;
+   return Object.freeze({status:'source-stage-observed'});
+  });
+ },async commit(currentIntent){
+  if(attemptedCommit||(changed&&!stagedHere))fail();attemptedCommit=true;
+  return serial('commit',async()=>{
+   const fact=changed?1:0,before=await observe(fact);
+   const result=await inspector.inspect(currentIntent,before,globalThis.crypto.randomUUID());
+   if(JSON.parse(currentIntent)[26]!=='committing'||result.status!=='blocked-storage-step')fail();
+   await permit('source-commit',currentIntent,before);
+   await transaction('readwrite',async s=>{
+    assertFact(await scan(s),fact);coordinator.assertCurrent(handle,epoch);
+    const writes=[req(s['source-receipt'].add(sourceReceipt,op)),
+     req(s['source-cursor'][priorCursorRaw===null?'add':'put'](cursor,cursorKey))];
+    if(changed)writes.push(req(s['vault-record'].put(promoted,'current')),req(s.receipt.add(generic,op)));
+    await Promise.all(writes);
+   });
+   const after=await observe(2);
+   const ack=await inspector.inspect(currentIntent,after,globalThis.crypto.randomUUID());
+   if(ack.status!=='source-intent-only-proposal'||JSON.parse(ack.nextIntent)[26]!=='acknowledged')fail();
+   coordinator.assertCurrent(handle,epoch);
+   // No actual registry acknowledgement, group success or index release.
+   return Object.freeze({status:'source-commit-observed',revision:j[23]});
+  });
+ }});
+}
