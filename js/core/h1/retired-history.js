@@ -1,7 +1,7 @@
 // Read-only historical group-write proof, not current payload or admission.
 // Trusted fixture catalogue/approval, no actual authority or rollback proof.
 import {createProfileCatalog,requireVerifiedProfile,registryName} from './profile.js';
-import {decodeWitness} from './completion-witness.js';
+import {decodeWitness,decodeMixedWitness} from './completion-witness.js';
 const stores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const fail=()=>{throw new Error('H1-historie geblokkeerd; expliciete controle vereist.');};
 const tuple=(tag,...tail)=>JSON.stringify(['pwa-core',tag,1,...tail]);
@@ -32,19 +32,29 @@ async function scan(s){
 }
 // Entire retired-only fixture registry, not a normative history limit.
 // Reject unknown or incomplete inventory, rather than silently filtering.
-async function verifyInventory(snapshot,catalog){
+async function verifyInventory(snapshot,catalog,mixed=false){
+ if(mixed){
+  if(!snapshot||Object.getPrototypeOf(snapshot)!==Object.prototype||!eq(Object.keys(snapshot),stores))fail();
+  for(const n of stores){
+   const rows=snapshot[n];
+   if(!Array.isArray(rows)||rows.some(row=>!Array.isArray(row)||row.length!==2||typeof row[1]!=='string'||
+    (n==='scope-anchor'?(!Array.isArray(row[0])||row[0].length!==3||row[0].some(v=>typeof v!=='string')):typeof row[0]!=='string'))||
+    new Set(rows.map(([k])=>key(k))).size!==rows.length||!eq(rows,ordered(rows)))fail();
+  }
+ }
  if(['journal','unresolved-index','source-intent','abandon-progress'].some(n=>snapshot[n].length))fail();
  const rows=snapshot['completion-witness'],progress=new Map(snapshot['completion-progress']);
  if(!rows.length||rows.length>256||progress.size!==rows.length)fail();
- const entries=new Map(),anchorRevs=new Set(),operationIds=new Set(),progressRevs=new Set();
+ const entries=new Map(),anchorRevs=new Set(),operationIds=new Set(),progressRevs=new Set(),terminalRevs=new Set();
  for(const [k,raw] of rows){
-  const w=decodeWitness(raw,catalog),h=await hash(raw);
+  const w=(mixed?decodeMixedWitness:decodeWitness)(raw,catalog),h=await hash(raw);
   if(w[6]!==k||entries.has(k))fail();
   const g=parse(progress.get(k),'h1-completion-progress',8);
   id(g[4]);
   if(g[3]!==k||g[5]!==h||g[6]!=='retired'||progressRevs.has(g[4])||
-    !eq(g[7],w[12].map(d=>[d[1],d[2],[['stage',d[2],d[7],'deleted'],['receipt',d[2],d[8],'deleted']]])))fail();
+    !eq(g[7],w[12].map(d=>[d[1],d[2],d[7]===null?[]:[['stage',d[2],d[7],'deleted'],['receipt',d[2],d[8],'deleted']]])))fail();
   progressRevs.add(g[4]);
+  if(mixed&&terminalRevs.has(w[8]))fail();terminalRevs.add(w[8]);
   for(const d of w[12]){
    if(operationIds.has(d[2]))fail();operationIds.add(d[2]);
   }
@@ -54,6 +64,10 @@ async function verifyInventory(snapshot,catalog){
   entries.set(k,{w,h,progress:g});
  }
  if([...progressRevs].some(r=>anchorRevs.has(r)))fail();
+ if(mixed){
+  const identities=[...entries.keys(),...operationIds,...anchorRevs,...progressRevs,...terminalRevs];
+  if(new Set(identities).size!==identities.length)fail();
+ }
  // Build independent linear scope and vault chains, plus a shared
  // dependency graph to reject cross-chain cycles. Each predecessor
  // must name the exact stored witness digest AND its own anchor revision.
@@ -74,6 +88,8 @@ async function verifyInventory(snapshot,catalog){
    }else{
     const row=prior.w[12].find(d=>d[1]===identity);
     if(!row||row[12]!==prev[0]||row[4]!==domain[3])fail();
+    // No-change source commits cannot silently change the snapshot digest.
+    if(entry.w[7]==='source-import'&&domain[3]===domain[4]&&row[6]!==domain[6])fail();
    }
    parents.get(intent).add(predecessor);
   }
@@ -104,8 +120,8 @@ async function verifyInventory(snapshot,catalog){
  for(const k of entries.keys())visit(k);
  return entries;
 }
-async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest){
- const entries=await verifyInventory(snapshot,catalog),target=entries.get(intentId);
+async function verify(snapshot,catalog,scope,intentId,expectedWitnessDigest,mixed){
+ const entries=await verifyInventory(snapshot,catalog,mixed),target=entries.get(intentId);
  if(!target||target.h!==expectedWitnessDigest||!eq(target.w.slice(3,6),scope))fail();
  return Object.freeze({status:'historical-retirement-verified',intentId,witnessDigest:target.h,
   progressRevision:target.progress[4]});
@@ -118,7 +134,16 @@ export async function verifyRetiredInventory(snapshot,profiles){
  await verifyInventory(snapshot,catalog);
 }
 
-export function createRetiredHistoryReader({db,profiles,profile,coordinator,handle,epoch,authorizeFixture}){
+// Explicitly read-only mixed-kind inventory validation. Existing admission
+// code calls verifyRetiredInventory (group-only) and stays fail-closed.
+export async function verifyMixedRetiredInventory(snapshot,profiles){
+ const trusted=profiles.map(requireVerifiedProfile),verified=createProfileCatalog(trusted);
+ const catalog=new Map(trusted.map(q=>[key([q.scopeId,q.profileId,q.roleId]),verified.resolve(q)]));
+ await verifyInventory(snapshot,catalog,true);
+}
+export function createRetiredHistoryReader(args){return createReader(args,false);}
+export function createMixedRetiredHistoryReader(args){return createReader(args,true);}
+function createReader({db,profiles,profile,coordinator,handle,epoch,authorizeFixture},mixed){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||!Array.isArray(profiles)||!profiles.includes(p)||typeof authorizeFixture!=='function')fail();
@@ -145,9 +170,9 @@ export function createRetiredHistoryReader({db,profiles,profile,coordinator,hand
  let consumed=false;
  return Object.freeze({async inspect(intentId,expectedWitnessDigest){
   if(consumed)fail();consumed=true;id(intentId);digest(expectedWitnessDigest);
-  const snapshot=await read(),result=await verify(snapshot,catalog,scope,intentId,expectedWitnessDigest);
+  const snapshot=await read(),result=await verify(snapshot,catalog,scope,intentId,expectedWitnessDigest,mixed);
   coordinator.assertCurrent(handle,epoch);
-  const challenge=Object.freeze({action:'verify-retired-history',epoch,scope,intentId,expectedWitnessDigest,registry:key(snapshot)});
+  const challenge=Object.freeze({action:mixed?'verify-mixed-retired-history':'verify-retired-history',epoch,scope,intentId,expectedWitnessDigest,registry:key(snapshot)});
   if(await authorizeFixture(challenge)!==challenge)fail();
   coordinator.assertCurrent(handle,epoch);
   if(!eq(await read(),snapshot))fail();

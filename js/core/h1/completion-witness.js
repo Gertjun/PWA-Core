@@ -32,10 +32,16 @@ function pointer(v){
  id(v[0]);id(v[1]);digest(v[2]);
 }
 const scopeKey=a=>JSON.stringify(a.slice(3,6));
-export function decodeWitness(raw,catalog){
+export function decodeWitness(raw,catalog){return decode(raw,catalog,false);}
+ // Explicit mixed-history path. The default group-write projection and
+ // admission remain group-write-only until their physical contracts expand.
+export function decodeMixedWitness(raw,catalog){return decode(raw,catalog,true);}
+function decode(raw,catalog,mixed){
  const w=record(raw,'h1-completion-witness',13);
  const p=catalog.get(scopeKey(w));
- if(!p||w[7]!=='group-write'||!Array.isArray(w[12])||w[12].length!==p.required.length)fail();
+ const source=w[7]==='source-import';
+ if(!p||(!source&&w[7]!=='group-write')||(source&&(!mixed||p.required.length!==1))||
+    !Array.isArray(w[12])||w[12].length!==p.required.length)fail();
  for(const x of [w[6],w[8],w[11]])id(x);
  digest(w[9]);pointer(w[10]);
  if(w[10]?.[0]===w[11])fail();
@@ -43,11 +49,17 @@ export function decodeWitness(raw,catalog){
  for(const [i,d] of w[12].entries()){
   const ref=p.required[i],vault=p.domains.find(x=>x.domainRef===ref).vaultId;
   if(!Array.isArray(d)||d.length!==13||d[0]!==ref||d[1]!==vault||
-     d[5]!==null||d[9]!==null||d[10]!==null)fail();
+     d[5]!==null||(!source&&(d[9]!==null||d[10]!==null)))fail();
   for(const x of [d[2],d[3],d[4],d[12]])id(x);
-  for(const x of [d[6],d[7],d[8]])digest(x);
+  digest(d[6]);
+  const noChange=source&&d[3]===d[4];
+  if(source){
+   digest(d[9]);digest(d[10]);
+   if(noChange){if(d[7]!==null||d[8]!==null||d[9]===d[10])fail();}
+   else {digest(d[7]);digest(d[8]);if(new Set(d.slice(7,11)).size!==4)fail();}
+  }else{digest(d[7]);digest(d[8]);}
   pointer(d[11]);
-  if(d[3]===d[4]||d[7]===d[8]||ops.has(d[2])||revisions.has(d[12])||d[11]?.[0]===d[12])fail();
+  if((!noChange&&(d[3]===d[4]||d[7]===d[8]))||ops.has(d[2])||revisions.has(d[12])||d[11]?.[0]===d[12])fail();
   ops.add(d[2]);revisions.add(d[12]);
  }
  return w;
