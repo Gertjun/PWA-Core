@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: afzonderlijke bronherstelpreview en eenmalige expliciete bevestiging van bewezen intentvoortgang; annulering van preview zonder opslagverwijdering.
 - H1: gecontroleerde opruiming van vervolgbrontransacties met behoud van eerdere bewijzen en synthetische tests voor vijf volledige importcycli; geen productieactivering.
 - H1: onveranderlijk vervolgbronafsluitbewijs gekoppeld aan bestaande historische ankers, atomaire registratie met behoud van eerdere bewijzen; geen productieactivering.
 - H1: transactionele vervolgbronverwerking tot duurzame bevestiging, met behoud van alle eerdere bronbewijzen; geen productieactivering.
