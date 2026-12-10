@@ -23,9 +23,9 @@ function request(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>re
 function database(db,domain){
  if(!db||db.name!==physicalVaultName(domain.vaultId)||db.version!==1||!equal(Array.from(db.objectStoreNames),stores))fail();
 }
-async function scan(db,domain,coordinator,handle,epoch,signal){
+async function physicalTransaction(db,domain,coordinator,handle,epoch,signal,mode,body){
  coordinator.assertCurrent(handle,epoch);database(db,domain);
- const tx=db.transaction(stores,'readonly');
+ const tx=db.transaction(stores,mode,mode==='readwrite'?{durability:'strict'}:undefined);
  const done=new Promise((resolve,reject)=>{
   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error('H1-leestransactie afgebroken.'));
  });
@@ -34,17 +34,24 @@ async function scan(db,domain,coordinator,handle,epoch,signal){
  signal.addEventListener('abort',abort,{once:true});
  try{
   coordinator.assertCurrent(handle,epoch);
-  const rows=await Promise.all(stores.map(async name=>{
-   const s=tx.objectStore(name);
-   if(s.keyPath!==null||s.autoIncrement)fail();
-   const [keys,values]=await Promise.all([request(s.getAllKeys()),request(s.getAll())]);
-   if(keys.length!==values.length||keys.length>1)fail();
-   return [name,keys.map((k,i)=>[k,values[i]])];
-  }));
+  const result=await body(tx);
   await done;coordinator.assertCurrent(handle,epoch);database(db,domain);
-  return Object.fromEntries(rows);
+  return result;
  }catch(e){abort();await done.catch(()=>{});throw e;}
  finally{signal.removeEventListener('abort',abort);}
+}
+async function scanRows(tx){
+ const rows=await Promise.all(stores.map(async name=>{
+  const s=tx.objectStore(name);
+  if(s.keyPath!==null||s.autoIncrement)fail();
+  const [keys,values]=await Promise.all([request(s.getAllKeys()),request(s.getAll())]);
+  if(keys.length!==values.length||keys.length>1)fail();
+  return [name,keys.map((k,i)=>[k,values[i]])];
+ }));
+ return Object.fromEntries(rows);
+}
+async function scan(db,domain,coordinator,handle,epoch,signal){
+ return physicalTransaction(db,domain,coordinator,handle,epoch,signal,'readonly',scanRows);
 }
 function observation(data,domain,intent,d){
  const active=data['vault-record'],stages=data['staged-candidate'],receipts=data.receipt;
@@ -96,4 +103,27 @@ export function createPhysicalJournal(args){
  // No caller-supplied observation callback is accepted by this facade.
  const readObservations=createPhysicalObservationReader(args);
  return createJournalAcknowledgement({...args,readObservations});
+}
+
+// Trusted isolated retirement coordinator only. No standalone admission,
+// durable delete-intent or real authority is established by this primitive.
+export function createPhysicalRetirementAccess(args){
+ const {profile,coordinator,handle,epoch,preparedJournal}=args;
+ const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
+ const read=createPhysicalObservationReader(args),physical=[...args.vaultDbs],a=JSON.parse(preparedJournal);
+ const domains=p.required.map(ref=>p.domains.find(d=>d.domainRef===ref));
+ let used=false;
+ return Object.freeze({read,async remove(index,kind,expectedRaw){
+  if(used||!Number.isInteger(index)||index<0||index>=domains.length||!['stage','receipt'].includes(kind))fail();
+  used=true;
+  const expected=JSON.parse(expectedRaw);
+  if(!Array.isArray(expected)||expected.length!==domains.length)fail();
+  const d=a[10][index],domain=domains[index],store=kind==='stage'?'staged-candidate':'receipt';
+  await physicalTransaction(physical[index],domain,coordinator,handle,epoch,owner.signal,'readwrite',async tx=>{
+   const data=await scanRows(tx),actual=observation(data,domain,a[3],d);
+   if(!equal(actual,expected[index])||data[store].length!==1||data[store][0][0]!==d[1]||actual[2]!==d[7])fail();
+   coordinator.assertCurrent(handle,epoch);
+   await request(tx.objectStore(store).delete(d[1]));
+  });
+ }});
 }

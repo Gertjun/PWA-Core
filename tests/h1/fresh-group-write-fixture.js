@@ -44,7 +44,8 @@ export class Db{
     getAllKeys:()=>req(()=>[...map.keys()].sort()),
     getAll:()=>req(()=>[...map.keys()].sort().map(k=>map.get(k))),
     add:(value,key)=>req(()=>write('add',value,key)),
-    put:(value,key)=>req(()=>write('put',value,key))};
+    put:(value,key)=>req(()=>write('put',value,key)),
+    delete:key=>req(()=>{assert.equal(mode,'readwrite');if(db.rejectWrite?.(name,'delete',key))throw Error('injected delete fault');map.delete(key);})};
   };
   schedule();return tx;
  }
