@@ -23,11 +23,13 @@ function exact(v,keys){
 }
 const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 const attempts=new WeakMap(),claims=new Set();
-export async function createSourceVaultTransaction({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
- priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture}){
+export async function createSourceVaultTransaction(args){return createSourcePhysical(args,false);}
+export async function createSourceObservationReader(args){return createSourcePhysical(args,true);}
+async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
+ priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture},readOnly){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
- if(owner.profile!==p||p.required.length!==1||typeof authorizeFixture!=='function')fail();
+ if(owner.profile!==p||p.required.length!==1||(!readOnly&&typeof authorizeFixture!=='function'))fail();
  const inspector=createSourceIntentInspector({profile:p,profiles,preparedIntent,priorCursorRaw,positiveInitialCursorAbsence,expectedBinding});
  const j=JSON.parse(preparedIntent),intent=j[3],op=j[5],ref=j[9],vault=j[10],source=j[11],lineage=j[14],changed=j[25]==='changed';
  const cursorKey=Object.freeze([source,lineage]);
@@ -95,6 +97,14 @@ export async function createSourceVaultTransaction({db,profile,profiles,coordina
   if(![0,1,2].includes(fact)||(!changed&&fact===1))fail();
   const rows=await transaction('readonly',scan);assertFact(rows,fact);return observation(rows);
  }
+ // A fresh recovery session may observe any exact physical fact, including
+ // a durable effect one step ahead. No mutating capability is returned.
+ if(readOnly)return async function read(){
+  const rows=await transaction('readonly',scan);
+  const matches=(changed?[0,1,2]:[0,2]).filter(fact=>equal(rows,expected(fact)));
+  if(matches.length!==1)fail();
+  return Object.freeze({fact:matches[0],observedRaw:observation(rows)});
+ };
  // Verify exact physical prestate and original cursor digest before issuing
  // any synthetic capability; no hash awaits inside IDB write transactions.
  const initial=await observe(0),start=await inspector.inspect(preparedIntent,initial,globalThis.crypto.randomUUID());

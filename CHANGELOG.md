@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: duurzame bron-intentregistratie en gecontroleerde voortgang tot bevestigd resultaat in het synthetische model; uitsluitend bewezen herstelbevestiging, geen automatische herhaling.
 - H1: geïsoleerde transactionele bronopslag met atomaire bronbewijzen en cursor; bij ongewijzigd resultaat geen actieve kluiswijziging. Nog geen productieactivering.
 - H1: uitsluitend leesgerichte bron-intentcontrole voor gewijzigde en ongewijzigde importresultaten; geen bronimport, gegevensschrijfactie of productieactivering.
 - H1: herstelpreview en eenmalige journaalbevestiging voor vervolgtransacties met exacte historische bewijzen; geen automatische schrijfhervatting of productieactivering.
