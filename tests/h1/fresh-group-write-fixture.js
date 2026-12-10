@@ -33,19 +33,20 @@ export class Db{
   }
   tx.objectStore=name=>{
    const map=copy[name];assert(map);
+   const actualKey=key=>Array.isArray(key)?[...map.keys()].find(k=>Array.isArray(k)&&JSON.stringify(k)===JSON.stringify(key))??key:key;
    function write(method,value,key){
     assert.equal(mode,'readwrite');
     if(db.rejectWrite?.(name,method,key))throw Error('injected write fault');
-    if(method==='add'&&map.has(key))throw Error('duplicate');
-    map.set(key,structuredClone(value));return key;
+    if(method==='add'&&map.has(actualKey(key)))throw Error('duplicate');
+    map.set(actualKey(key),structuredClone(value));return key;
    }
    return {keyPath:null,autoIncrement:false,
-    get:key=>req(()=>map.get(key)),
+    get:key=>req(()=>map.get(actualKey(key))),
     getAllKeys:()=>req(()=>[...map.keys()].sort()),
     getAll:()=>req(()=>[...map.keys()].sort().map(k=>map.get(k))),
     add:(value,key)=>req(()=>write('add',value,key)),
     put:(value,key)=>req(()=>write('put',value,key)),
-    delete:key=>req(()=>{assert.equal(mode,'readwrite');if(db.rejectWrite?.(name,'delete',key))throw Error('injected delete fault');map.delete(key);})};
+    delete:key=>req(()=>{assert.equal(mode,'readwrite');if(db.rejectWrite?.(name,'delete',key))throw Error('injected delete fault');map.delete(actualKey(key));})};
   };
   schedule();return tx;
  }

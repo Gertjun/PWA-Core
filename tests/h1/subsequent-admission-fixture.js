@@ -11,23 +11,23 @@ export async function retired(n=2){
 }
 export function permanent(x){return structuredClone(['completion-witness','completion-progress','scope-anchor','vault-anchor'].map(n=>[...x.db.data[n]]));}
 export const quiet=x=>x.db.data.journal.size===0&&x.db.data['unresolved-index'].size===0;
-export async function next(x,overlap=false){
+export async function next(x,overlap=false,seed=600){
  const p=overlap?x.profiles[1]:x.profile;
  let handle=x.handle;
  if(overlap){await x.close();handle=await x.coordinator.acquire(p);}
  const vaultDbs=x.vaultDbs.slice(0,p.required.length),j=JSON.parse(x.preparedJournal);
- j[3]=U(600);j[4]=U(601);j[6]=p.scopeId;j[7]=p.profileId;j[8]=p.roleId;j[10]=j[10].slice(0,p.required.length);
+ j[3]=U(seed);j[4]=U(seed+1);j[6]=p.scopeId;j[7]=p.profileId;j[8]=p.roleId;j[10]=j[10].slice(0,p.required.length);
  const baseline=[];
  for(const [i,d] of j[10].entries()){
   const a=vaultDbs[i].data['vault-record'].get('current'),domain=p.domains.find(x=>x.domainRef===p.required[i]);
-  d[0]=domain.domainRef;d[1]=U(610+i*10);d[4]=a.revision;d[5]=a.migrationId;
-  d[6]=U(611+i*10);d[7]=U(612+i*10);d[11]=await snapshotDigest({...a.snapshot,envelope:'next-synthetic-'+i});
+  d[0]=domain.domainRef;d[1]=U(seed+10+i*10);d[4]=a.revision;d[5]=a.migrationId;
+  d[6]=U(seed+11+i*10);d[7]=U(seed+12+i*10);d[11]=await snapshotDigest({...a.snapshot,envelope:'next-synthetic-'+i});
   baseline.push([d[0],domain.vaultId,d[4],d[5],await snapshotDigest(a.snapshot)]);
  }
  const epoch=x.coordinator.inspect(handle).epoch;
  return {db:x.db,vaultDbs,profiles:x.profiles,profile:p,coordinator:x.coordinator,handle,epoch,
   preparedJournal:JSON.stringify(j),baselineRaw:JSON.stringify(baseline),
-  expectedScopeAnchor:overlap?null:[...x.db.data['scope-anchor'].values()][0],firstScope:overlap,
+  expectedScopeAnchor:[...x.db.data['scope-anchor']].find(([k])=>JSON.stringify(k)===JSON.stringify([p.scopeId,p.profileId,p.roleId]))?.[1]??null,firstScope:![...x.db.data['scope-anchor'].keys()].some(k=>JSON.stringify(k)===JSON.stringify([p.scopeId,p.profileId,p.roleId])),
   expectedVaultAnchors:baseline.map(b=>x.db.data['vault-anchor'].get(b[1])),authorizeFixture:async a=>a,
   close:()=>x.coordinator.close(handle)};
 }

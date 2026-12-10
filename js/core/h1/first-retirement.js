@@ -1,10 +1,11 @@
-// First group-write retirement only, isolated preprovisioned synthetic DBs.
+// First and subsequent group-write retirement, isolated preprovisioned synthetic DBs.
 // Each call performs at most one explicitly approved step; no automatic retry.
 // No actual authentication, independent authority, or production APP entry.
 import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createPhysicalRetirementAccess} from './physical-journal.js';
 import {projectCompletionWitness} from './completion-witness.js';
+import {createSubsequentCompletionContext} from './subsequent-completion-context.js';
 const stores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const tuple=(tag,...tail)=>JSON.stringify(['pwa-core',tag,1,...tail]);
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -27,15 +28,18 @@ async function scan(s){
   return [n,ordered(keys.map((k,i)=>[k,values[i]]))];
  })));
 }
-export function createFirstRetirement({db,vaultDbs,profiles,profile,coordinator,handle,epoch,preparedJournal,baselineRaw,
- terminalJournal,firstScope,firstVaults,authorizeFixture}){
+export function createFirstRetirement(args){return createRetirement(args,false);}
+export function createSubsequentRetirement(args){return createRetirement(args,true);}
+function createRetirement(args,subsequent){
+ const {db,vaultDbs,profiles,profile,coordinator,handle,epoch,preparedJournal,baselineRaw,
+  terminalJournal,firstScope,firstVaults,authorizeFixture}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||![1,2].includes(p.required.length)||!Array.isArray(profiles)||!profiles.includes(p)||
-  firstScope!==true||!Array.isArray(firstVaults)||firstVaults.length!==p.required.length||
-  firstVaults.some(v=>v!==true)||typeof authorizeFixture!=='function')fail();
+  (!subsequent&&(firstScope!==true||!Array.isArray(firstVaults)||firstVaults.length!==p.required.length||firstVaults.some(v=>v!==true)))||typeof authorizeFixture!=='function')fail();
  const catalog=Object.freeze([...profiles]),j=parse(terminalJournal,'h1-journal',11),intentId=j[3];
  const scope=Object.freeze([p.scopeId,p.profileId,p.roleId]),vaultIds=Object.freeze(p.required.map(ref=>p.domains.find(d=>d.domainRef===ref).vaultId));
  const ownRows=ordered(createAdmissionValidator(catalog).check({'abandon-progress':[],journal:[],'source-intent':[],'unresolved-index':[]},'journal',preparedJournal,p).rows);
+ const context=subsequent?createSubsequentCompletionContext(args):null;
  const physical=createPhysicalRetirementAccess({vaultDbs,profile:p,coordinator,handle,epoch,preparedJournal});
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
@@ -57,9 +61,11 @@ export function createFirstRetirement({db,vaultDbs,profiles,profile,coordinator,
  const read=()=>transaction('readonly',scan);
  async function verify(s,observedRaw,expectedProgress){
   if(!eq(s.journal,[[intentId,terminalJournal]])||s['abandon-progress'].length||s['source-intent'].length||
-   !eq(s['unresolved-index'],ownRows)||s['completion-witness'].length!==1||s['completion-witness'][0][0]!==intentId||
-   !eq(s['completion-progress'],[[intentId,expectedProgress]]))fail();
-  const w=parse(s['completion-witness'][0][1],'h1-completion-witness',13),g=parse(expectedProgress,'h1-completion-progress',8);
+   !eq(s['unresolved-index'],ownRows)||
+   !eq(s['completion-progress'],context?context.progressRows(expectedProgress):[[intentId,expectedProgress]]))fail();
+  const wRaw=s['completion-witness'].find(([k])=>k===intentId)?.[1];
+  if(!context&&(s['completion-witness'].length!==1||s['completion-witness'][0][0]!==intentId))fail();
+  const w=parse(wRaw,'h1-completion-witness',13),g=parse(expectedProgress,'h1-completion-progress',8);
   id(g[4]);
   if(g[3]!==intentId||!['finalized','retiring'].includes(g[6])||!Array.isArray(w[12])||w[12].length!==vaultIds.length||
    !Array.isArray(g[7])||g[7].length!==vaultIds.length)fail();
@@ -91,20 +97,21 @@ export function createFirstRetirement({db,vaultDbs,profiles,profile,coordinator,
    else boundary=true;
   }
   if((g[6]==='finalized')!==flat.every(x=>x.status==='retained'))fail();
-  const q=await projectCompletionWitness({profile:p,profiles:catalog,preparedJournal,baselineRaw,terminalJournal,
+  const revs={newScopeRevision:w[11],newVaultRevisions:w[12].map(d=>d[12]),progressRevision:g[4]};
+  const q=await (context?context.project(JSON.stringify(synthetic),revs):projectCompletionWitness({profile:p,profiles:catalog,preparedJournal,baselineRaw,terminalJournal,
    observedRaw:JSON.stringify(synthetic),historyRaw:[],scopeAnchorRaw:null,vaultAnchorRaws:vaultIds.map(()=>null),
-   firstScope:true,firstVaults:vaultIds.map(()=>true),newScopeRevision:w[11],newVaultRevisions:w[12].map(d=>d[12]),
-   progressRevision:g[4]});
+   firstScope:true,firstVaults:vaultIds.map(()=>true),...revs}));
   coordinator.assertCurrent(handle,epoch);
-  if(q.witness!==s['completion-witness'][0][1]||q.witnessDigest!==g[5]||
-    !eq(s['scope-anchor'],[[scope,q.scopeAnchor]])||!eq(s['vault-anchor'],ordered(vaultIds.map((id,i)=>[id,q.vaultAnchors[i]]))))fail();
-  return {g,flat};
+  if(q.witness!==wRaw||q.witnessDigest!==g[5])fail();
+  if(context){if(!eq(s,context.projection(context.priorAtTerminal(s.journal,ownRows),q,expectedProgress)))fail();}
+  else if(!eq(s['scope-anchor'],[[scope,q.scopeAnchor]])||!eq(s['vault-anchor'],ordered(vaultIds.map((id,i)=>[id,q.vaultAnchors[i]]))))fail();
+  return {g,flat,w};
  }
  let consumed=false;
  return Object.freeze({async run(expectedProgress){
   if(consumed||claims.has(intentId))fail();consumed=true;claims.add(intentId);
   try{
-   const before=await read(),observed=await physical.read(),{g,flat}=await verify(before,observed,expectedProgress);
+   const before=await read(),observed=await physical.read(),{g,flat,w}=await verify(before,observed,expectedProgress);
    const item=flat.find(x=>x.status!=='deleted');
    const action=!item?'retire':item.status==='retained'?'record-delete-intent':item.present?'remove-artifact':'acknowledge-deletion';
    const challenge=Object.freeze({action,intentId,scope,vaultIds,epoch,progress:expectedProgress,
@@ -124,10 +131,11 @@ export function createFirstRetirement({db,vaultDbs,profiles,profile,coordinator,
     return Object.freeze({status:'artifact-removed',progress:expectedProgress});
    }
    const next=structuredClone(g);next[4]=globalThis.crypto.randomUUID();if(next[4]===g[4])fail();
+   if(context)context.freshRevision(next[4],w[11],...w[12].map(d=>d[12]));
    next[6]=action==='retire'?'retired':'retiring';
    if(item)next[7][item.i][2][item.k][3]=action==='record-delete-intent'?'delete-intent':'deleted';
-   const raw=JSON.stringify(next),after={...before,'completion-progress':[[intentId,raw]]};
-   if(action==='retire'){after.journal=[];after['unresolved-index']=[];}
+   const raw=JSON.stringify(next),after={...before,'completion-progress':context?context.progressRows(raw):[[intentId,raw]]};
+   if(action==='retire'){after.journal=[];after['unresolved-index']=[];if(context)await context.verifyRetired(after);}
    await transaction('readwrite',async s=>{
     if(!eq(await scan(s),before))fail();
     coordinator.assertCurrent(handle,epoch);
