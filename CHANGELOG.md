@@ -2,6 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- M-H1d.7d.2: afzonderlijke leesgerichte verificatie van geregistreerde initiële bronannulering na onzeker transactieresultaat, exacte bewijsreconstructie en herverificatie; acht tests geschreven, exacte CI vereist. Geen retry, opslagverwijdering of productiewijziging.
 - M-H1d.7d.1: atomaire synthetische bronannuleringsregistratie (eerste bronbewerking), onveranderlijk bewijs en voortgang onder exacte CAS, intentie/index/stage behouden; acht tests geschreven, exacte CI vereist. Geen opslagverwijdering, migratie of distributiewijziging.
 - M-H1d.7c.3: geïntegreerde synthetische generatie-, herstelbron-, marker- en fysieke opslagcontrole onder dezelfde eigenaar en intentie, met herverificatie na expliciete toestemming; acht tests geschreven, exacte CI vereist. Geen duurzame annulering of productiewijziging.
 - M-H1d.7c.2: afzonderlijke synthetische marker- en herstelbronverificatie, exacte snapshotdigest en geauthenticeerde fixturecopy, positieve dispatch-/publicatieafwezigheid en herlezing; negen tests geschreven, exacte CI vereist. Geen annulering of productiewijziging.
