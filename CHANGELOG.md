@@ -1,6 +1,8 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+
+- M-H1d.7c.1: geïsoleerde lokale generatie-/authority-readback als uitsluitend structurele synthetische voorwaarde voor bronannulering; acht tests geschreven, exacte CI vereist. Geen authenticatie, marker-/herstelbronbewijs, annulering, schema- of distributiewijziging.
 - H1: leesgerichte bronannuleringscontrole met positieve synthetische autoriteits- en markerbevestiging; geen opslagverwijdering of vrijgave.
 - H1: afzonderlijke bronherstelpreview en eenmalige expliciete bevestiging van bewezen intentvoortgang; annulering van preview zonder opslagverwijdering.
 - H1: gecontroleerde opruiming van vervolgbrontransacties met behoud van eerdere bewijzen en synthetische tests voor vijf volledige importcycli; geen productieactivering.
