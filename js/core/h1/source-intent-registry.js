@@ -5,18 +5,21 @@
 import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
-import {createSourceObservationReader} from './source-vault-transaction.js';
+import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
+import {createSourceObservationReader,createSubsequentSourceObservationReader} from './source-vault-transaction.js';
 const baseStores=['abandon-progress','journal','source-intent','unresolved-index'];
 const completionStores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const fail=()=>{throw new Error('H1-bronregistratie geblokkeerd; expliciete controle vereist.');};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 const claims=new Set(),attempts=new WeakMap();
-export async function createSourceIntentRegistry(args){
+export async function createSourceIntentRegistry(args){return createRegistry(args,false);}
+export async function createSubsequentSourceIntentRegistry(args){return createRegistry(args,true);}
+async function createRegistry(args,subsequent){
  const {db,vaultDb,profiles,profile,coordinator,handle,epoch,preparedIntent,priorCursorRaw,authorizeFixture}=args;
- const extended=args.completionRegistry===true;
+ const extended=subsequent||args.completionRegistry===true;
  if(args.completionRegistry!==undefined&&typeof args.completionRegistry!=='boolean')fail();
- if(extended&&(args.firstScope!==true||args.firstVault!==true||priorCursorRaw!==null||args.positiveInitialCursorAbsence!==true))fail();
+ if(extended&&!subsequent&&(args.firstScope!==true||args.firstVault!==true||priorCursorRaw!==null||args.positiveInitialCursorAbsence!==true))fail();
  const stores=extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
@@ -24,10 +27,24 @@ export async function createSourceIntentRegistry(args){
  const catalog=Object.freeze([...profiles]),inspector=createSourceIntentInspector({...args,profiles:catalog});
  const plan=createAdmissionValidator(catalog).check(empty(),'source-intent',preparedIntent,p),intentId=plan.intentId;
  const binding=Object.freeze([...args.expectedBinding]);
- const readPhysical=await createSourceObservationReader({...args,profiles:catalog,db:vaultDb});
+ const {priorRegistryRaw,priorPhysicalRaw}=args;
+ let prior=empty(),retainedSourceReceiptsRaw;
+ const historicalIds=new Set();
+ if(subsequent){
+  const validator=await createSubsequentSourceAdmission({...args,profiles:catalog,expectedBinding:binding});
+  await validator.verifyPrior(priorRegistryRaw,priorPhysicalRaw);
+  prior=JSON.parse(priorRegistryRaw);
+  retainedSourceReceiptsRaw=JSON.stringify(JSON.parse(priorPhysicalRaw).retainedSourceReceipts);
+  for(const [,raw] of prior['completion-witness']){
+   const w=JSON.parse(raw);
+   for(const k of [w[6],w[8],w[11],...w[12].flatMap(d=>[d[2],d[3],d[4],d[12]])])historicalIds.add(k);
+  }
+  for(const [,raw] of prior['completion-progress'])historicalIds.add(JSON.parse(raw)[4]);
+ }
+ const readPhysical=await (subsequent?createSubsequentSourceObservationReader:createSourceObservationReader)({...args,profiles:catalog,db:vaultDb,retainedSourceReceiptsRaw});
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
- const expected=raw=>({...empty(),'source-intent':[[intentId,raw]],'unresolved-index':plan.rows});
+ const expected=raw=>({...prior,'source-intent':[[intentId,raw]],'unresolved-index':plan.rows});
  async function transaction(mode,body){
   coordinator.assertCurrent(handle,epoch);checkDb();
   const tx=db.transaction(stores,mode,mode==='readwrite'?{durability:'strict'}:undefined);
@@ -46,8 +63,12 @@ export async function createSourceIntentRegistry(args){
  async function scan(s){
   return Object.fromEntries(await Promise.all(stores.map(async n=>{
    const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
-   if(keys.length!==values.length||keys.some(k=>typeof k!=='string')||values.some(v=>typeof v!=='string')||new Set(keys).size!==keys.length)fail();
-   return [n,keys.map((k,i)=>[k,values[i]])];
+   if(keys.length!==values.length||keys.some(k=>n==='scope-anchor'&&subsequent?
+    (!Array.isArray(k)||k.length!==3||k.some(v=>typeof v!=='string')):typeof k!=='string')||
+    values.some(v=>typeof v!=='string')||new Set(keys.map(k=>JSON.stringify(k))).size!==keys.length)fail();
+   const rows=keys.map((k,i)=>[k,values[i]]);
+   if(subsequent)rows.sort(([a],[b])=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
+   return [n,rows];
   })));
  }
  const read=()=>transaction('readonly',scan);
@@ -62,18 +83,21 @@ export async function createSourceIntentRegistry(args){
  }
  async function proposal(raw){
   const before=await read();if(!eq(before,expected(raw)))fail();
-  const physical=await readPhysical(),result=await inspector.inspect(raw,physical.observedRaw,globalThis.crypto.randomUUID());
+  const next=globalThis.crypto.randomUUID(),current=JSON.parse(raw),prepared=JSON.parse(preparedIntent);
+  if(subsequent&&(historicalIds.has(next)||(current[4]!==prepared[4]&&historicalIds.has(current[4]))))fail();
+  const physical=await readPhysical(),result=await inspector.inspect(raw,physical.observedRaw,next);
   if(!eq(await read(),before))fail();
   coordinator.assertCurrent(handle,epoch);return {before,physical,result};
  }
  async function permit(action,raw,before,physical,next=null){
   const q=Object.freeze({action,intentId,epoch,preparedIntent,currentIntent:raw,
-   binding,priorCursorRaw,...(extended?{firstScope:true,firstVault:true}:{}),registry:JSON.stringify(before),observations:physical.observedRaw,nextIntent:next});
+   binding,priorCursorRaw,...(subsequent?{priorRegistryRaw,priorPhysicalRaw}:extended?{firstScope:true,firstVault:true}:{}),registry:JSON.stringify(before),observations:physical.observedRaw,nextIntent:next});
   if(await authorizeFixture(q)!==q)fail();
   coordinator.assertCurrent(handle,epoch);
  }
  return Object.freeze({
   async admit(){return serial(async()=>{
+   if(subsequent)fail();
    consume('admit');
    const before=await read();if(!eq(before,empty()))fail();
    const physical=await readPhysical(),result=await inspector.inspect(preparedIntent,physical.observedRaw,globalThis.crypto.randomUUID());

@@ -115,7 +115,13 @@ export async function createSubsequentSourceAdmission(args){
   coordinator.assertCurrent(handle,epoch);
  }
  let consumed=false;
- return Object.freeze({async run(){
+ return Object.freeze({async verifyPrior(priorRegistryRaw,priorPhysicalRaw){
+  // Revalidate captured canonical fixture evidence, not actual dispatch proof.
+  if(typeof priorRegistryRaw!=='string'||typeof priorPhysicalRaw!=='string')fail();
+  const prior=JSON.parse(priorRegistryRaw),physical=JSON.parse(priorPhysicalRaw);
+  if(key(prior)!==priorRegistryRaw||key(physical)!==priorPhysicalRaw)fail();
+  await verify(prior,priorPhysicalRaw);
+ },async run(){
   if(consumed||claims.has(intentId))fail();consumed=true;claims.add(intentId);
   try{
    let used=attempts.get(db);if(!used){used=new Set();attempts.set(db,used);}
@@ -134,7 +140,7 @@ export async function createSubsequentSourceAdmission(args){
    });
    if(!eq(await read(),after)||await readPhysical()!==physical)fail();
    coordinator.assertCurrent(handle,epoch);
-   return Object.freeze({status:'subsequent-source-prepared',intentId,intent:preparedIntent});
+   return Object.freeze({status:'subsequent-source-prepared',intentId,intent:preparedIntent,priorRegistryRaw:key(before),priorPhysicalRaw:physical});
   }finally{claims.delete(intentId);}
  }});
 }

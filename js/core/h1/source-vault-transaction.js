@@ -25,17 +25,31 @@ const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.
 const attempts=new WeakMap(),claims=new Set();
 export async function createSourceVaultTransaction(args){return createSourcePhysical(args,false);}
 export async function createSourceObservationReader(args){return createSourcePhysical(args,true);}
+// Subsequent paths require exact previously validated receipt inventory.
+// These internal primitives are not independent durable admission authority.
+export async function createSubsequentSourceVaultTransaction(args){return createSourcePhysical(args,false,true);}
+export async function createSubsequentSourceObservationReader(args){return createSourcePhysical(args,true,true);}
 // Read-only full retained source inventory for subsequent admission.
 export async function createSourcePriorObservationReader(args){return createSourcePhysical(args,'prior-source');}
 // Internal retirement-only primitive; caller verifies durable delete intent.
 export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
- priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture},readOnly){
+ priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||p.required.length!==1||(!readOnly&&typeof authorizeFixture!=='function'))fail();
  const inspector=createSourceIntentInspector({profile:p,profiles,preparedIntent,priorCursorRaw,positiveInitialCursorAbsence,expectedBinding});
  const j=JSON.parse(preparedIntent),intent=j[3],op=j[5],ref=j[9],vault=j[10],source=j[11],lineage=j[14],changed=j[25]==='changed';
+ const ordered=rows=>[...rows].sort(([a],[b])=>a<b?-1:a>b?1:0);
+ let retained=[];
+ if(subsequent){
+  if(typeof retainedSourceReceiptsRaw!=='string'||typeof priorCursorRaw!=='string'||positiveInitialCursorAbsence!==false)fail();
+  retained=JSON.parse(retainedSourceReceiptsRaw);
+  if(!Array.isArray(retained)||!retained.length||retained.length>=256||
+   retained.some(a=>!Array.isArray(a)||a.length!==2||typeof a[0]!=='string'||typeof a[1]!=='string'||a[0]===op)||
+   new Set(retained.map(a=>a[0])).size!==retained.length||
+   JSON.stringify(ordered(retained))!==retainedSourceReceiptsRaw)fail();
+ }
  const cursorKey=Object.freeze([source,lineage]);
  const binding=Object.freeze([...expectedBinding]);
  function checkDb(){
@@ -77,16 +91,17 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  async function scan(s){
   return Object.fromEntries(await Promise.all(stores.map(async n=>{
    const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
-   if(keys.length!==values.length||keys.length>(readOnly==='prior-source'&&n==='source-receipt'?256:1))fail();
-   return [n,keys.map((k,i)=>[k,values[i]])];
+   if(keys.length!==values.length||keys.length>((readOnly==='prior-source'||subsequent)&&n==='source-receipt'?256:1))fail();
+   const rows=keys.map((k,i)=>[k,values[i]]);
+   return [n,subsequent&&n==='source-receipt'?ordered(rows):rows];
   })));
  }
- // Narrow component: no retained source-receipt inventory yet. An explicitly
- // supplied previous cursor is allowed; any unexpected receipt/cursor blocks.
+ // Exact entire source-receipt inventory. Default first-source path still
+ // requires no retained receipts; subsequent path retains every prior row.
  function expected(fact){
   return {'receipt':changed&&fact===2?[[op,generic]]:[],
    'source-cursor':fact===2?[[cursorKey,cursor]]:priorCursorRaw===null?[]:[[cursorKey,priorCursorRaw]],
-   'source-receipt':fact===2?[[op,sourceReceipt]]:[],
+   'source-receipt':ordered([...retained,...(fact===2?[[op,sourceReceipt]]:[])]),
    'staged-candidate':changed&&fact!==0?[[op,stage]]:[],
    'vault-record':[['current',fact===2?promoted:old]]};
  }
@@ -95,7 +110,7 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
   const active=rows['vault-record'][0][1],s=rows['staged-candidate'][0]?.[1];
   return JSON.stringify({activeRevision:active.revision,migrationId:active.migrationId,activeSnapshot:active.snapshot,
    stage:s?stageRaw:null,stagedSnapshot:s?s.snapshot:null,receipt:rows.receipt[0]?.[1]??null,
-   sourceReceipt:rows['source-receipt'][0]?.[1]??null,cursor:rows['source-cursor'][0]?.[1]??null});
+   sourceReceipt:rows['source-receipt'].find(([k])=>k===op)?.[1]??null,cursor:rows['source-cursor'][0]?.[1]??null});
  }
  async function observe(fact){
   if(![0,1,2].includes(fact)||(!changed&&fact===1))fail();
@@ -160,7 +175,7 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  let attemptedStage=false,attemptedCommit=false,stagedHere=false;
  async function permit(action,currentIntent,observations){
   const q=Object.freeze({action,intentId:intent,operationId:op,epoch,preparedIntent,currentIntent,
-   binding,priorCursorRaw,observations});
+   binding,priorCursorRaw,...(subsequent?{retainedSourceReceiptsRaw}:{}),observations});
   if(await authorizeFixture(q)!==q)fail();
   coordinator.assertCurrent(handle,epoch);
  }

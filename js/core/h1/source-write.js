@@ -1,10 +1,13 @@
 // Fresh-only synthetic source orchestration. Registry and physical commits
 // are separate databases under the same live owner; no cross-DB atomicity.
 // Recovery may acknowledge observed effects only, never restart this writer.
-import {createSourceIntentRegistry} from './source-intent-registry.js';
-import {createSourceVaultTransaction} from './source-vault-transaction.js';
+import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
+import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from './source-intent-registry.js';
+import {createSourceVaultTransaction,createSubsequentSourceVaultTransaction} from './source-vault-transaction.js';
 const fail=()=>{throw new Error('H1-bronbewerking geblokkeerd; expliciete herstelcontrole vereist.');};
-export function createFreshSourceWrite(args){
+export function createFreshSourceWrite(args){return createWrite(args,false);}
+export function createSubsequentSourceWrite(args){return createWrite(args,true);}
+function createWrite(args,subsequent){
  const {db,vaultDb,coordinator,handle,epoch,preparedIntent,authorizeFixture}=args;
  coordinator.assertCurrent(handle,epoch);
  if(typeof authorizeFixture!=='function')fail();
@@ -15,8 +18,15 @@ export function createFreshSourceWrite(args){
  let consumed=false;
  return Object.freeze({async run(){
   if(consumed)fail();consumed=true;
-  const registry=await createSourceIntentRegistry(common);
-  const physical=await createSourceVaultTransaction({...common,db:vaultDb,async authorizeFixture(q){
+  let prior={},admitted;
+  if(subsequent){
+   admitted=await (await createSubsequentSourceAdmission(common)).run();
+   if(admitted.status!=='subsequent-source-prepared'||admitted.intent!==preparedIntent)fail();
+   prior={priorRegistryRaw:admitted.priorRegistryRaw,priorPhysicalRaw:admitted.priorPhysicalRaw,
+    retainedSourceReceiptsRaw:JSON.stringify(JSON.parse(admitted.priorPhysicalRaw).retainedSourceReceipts)};
+  }
+  const registry=await (subsequent?createSubsequentSourceIntentRegistry:createSourceIntentRegistry)({...common,...prior});
+  const physical=await (subsequent?createSubsequentSourceVaultTransaction:createSourceVaultTransaction)({...common,...prior,db:vaultDb,async authorizeFixture(q){
    if(await authorizeFixture(q)!==q)fail();
    coordinator.assertCurrent(handle,epoch);
    const check=await registry.inspect(q.currentIntent);
@@ -24,8 +34,8 @@ export function createFreshSourceWrite(args){
    return q;
   }});
   let current=preparedIntent;
-  const admitted=await registry.admit();
-  if(admitted.status!=='source-prepared'||admitted.intent!==current)fail();
+  if(!subsequent){admitted=await registry.admit();
+   if(admitted.status!=='source-prepared'||admitted.intent!==current)fail();}
   async function ack(state){
    const out=await registry.acknowledge(current);
    if(out.status!=='source-intent-acknowledged'||JSON.parse(out.intent)[26]!==state)fail();
