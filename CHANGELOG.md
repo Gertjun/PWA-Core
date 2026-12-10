@@ -1,6 +1,7 @@
 # Changelog – PWA-Core
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+- H1: onveranderlijk vervolgbronafsluitbewijs gekoppeld aan bestaande historische ankers, atomaire registratie met behoud van eerdere bewijzen; geen productieactivering.
 - H1: transactionele vervolgbronverwerking tot duurzame bevestiging, met behoud van alle eerdere bronbewijzen; geen productieactivering.
 - H1: afzonderlijke vervolgbronopname na volledige controle van bestaande bronbewijzen, cursor en kluisankers; nog geen fysieke vervolgschrijfactie.
 - H1: expliciet leesgerichte gemengde historieverificatie voor bronimports en gewone kluistransacties; bestaande schrijfgrenzen blijven ongewijzigd.
