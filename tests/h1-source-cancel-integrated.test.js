@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
+import {createFirstSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createFreshSourceWrite,createSubsequentSourceWrite} from '../js/core/h1/source-write.js';
 import {createFirstSourceFinalization} from '../js/core/h1/source-finalization.js';
@@ -438,4 +439,126 @@ test('source abandon readback blocks final permission races and substitution, no
    assert.equal(final,1);assert.deepEqual(writes(x),w);
   }finally{await x.close();}
  }
+});
+
+const deleteIntent=(x,approved,patch={})=>createFirstSourceAbandonDeleteIntent({...x.args,...approved,...patch});
+test('source abandon delete intent changes only progress, retains exact stage and index',async()=>{
+ for(const at of ['stage-ahead','staged']){
+  const x=await abandonFixture({at,marker:null});try{
+   const approved=await registerForReadback(x),before=data(x),w=writes(x);
+   const r=deleteIntent(x,approved),q=await r.run(),g=JSON.parse(approved.approvedProgressRaw),next=JSON.parse(q.progress);
+   assert.equal(q.status,'source-abandon-delete-intent-recorded');
+   assert.notEqual(next[4],g[4]);assert.match(next[4],/^[0-9a-f-]{36}$/);
+   g[4]=next[4];g[6]='retiring';g[7][0][3]='delete-intent';
+   assert.deepEqual(next,g);
+   assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),q.progress);
+   assert.deepEqual(x.db.data,before[1]);
+   for(const n of abandonStores.filter(n=>n!=='abandon-progress'))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   assert.equal(x.db.data['staged-candidate'].size,1);assert.equal(x.registry.data['unresolved-index'].size,1);
+   await assert.rejects(r.run());await assert.rejects(deleteIntent(x,approved).run());
+  }finally{await x.close();}
+ }
+});
+test('source abandon delete intent denies no-stage, including changed prepared and no-change',async()=>{
+ for(const changed of [true,false]){
+  const x=await abandonFixture({changed});try{
+   const approved=await registerForReadback(x),before=data(x),w=writes(x);
+   await assert.rejects(async()=>deleteIntent(x,approved).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('source abandon delete intent denies missing or foreign retained stage, witness, progress and index',async()=>{
+ for(const fault of ['stage','active','witness','progress','index','foreign']){
+  const x=await abandonFixture({at:'staged'});try{
+   const approved=await registerForReadback(x);
+   if(fault==='stage')x.db.data['staged-candidate'].clear();
+   if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+   if(fault==='witness')x.registry.data['abandon-witness'].clear();
+   if(fault==='progress')x.registry.data['abandon-progress'].set(x.j[3],edit(approved.approvedProgressRaw,a=>a[4]=U(999)));
+   if(fault==='index')x.registry.data['unresolved-index'].clear();
+   if(fault==='foreign')x.registry.data['journal'].set(U(999),'foreign');
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>deleteIntent(x,approved).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('source abandon delete intent binds exact next revision and repeats all gates before CAS',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const approved=await registerForReadback(x),before=data(x),w=writes(x);
+  let g=0,m=0,d=0,c=0,v=0,final=0,next;
+  const r=deleteIntent(x,approved,{
+   readGenerationFixture:async()=>{g++;return x.generationRaw;},
+   readMarkerFixture:async()=>{m++;return x.markerRaw;},
+   readDispatchFixture:async()=>{d++;return x.dispatchRaw;},
+   readRecoveryFixture:async()=>{c++;return x.copy;},
+   verifyRecoveryFixture:async q=>{v++;return x.args.verifyRecoveryFixture(q);},
+   authorizeFixture:async q=>{if(q.action==='record-first-source-abandon-delete-intent'){
+    final++;assert.deepEqual([g,m,d,c,v],[2,2,2,2,2]);assert.equal(q.expectedProgress,approved.approvedProgressRaw);
+    assert.equal(q.witness,approved.approvedWitnessRaw);assert.equal(q.witnessDigest,hash(q.witness));
+    next=q.nextProgress;assert.equal(JSON.parse(next)[7][0][3],'delete-intent');
+    assert.deepEqual(data(x),before);
+   }return q;}});
+  const out=await r.run();assert.equal(out.progress,next);assert.deepEqual([g,m,d,c,v,final],[4,4,4,4,4,1]);
+  assert.deepEqual(writes(x),[w[0]+1,w[1]]);assert.deepEqual(x.db.data,before[1]);
+ }finally{await x.close();}
+});
+test('source abandon delete intent blocks external and physical changes or substituted final approval',async()=>{
+ for(const fault of ['generation','marker','dispatch','copy','physical','registry','owner','deny']){
+  const x=await abandonFixture({at:'staged'});try{
+   const approved=await registerForReadback(x),w=writes(x);let changed=false,final=0;
+   const r=deleteIntent(x,approved,{
+    readGenerationFixture:async()=>changed&&fault==='generation'?null:x.generationRaw,
+    readMarkerFixture:async()=>changed&&fault==='marker'?null:x.markerRaw,
+    readDispatchFixture:async()=>changed&&fault==='dispatch'?null:x.dispatchRaw,
+    readRecoveryFixture:async()=>changed&&fault==='copy'?null:x.copy,
+    authorizeFixture:async q=>{if(q.action==='record-first-source-abandon-delete-intent'){
+     changed=true;final++;
+     if(fault==='registry')x.registry.data['unresolved-index'].clear();
+     if(fault==='physical')x.db.data['staged-candidate'].clear();
+     if(fault==='owner')x.coordinator.revoke(x.args.handle);
+     if(fault==='deny')return {...q};
+    }return q;}});
+   await assert.rejects(r.run());await assert.rejects(r.run());assert.equal(final,1);
+   assert.deepEqual(writes(x),w);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),approved.approvedProgressRaw);
+  }finally{await x.close();}
+ }
+});
+test('source abandon delete intent rolls back failed CAS and never retries same progress',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const approved=await registerForReadback(x),before=data(x),w=writes(x);
+  x.registry.rejectWrite=(n,method)=>n==='abandon-progress'&&method==='put';
+  const r=deleteIntent(x,approved);await assert.rejects(r.run());x.registry.rejectWrite=null;
+  await assert.rejects(r.run());await assert.rejects(deleteIntent(x,approved).run());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('source abandon delete intent late owner loss retains exact authorized next progress, no deletion',async()=>{
+ const x=await abandonFixture({at:'staged'});try{
+  const approved=await registerForReadback(x),before=data(x),w=writes(x);let next;
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(deleteIntent(x,approved,{authorizeFixture:async q=>{
+   if(q.action==='record-first-source-abandon-delete-intent')next=q.nextProgress;return q;
+  }}).run());x.registry.afterWrite=null;
+  assert(next);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),next);
+  assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  await x.close();const fresh=await x.coordinator.acquire(x.args.profile);
+  try{
+   const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+   await assert.rejects(async()=>deleteIntent(x,approved,session).run());
+   await assert.rejects(async()=>readback(x,approved,session).inspect());
+   assert.equal(x.registry.data['unresolved-index'].size,1);assert.equal(x.db.data['staged-candidate'].size,1);
+  }finally{await x.coordinator.close(fresh);}
+ }finally{x.registry.afterWrite=null;await x.close();}
+});
+test('source abandon delete intent refuses supplied retiring progress and preexisting next state',async()=>{
+ const x=await abandonFixture({at:'stage-ahead'});try{
+  const approved=await registerForReadback(x);
+  const q=await deleteIntent(x,approved).run(),before=data(x),w=writes(x);
+  await assert.rejects(async()=>deleteIntent(x,{...approved,approvedProgressRaw:q.progress}).run());
+  await assert.rejects(deleteIntent(x,approved).run());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
 });
