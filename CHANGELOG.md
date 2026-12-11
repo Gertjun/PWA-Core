@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G1.2 correctie A: synthetische fixtures met dezelfde binding sequentieel openen en volledig sluiten; nieuwe eigenaar voor de gecombineerde metadata. Geen runtimewijziging of versoepeling van locks.
+
 - H1 G1.2 (synthetische kandidaat): gezamenlijke leesgerichte metadata-validatie van meerdere gearchiveerde bronannuleringen op één historische uitgangssituatie; globale identiteitscontrole, geen toelating. CI vereist.
 
 - H1 G1.1 (synthetische kandidaat): afzonderlijke leesgerichte historievalidator voor één gearchiveerde bronannulering; herbereken bewijs en uitgesloten identiteiten, behoud volledige registerinventaris. CI vereist.

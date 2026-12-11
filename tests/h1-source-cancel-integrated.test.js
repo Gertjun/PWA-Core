@@ -2409,18 +2409,26 @@ function inventoryRaw(db){
 // This does NOT execute successive cancellations on one actual database.
 async function multiArchiveHistoryFixture({subsequent=false,firstNoStage=true,secondNoStage=false}={}){
  const x=await singleArchiveHistoryFixture({subsequent,noStage:firstNoStage,changed:!firstNoStage});
- let y;
+ let y,fresh;
  try{
   await archiveHistory(x).inspect();
   const seed=subsequent?{registry:JSON.parse(x.args.priorRegistryRaw),physical:structuredClone(x.db.data)}:null;
+  // Same physical binding, even across independent synthetic coordinators:
+  // release the first owner before creating the second fixture.
+  await x.close();
   y=await singleArchiveHistoryFixture({subsequent,noStage:secondNoStage,changed:true,allocatedBase:1000,priorSeed:seed});
   await archiveHistory(y).inspect();
   const capture=[historyCapture(x),historyCapture(y)];
+  await y.close();
   const registry=new Db(registryName,archiveStores,Object.fromEntries(archiveStores.map(n=>[n,
    ['abandon-archive','abandon-witness','abandon-progress'].includes(n)?[...x.registry.data[n],...y.registry.data[n]]:[...x.registry.data[n]]])));
-  return {...x,registry,other:y,historyArgs:{...x.historyArgs,db:registry,approvedArchivesRaw:JSON.stringify(capture),approvedRegistryRaw:inventoryRaw(registry)},
-   close:async()=>{await y.close();await x.close();}};
- }catch(e){if(y)await y.close();await x.close();throw e;}
+  // A new exclusive owner inspects the combined metadata; never reuse an
+  // expired handle or disable the cross-coordinator lock.
+  fresh=await x.coordinator.acquire(x.args.profile);
+  const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+  return {...x,registry,other:y,args:{...x.args,...session},historyArgs:{...x.historyArgs,...session,db:registry,approvedArchivesRaw:JSON.stringify(capture),approvedRegistryRaw:inventoryRaw(registry)},
+   close:()=>x.coordinator.close(fresh)};
+ }catch(e){if(fresh)await x.coordinator.close(fresh);if(y)await y.close();await x.close();throw e;}
 }
 const multiHistory=(x,patch={})=>createArchivedSourceHistoryMetadataReader({...x.historyArgs,...patch});
 test('multi archived source metadata verifies two initial retired archives with no completion, no writes',async()=>{
