@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const origin='http://localhost:4176';
-const pages=['admission','vault-transaction','physical-journal','source-lifecycle','archive-lifecycle','page-loss-recovery'];
+const pages=['admission','vault-transaction','physical-journal','source-lifecycle','archive-lifecycle','page-loss-recovery','cancel-lifecycle'];
 const pageFiles=new Set(pages.flatMap(n=>['/tests/browser-h1/'+n+'.html','/tests/browser-h1/'+n+'.js']));
 const fixturePaths=new Set(['/tests/browser-h1/native-fixtures.js','/tests/h1/fixtures.js','/tests/h1/admission-fixtures.js','/tests/h1/vault-transaction-fixture.js']);
 assert.ok(process.env.PLAYWRIGHT_MODULE,'existing pinned Playwright module required');
@@ -36,6 +36,7 @@ async function fixture(name,query='',seed){
   assert.equal(data.status,'PASS',name+query+': '+(data.error||'invalid status'));
   assert.ok(Array.isArray(data.checks)&&data.checks.length>0,name+query+': missing checks');
   assert.deepEqual(errors,[],name+query+': unhandled page errors');
+  if(name==='cancel-lifecycle')return {checks:data.checks.length,seed:await page.evaluate(()=>globalThis.__h1NativeSeed)};
   results.push({fixture:name+query,checks:data.checks.length});
   return name==='source-lifecycle'?await page.evaluate(()=>globalThis.__h1NativeSeed):undefined;
  }finally{await ctx.close();}
@@ -127,7 +128,25 @@ try{
    failures.push({fixture:'page-loss '+outcome+'/'+selected,status:'FAIL',error:String(error)});
   }
  }
- assert.equal(results.length+failures.length,14,'all native fixture scenarios must run');
+ assert.equal(results.length+failures.length,14,'all previous native fixture scenarios must run');
+ // Eight independent three-phase cancellation cases. Different register
+ // shapes require explicit new disposable contexts, never a migration.
+ for(const scope of ['initial','subsequent'])for(const at of ['prepared-changed','prepared-no-change','stage-ahead','staged']){
+  let phase='prepare',checks=0,seed=scope==='subsequent'?changedSeed:undefined;
+  const stages=[];
+  try{
+   for(const step of ['prepare','cancel','archive']){
+    phase=step;
+    const result=await fixture('cancel-lifecycle','?scope='+scope+'&at='+at+'&phase='+step,seed);
+    checks+=result.checks;seed=result.seed;stages.push({phase:step,checks:result.checks});
+   }
+   results.push({fixture:'cancel-lifecycle '+scope+'/'+at,checks,stages});
+  }catch(error){
+   failures.push({fixture:'cancel-lifecycle '+scope+'/'+at,status:'FAIL',phase,passedStages:stages,
+    notRun:['prepare','cancel','archive'].slice(['prepare','cancel','archive'].indexOf(phase)+1),error:String(error)});
+  }
+ }
+ assert.equal(results.length+failures.length,22,'all native fixture scenarios must run');
  console.log('H1_NATIVE_RESULT '+JSON.stringify({status:failures.length?'FAIL':'PASS',browser:browser.version(),scenarios:results,failures}));
  assert.equal(failures.length,0,'all native fixture scenarios must pass');
 }finally{await browser.close();}
