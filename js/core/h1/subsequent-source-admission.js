@@ -37,7 +37,11 @@ async function hash(raw){
 export async function createSubsequentSourceAdmission(args){
  const inspection=args.subsequentAbandonInspection===true;
  if(args.subsequentAbandonInspection!==undefined&&typeof args.subsequentAbandonInspection!=='boolean')fail();
- const stores=inspection?['abandon-progress','abandon-witness',...baseStores.slice(1)]:baseStores;
+ const archiveInspection=args.subsequentAbandonArchiveInspection===true;
+ if(args.subsequentAbandonArchiveInspection!==undefined&&typeof args.subsequentAbandonArchiveInspection!=='boolean')fail();
+ if(archiveInspection&&(!inspection||args.archiveFixture!==true))fail();
+ const inspectionStores=['abandon-progress','abandon-witness',...baseStores.slice(1)];
+ const stores=archiveInspection?['abandon-archive',...inspectionStores]:inspection?inspectionStores:baseStores;
  const {db,vaultDb,profiles,profile,coordinator,handle,epoch,preparedIntent,priorCursorRaw,
   expectedScopeAnchor,expectedVaultAnchor,authorizeFixture}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
