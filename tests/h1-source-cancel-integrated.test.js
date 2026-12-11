@@ -5,7 +5,7 @@ import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceC
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader,createArchivedSourceHistoryAllocationReader} from '../js/core/h1/source-abandon-history.js';
-import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
+import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback,createVerifiedArchiveSourceStage,createVerifiedArchiveStageAcknowledgement,createVerifiedArchiveStageAcknowledgementReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -3179,5 +3179,146 @@ test('verified archive admission resolves a commit after owner loss by exact sep
   assert.equal(x.merged.writes,1);
  }finally{
   if(owner)await x.args.coordinator.close(owner);else await x.close();
+ }
+});
+
+async function verifiedArchiveStageFixture(changed=true){
+ const x=await verifiedArchiveAdmissionFixture(changed);
+ try{
+  await createSourceAdmissionAfterVerifiedArchive(x.args).run();
+  let stageAckRaw;
+  return {...x,get stageAckRaw(){return stageAckRaw;},stageArgs:{
+   ...x.args,stageFixture:true,approvedAdmissionRaw:x.approval,
+   async authorizeFixture(q){
+    if(q.action==='acknowledge-source-stage-after-verified-archive')stageAckRaw=q.stageAckRaw;
+    return q;
+   }
+  },stagedIntentRevision:U(nextVerifiedArchivePreview++)};
+ }catch(error){await x.close();throw error;}
+}
+const stageArchive=(x,patch={})=>createVerifiedArchiveSourceStage({...x.stageArgs,...patch});
+const ackArchive=(x,patch={})=>createVerifiedArchiveStageAcknowledgement({
+ ...x.stageArgs,stagedIntentRevision:x.stagedIntentRevision,...patch
+});
+const readArchiveAck=(x,patch={})=>createVerifiedArchiveStageAcknowledgementReadback({
+ ...x.stageArgs,stagedIntentRevision:x.stagedIntentRevision,approvedStageAckRaw:x.stageAckRaw,...patch
+});
+
+test('verified archive stage and acknowledgement preserve the original registry, active vault and receipts',async()=>{
+ const x=await verifiedArchiveStageFixture();try{
+  const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+  const registryWrites=x.merged.writes,vaultWrites=x.later.db.writes;
+  await assert.rejects(ackArchive(x).run());
+  assert.equal((await stageArchive(x).run()).status,'source-stage-observed-after-verified-archive');
+  assert.deepEqual(x.merged.data,registry);
+  assert.equal(x.later.db.data['staged-candidate'].size,1);
+  const storedStage=x.later.db.data['staged-candidate'].get(x.j[5]);
+  assert.equal(storedStage.stageRevision,x.j[22]);
+  vault['staged-candidate'].set(x.j[5],storedStage);
+  assert.deepEqual(x.later.db.data,vault);
+  const {intent}=await ackArchive(x).run();
+  assert.equal(intent,edit(x.args.preparedIntent,j=>{j[4]=x.stagedIntentRevision;j[26]='staged';}));
+  registry['source-intent'].set(x.j[3],intent);
+  assert.deepEqual(x.merged.data,registry);
+  assert.deepEqual(x.later.db.data,vault);
+  assert.equal((await readArchiveAck(x).inspect()).intent,intent);
+  await assert.rejects(stageArchive(x).run());
+  await assert.rejects(ackArchive(x).run());
+  assert.deepEqual([x.merged.writes,x.later.db.writes],[registryWrites+1,vaultWrites+1]);
+ }finally{await x.close();}
+});
+
+test('verified archive stage recovers a stage-ahead fact after owner loss without a second physical write',async()=>{
+ const x=await verifiedArchiveStageFixture();let owner;
+ try{
+  const {coordinator,handle,profile}=x.stageArgs,vaultWrites=x.later.db.writes;
+  x.later.db.afterWrite=()=>coordinator.revoke(handle);
+  await assert.rejects(stageArchive(x).run());
+  x.later.db.afterWrite=null;
+  assert.equal(x.later.db.writes,vaultWrites+1);
+  assert.equal(x.merged.data['source-intent'].get(x.j[3]),x.args.preparedIntent);
+  await x.close();
+  owner=await coordinator.acquire(profile);
+  const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+  await assert.rejects(stageArchive(x,session).run());
+  assert.equal((await ackArchive(x,session).run()).status,'source-stage-acknowledged-after-verified-archive');
+  assert.equal(x.later.db.writes,vaultWrites+1);
+ }finally{if(owner)await x.stageArgs.coordinator.close(owner);else await x.close();}
+});
+
+test('verified archive stage acknowledgement has exact readback after late owner loss',async()=>{
+ const x=await verifiedArchiveStageFixture();let owner;
+ try{
+  await stageArchive(x).run();
+  const {coordinator,handle,profile}=x.stageArgs,writes=x.merged.writes;
+  x.merged.afterWrite=()=>coordinator.revoke(handle);
+  await assert.rejects(ackArchive(x).run());
+  assert.equal(x.merged.writes,writes+1);
+  await x.close();
+  owner=await coordinator.acquire(profile);
+  const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+  await assert.rejects(ackArchive(x,session).run());
+  await assert.rejects(readArchiveAck(x,{...session,approvedStageAckRaw:'{}'}).inspect());
+  assert.equal((await readArchiveAck(x,session).inspect()).intent,x.merged.data['source-intent'].get(x.j[3]));
+  assert.equal(x.merged.writes,writes+1);
+ }finally{if(owner)await x.stageArgs.coordinator.close(owner);else await x.close();}
+});
+
+test('verified archive stage rejects unapproved plans, no-change and superseded archive or generation evidence',async()=>{
+ for(const fault of ['approval','no-change','capture','marker','generation','registry','deny']){
+  const x=await verifiedArchiveStageFixture(fault!=='no-change');try{
+   const counts=[x.merged.writes,x.later.db.writes],patch={};
+   if(fault==='approval')patch.approvedAdmissionRaw='{}';
+   if(fault==='capture')patch.approvedCapturesRaw='[]';
+   if(fault==='marker')patch.readMarkerFixture=async()=>null;
+   if(fault==='generation')patch.readGenerationFixture=async()=>null;
+   if(fault==='registry'||fault==='deny')patch.authorizeFixture=async q=>{
+    if(q.action!=='stage-source-after-verified-archive')return q;
+    if(fault==='registry')x.merged.data['abandon-witness'].clear();
+    return fault==='deny'?{...q}:q;
+   };
+   await assert.rejects(async()=>stageArchive(x,patch).run());
+   assert.deepEqual([x.merged.writes,x.later.db.writes],counts);
+   assert.equal(x.later.db.data['staged-candidate'].size,0);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive stage acknowledgement refuses unrelated stages, historical revisions and partial registry writes',async()=>{
+ for(const fault of ['stage','historical','index','put','receipt']){
+  const x=await verifiedArchiveStageFixture();try{
+   await stageArchive(x).run();
+   const counts=[x.merged.writes,x.later.db.writes],patch={};
+   if(fault==='stage')x.later.db.data['staged-candidate'].get(x.j[5]).snapshot.envelope='foreign';
+   if(fault==='historical')patch.stagedIntentRevision=JSON.parse(x.completedCaptures[0].progressTrail[1])[4];
+   if(fault==='index')x.merged.data['unresolved-index'].clear();
+   if(fault==='put')x.merged.rejectWrite=(store,method)=>store==='source-intent'&&method==='put';
+   if(fault==='receipt')x.later.db.data['source-receipt'].clear();
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   await assert.rejects(ackArchive(x,patch).run());
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],counts);
+   if(fault==='put')await assert.rejects(readArchiveAck(x).inspect());
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive stage acknowledgement rechecks inventory and ownership after explicit permission',async()=>{
+ for(const fault of ['archive','cursor','owner','deny']){
+  const x=await verifiedArchiveStageFixture();try{
+   await stageArchive(x).run();
+   const counts=[x.merged.writes,x.later.db.writes];let approvals=0;
+   await assert.rejects(ackArchive(x,{async authorizeFixture(q){
+    if(q.action!=='acknowledge-source-stage-after-verified-archive')return q;
+    approvals++;
+    if(fault==='archive')x.merged.data['abandon-archive'].clear();
+    if(fault==='cursor')x.later.db.data['source-cursor'].clear();
+    if(fault==='owner')x.stageArgs.coordinator.revoke(x.stageArgs.handle);
+    return fault==='deny'?{...q}:q;
+   }}).run());
+   assert.equal(approvals,1);
+   assert.equal(x.merged.data['source-intent'].get(x.j[3]),x.args.preparedIntent);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],counts);
+  }finally{await x.close();}
  }
 });

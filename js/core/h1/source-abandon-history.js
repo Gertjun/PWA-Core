@@ -6,7 +6,7 @@ import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
 import {snapshotDigest} from './snapshot-codec.js';
-import {createSourcePriorObservationReader} from './source-vault-transaction.js';
+import {createSourcePriorObservationReader,createSubsequentSourceObservationReader} from './source-vault-transaction.js';
 import {projectCompletedSourceAllocations} from './source-completed-allocations.js';
 import {verifyMixedRetiredInventory} from './retired-history.js';
 import {createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetiredReadback,
@@ -180,7 +180,16 @@ export function createArchivedSourceHistoryAllocationReader(args,{committedPrepa
  if(args.completionAllocationFixture!==true||args.frontierMode!=='across'||typeof args.approvedCapturesRaw!=='string')fail();
  return createMetadataReader(args,true,true,false,committedPreparedIntent,args.approvedCapturesRaw);
 }
-function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=false,committedPreparedIntent,approvedCapturesRaw){
+// Stage-ahead and staged acknowledgement are separate read-only facts.
+export function createArchivedSourceStagedHistoryReader(args,stage){
+ if(args.completionAllocationFixture!==true||args.frontierMode!=='across'||typeof args.approvedCapturesRaw!=='string')fail();
+ const captured=Object.freeze({
+  preparedIntent:stage.preparedIntent,currentIntent:stage.currentIntent,priorCursorRaw:stage.priorCursorRaw,
+  expectedBinding:Object.freeze([...stage.expectedBinding]),baseline:structuredClone(stage.baseline),candidate:structuredClone(stage.candidate)
+ });
+ return createMetadataReader(args,true,true,false,captured.preparedIntent,args.approvedCapturesRaw,captured);
+}
+function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=false,committedPreparedIntent,approvedCapturesRaw,stage){
  const completedCaptures=approvedCapturesRaw===undefined?undefined:canonical(approvedCapturesRaw);
  if(!reconcile&&args.frontierMode!==undefined)fail();
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,authorizeFixture,approvedRegistryRaw,approvedArchivesRaw}=args;
@@ -214,7 +223,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
  if(committedPreparedIntent!==undefined){
   const empty=Object.fromEntries(completionStores.map(n=>[n,[]]));
   const plan=createAdmissionValidator(catalog).check(empty,'source-intent',committedPreparedIntent,p);
-  expectedActual={...expected,'source-intent':[[plan.intentId,committedPreparedIntent]],'unresolved-index':plan.rows};
+  expectedActual={...expected,'source-intent':[[plan.intentId,stage?.currentIntent??committedPreparedIntent]],'unresolved-index':plan.rows};
  }
  const read=createHistoryInventoryReader(db,live,owner);
  let consumed=false;
@@ -355,7 +364,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     completedAllocations=proof.entries;
     for(const id of originalIds)excluded.add(id);
    }
-   let physicalRaw,physicalProjection;
+   let physicalRaw,physicalProjection,stageObservation;
    if(reconcile){
     const latest=acrossFrontiers?frontiers.get(chain.length):captures[0];
     const j=record(latest.preparedIntent,'h1-source-intent',27),initial=latest.priorCursorRaw===null;
@@ -377,13 +386,34 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     // Same-frontier subsequent fixtures also need identical captured
     // physical baselines, not just equal source-cursor metadata.
     if(!acrossFrontiers&&captures.some(c=>!eq(c.baseline,baseline)||c.priorPhysicalRaw!==latest.priorPhysicalRaw))fail();
-    const readPhysical=await createSourcePriorObservationReader({...latest,profile:p,profiles:catalog,
-     coordinator,handle,epoch,db:vaultDb,authorizeFixture});
-    physicalRaw=await readPhysical();if(physicalRaw!==expectedPhysical)fail();
-    if(!eq(await read(),inventory)||await readPhysical()!==physicalRaw)fail();
+    const physicalArgs={profile:p,profiles:catalog,coordinator,handle,epoch,db:vaultDb,authorizeFixture};
+    if(stage){
+     const {currentIntent,preparedIntent,expectedBinding,priorCursorRaw,candidate}=stage;
+     if(!eq(stage.baseline,baseline)||priorCursorRaw!==latest.priorCursorRaw)fail();
+     const readStaged=await createSubsequentSourceObservationReader({...physicalArgs,baseline,candidate,
+      preparedIntent,expectedBinding,priorCursorRaw,positiveInitialCursorAbsence:false,
+      retainedSourceReceiptsRaw:key(historic.retainedSourceReceipts)});
+     const firstRead=await readStaged();
+     if(firstRead.fact!==1)fail();
+     const current=record(currentIntent,'h1-source-intent',27),staged=canonical(firstRead.observedRaw);
+     if(currentIntent!==preparedIntent){
+      const inspector=createSourceIntentInspector({...physicalArgs,preparedIntent,expectedBinding,priorCursorRaw,positiveInitialCursorAbsence:false});
+      if(excluded.has(current[4])||(await inspector.inspect(preparedIntent,firstRead.observedRaw,current[4])).nextIntent!==currentIntent||
+       current[26]!=='staged')fail();
+     }
+     if(!eq(await read(),inventory)||!eq(await readStaged(),firstRead))fail();
+     const retired={...staged,stage:null,stagedSnapshot:null};
+     if(key(retired)!==historic.observedRaw)fail();
+     physicalRaw=expectedPhysical;
+     stageObservation=firstRead.observedRaw;
+    }else{
+     const readPhysical=await createSourcePriorObservationReader({...latest,...physicalArgs});
+     physicalRaw=await readPhysical();if(physicalRaw!==expectedPhysical)fail();
+     if(!eq(await read(),inventory)||await readPhysical()!==physicalRaw)fail();
+    }
     physicalProjection=Object.freeze({activeRevision:observed.activeRevision,activeSnapshotDigest:j[21],
      cursorDigest:j[17],retainedReceiptCount:historic.retainedSourceReceipts.length,
-     physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:true});
+     physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:stageObservation===undefined});
    }
    if(!eq(await read(),inventory))fail();live();
    const projection=Object.freeze({status:completedAllocations?'archived-source-allocations-verified':reconcile?'archived-source-history-reconciled':
@@ -392,12 +422,13 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     ...(acrossFrontiers?{completionCount:chain.length,frontierCount:frontiers.size}:{}),
     ...(completedAllocations?{completedAllocations}:{}),
     ...(reconcile?{physical:physicalProjection}:{})});
-   return {projection,physicalRaw};
+   return {projection,physicalRaw,stageObservation};
   }
   const before=await check(),projection=before.projection;
-  const q=Object.freeze({action:completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+  const q=Object.freeze({action:stage?'verify-archived-source-stage':completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
    approvedArchivesRaw,projection,...(reconcile?{frontierMode:initialOnly?'same':args.frontierMode,physicalRaw:before.physicalRaw}:{}),
    ...(approvedCapturesRaw===undefined?{}:{approvedCapturesRaw}),
+   ...(stage?{stageObservation:before.stageObservation}:{}),
    ...(committedPreparedIntent===undefined?{}:{committedRegistry:key(expectedActual)})});
   if(await authorizeFixture(q)!==q)fail();live();
   if(!eq(await check(),before))fail();live();return projection;

@@ -2,9 +2,10 @@
 // plan; it cannot stage a snapshot, continue the writer, or access a source.
 import {createAdmissionValidator} from './admission-index.js';
 import {requireVerifiedProfile, registryName} from './profile.js';
-import {createArchivedSourceHistoryAllocationReader, createInitialArchivedSourceHistoryReader} from './source-abandon-history.js';
+import {createArchivedSourceHistoryAllocationReader, createArchivedSourceStagedHistoryReader, createInitialArchivedSourceHistoryReader} from './source-abandon-history.js';
 import {createLocalSourceCancelAuthorityReadback} from './source-cancel-authority.js';
-import {createSourcePriorObservationReader} from './source-vault-transaction.js';
+import {createSourcePriorObservationReader, createSubsequentSourceVaultTransaction} from './source-vault-transaction.js';
+import {createSourceIntentInspector} from './source-intent-inspector.js';
 
 const stores = ['abandon-archive', 'abandon-progress', 'abandon-witness', 'completion-progress',
   'completion-witness', 'journal', 'scope-anchor', 'source-intent', 'unresolved-index', 'vault-anchor'];
@@ -13,6 +14,7 @@ const fail = () => { throw new Error('H1-opname na bronannulering geweigerd.'); 
 const raw = JSON.stringify;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const attempts = new Set();
+const acknowledgementAttempts = new WeakMap();
 
 function request(query) {
   return new Promise((resolve, reject) => {
@@ -26,7 +28,7 @@ async function digest(value) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function compareAndAdd(db, owner, live, before, plan, preparedIntent) {
+async function writeRegistry(db, owner, live, before, plan, preparedIntent, stagedIntent) {
   live();
   if (db.name !== registryName || db.version !== 1 || raw(Array.from(db.objectStoreNames)) !== raw(stores)) fail();
   const tx = db.transaction(stores, 'readwrite', {durability: 'strict'});
@@ -54,10 +56,14 @@ async function compareAndAdd(db, owner, live, before, plan, preparedIntent) {
       if (expected.some(([key, value]) => indexed.get(raw(key)) !== value)) fail();
     }));
     live();
-    await Promise.all([
-      request(handles['source-intent'].add(preparedIntent, plan.intentId)),
-      ...plan.rows.map(([key, value]) => request(handles['unresolved-index'].add(value, key)))
-    ]);
+    if (stagedIntent === undefined) {
+      await Promise.all([
+        request(handles['source-intent'].add(preparedIntent, plan.intentId)),
+        ...plan.rows.map(([key, value]) => request(handles['unresolved-index'].add(value, key)))
+      ]);
+    } else {
+      await request(handles['source-intent'].put(stagedIntent, plan.intentId));
+    }
     await done;
     live();
   } catch (error) {
@@ -85,12 +91,24 @@ export function createSourceAdmissionAfterVerifiedArchiveReadback(args) {
   return createAdmission(args, true, true);
 }
 
-function createAdmission(args, readback, subsequent = false) {
+export function createVerifiedArchiveSourceStage(args) {
+  return createAdmission(args, true, true, 'stage');
+}
+
+export function createVerifiedArchiveStageAcknowledgement(args) {
+  return createAdmission(args, true, true, 'acknowledge');
+}
+
+export function createVerifiedArchiveStageAcknowledgementReadback(args) {
+  return createAdmission(args, true, true, 'readback');
+}
+
+function createAdmission(args, readback, subsequent = false, staging) {
   const {db, vaultDb, profile, profiles, coordinator, handle, epoch, preparedIntent,
     approvedRegistryRaw, approvedArchivesRaw, approvedAdmissionRaw, previewId,
     baselineMarkerObservation, generationAnchorRaw, priorHeadRaw, verifiedFirstEnrollment,
     expectedRpId, expectedOrigin, readGenerationFixture, readMarkerFixture, readPreviewFixture,
-    verifySourceFixture, authorizeFixture, approvedCapturesRaw, priorCursorRaw} = args;
+    verifySourceFixture, authorizeFixture, approvedCapturesRaw, priorCursorRaw, stagedIntentRevision, approvedStageAckRaw} = args;
   const p = requireVerifiedProfile(profile);
   const owner = coordinator.inspect(handle);
   function live() {
@@ -109,6 +127,7 @@ function createAdmission(args, readback, subsequent = false) {
         'retainedSourceReceiptsRaw', 'subsequentAbandonInspection', 'subsequentAbandonArchiveInspection',
         'frontierMode'].some(name => args[name] !== undefined) ||
       (readback ? typeof approvedAdmissionRaw !== 'string' : approvedAdmissionRaw !== undefined) ||
+      (staging === 'readback' ? typeof approvedStageAckRaw !== 'string' : approvedStageAckRaw !== undefined) ||
       [authorizeFixture, readGenerationFixture, readMarkerFixture, readPreviewFixture, verifySourceFixture]
         .some(callback => typeof callback !== 'function')) fail();
 
@@ -141,6 +160,11 @@ function createAdmission(args, readback, subsequent = false) {
     preparedIntent, expectedBinding: binding, priorCursorRaw, positiveInitialCursorAbsence: !subsequent,
     baseline, candidate};
   const mode = subsequent ? 'verified-archive' : 'initial-abandon';
+  if (staging && (args.stageFixture !== true || intent[25] !== 'changed')) fail();
+  if (staging === 'acknowledge' || staging === 'readback') {
+    if (typeof stagedIntentRevision !== 'string' || stagedIntentRevision.length !== 36 ||
+        !uuid.test(stagedIntentRevision) || [...allocated, ...reserved].includes(stagedIntentRevision)) fail();
+  } else if (stagedIntentRevision !== undefined) fail();
   const inspectHistory = subsequent ? createArchivedSourceHistoryAllocationReader : createInitialArchivedSourceHistoryReader;
   let used = false;
   async function run() {
@@ -161,7 +185,7 @@ function createAdmission(args, readback, subsequent = false) {
     const sourceRequest = Object.freeze({action: subsequent ? 'verify-subsequent-archive-admission-source' : 'verify-initial-archive-admission-source', epoch, previewRaw,
       binding, candidateDigest: intent[24], outcome: intent[25]});
 
-    async function check(committed) {
+    async function check(committed, stagedCurrent) {
       live();
       const generation = await createLocalSourceCancelAuthorityReadback({
         profile: p, coordinator, handle, epoch, anchorRaw: generationAnchorRaw, priorHeadRaw,
@@ -174,7 +198,7 @@ function createAdmission(args, readback, subsequent = false) {
       if (generation.status !== 'local-generation-readback-only' ||
           await verifySourceFixture(sourceRequest) !== sourceRequest) fail();
       let historyRequest;
-      const history = await inspectHistory({
+      const historyArgs = {
         db, vaultDb, profile: p, profiles: catalog, coordinator, handle, epoch,
         archiveFixture: true, completionRegistry: true, approvedRegistryRaw, approvedArchivesRaw,
         ...(subsequent ? {frontierMode: 'across', completionAllocationFixture: true, approvedCapturesRaw} : {}),
@@ -183,29 +207,95 @@ function createAdmission(args, readback, subsequent = false) {
               await readGenerationFixture() !== generationAnchorRaw ||
               await readMarkerFixture() !== baselineMarkerObservation ||
               await readPreviewFixture(sourceRequest) !== previewRaw ||
-              await readPhysical() !== challenge.physicalRaw) fail();
+              (stagedCurrent === undefined && await readPhysical() !== challenge.physicalRaw)) fail();
           historyRequest = challenge;
           return challenge;
         }
-      }, {committedPreparedIntent: committed ? preparedIntent : undefined}).inspect();
-      if (allocated.some(id => history.excludedAllocatedIds.includes(id))) fail();
+      };
+      const reader = stagedCurrent === undefined
+        ? inspectHistory(historyArgs, {committedPreparedIntent: committed ? preparedIntent : undefined})
+        : createArchivedSourceStagedHistoryReader(historyArgs, {...physicalArgs, currentIntent: stagedCurrent});
+      const history = await reader.inspect();
+      if ([...allocated, stagedIntentRevision].some(id => history.excludedAllocatedIds.includes(id))) fail();
       live();
-      return historyRequest.physicalRaw;
+      return {physicalRaw: historyRequest.physicalRaw, stageObservation: historyRequest.stageObservation};
     }
 
-    const physicalRaw = await check(readback);
-    const admissionRaw = raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw,
+    const admissionEvidence = physicalRaw => raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw,
       ...(subsequent ? {approvedCapturesRaw, priorCursorRaw} : {})});
+    if (staging) {
+      async function verifyStage(stagedCurrent) {
+        const proof = await check(true, stagedCurrent);
+        if (admissionEvidence(proof.physicalRaw) !== approvedAdmissionRaw) fail();
+        return proof;
+      }
+      if (staging === 'stage') {
+        const approved = await verifyStage();
+        const retainedSourceReceiptsRaw = raw(JSON.parse(approved.physicalRaw).retainedSourceReceipts);
+        const physical = await createSubsequentSourceVaultTransaction({...physicalArgs, retainedSourceReceiptsRaw,
+          async authorizeFixture(challenge) {
+            const approval = Object.freeze({action: 'stage-source-after-verified-archive', epoch,
+              approvedAdmissionRaw, observations: challenge.observations});
+            if (await authorizeFixture(approval) !== approval ||
+                (await verifyStage()).physicalRaw !== approved.physicalRaw ||
+                challenge.observations !== JSON.parse(approved.physicalRaw).observedRaw) fail();
+            return challenge;
+          }
+        });
+        await physical.stage(preparedIntent);
+        await verifyStage(preparedIntent);
+        return Object.freeze({status: 'source-stage-observed-after-verified-archive', intentId: plan.intentId});
+      }
+
+      const next = [...intent];
+      next[4] = stagedIntentRevision;
+      next[26] = 'staged';
+      const stagedIntent = raw(next);
+      const ackReadback = staging === 'readback';
+      const current = ackReadback ? stagedIntent : preparedIntent;
+      const verified = await verifyStage(current);
+      const inspector = createSourceIntentInspector(physicalArgs);
+      const proposal = await inspector.inspect(preparedIntent, verified.stageObservation, stagedIntentRevision);
+      if (proposal.nextIntent !== stagedIntent || proposal.status !== 'source-intent-only-proposal') fail();
+      const stageAckRaw = raw({approvedAdmissionRaw, stagedIntent, stageObservation: verified.stageObservation});
+      if (ackReadback) {
+        if (stageAckRaw !== approvedStageAckRaw) fail();
+      } else {
+        // A failed registry attempt is resolved by a fresh owner reading the
+        // exact durable fact; repeating the same acknowledgement is refused.
+        let consumed = acknowledgementAttempts.get(db);
+        if (!consumed) {
+          consumed = new Set();
+          acknowledgementAttempts.set(db, consumed);
+        }
+        if (consumed.has(stagedIntent)) fail();
+        consumed.add(stagedIntent);
+      }
+      const approval = Object.freeze({action: ackReadback
+        ? 'readback-source-stage-acknowledgement' : 'acknowledge-source-stage-after-verified-archive', epoch, stageAckRaw});
+      if (await authorizeFixture(approval) !== approval ||
+          (await verifyStage(current)).stageObservation !== verified.stageObservation) fail();
+      if (!ackReadback) {
+        const preparedRegistry = {...before, 'source-intent': [[plan.intentId, preparedIntent]], 'unresolved-index': plan.rows};
+        await writeRegistry(db, owner, live, preparedRegistry, plan, preparedIntent, stagedIntent);
+        if ((await verifyStage(stagedIntent)).stageObservation !== verified.stageObservation) fail();
+      }
+      return Object.freeze({status: ackReadback ? 'source-stage-acknowledgement-readback' :
+        'source-stage-acknowledged-after-verified-archive', intentId: plan.intentId, intent: stagedIntent});
+    }
+
+    const {physicalRaw} = await check(readback);
+    const admissionRaw = admissionEvidence(physicalRaw);
     const action = (readback ? 'readback-source-admission-after-' : 'admit-source-after-') + mode;
     if (readback && admissionRaw !== approvedAdmissionRaw) fail();
     const approval = Object.freeze({action, epoch, admissionRaw});
-    if (await authorizeFixture(approval) !== approval || await check(readback) !== physicalRaw) fail();
+    if (await authorizeFixture(approval) !== approval || (await check(readback)).physicalRaw !== physicalRaw) fail();
     if (!readback) {
-      await compareAndAdd(db, owner, live, before, plan, preparedIntent);
-      if (await check(true) !== physicalRaw) fail();
+      await writeRegistry(db, owner, live, before, plan, preparedIntent);
+      if ((await check(true)).physicalRaw !== physicalRaw) fail();
     }
     return Object.freeze({status: 'source-prepared-after-' + mode + (readback ? '-readback' : ''),
       intentId: plan.intentId, intent: preparedIntent});
   }
-  return Object.freeze(readback ? {inspect: run} : {run});
+  return Object.freeze(staging === 'readback' || (!staging && readback) ? {inspect: run} : {run});
 }

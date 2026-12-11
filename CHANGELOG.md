@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G3.1 (synthetische kandidaat): zet een goedgekeurd gewijzigd bronplan klaar bij een geverifieerd archief, met afzonderlijke bevestiging en terugleescontrole na sessieverlies. De actieve kluis, bestaande receipts en archiefbytes blijven behouden.
+
 - H1 G2.3 (synthetische kandidaat): vervolgopname van een nieuw bronplan na geverifieerde afsluitingen en annuleringen, inclusief een tussenliggende afsluiting zonder annulering. Alle oorspronkelijke afsluitbewijzen en apart readbackbewijs blijven vereist.
 
 - H1 G2.2 (synthetische kandidaat): leescontrole op alle oorspronkelijke allocaties van een reeks bronafsluitingen, inclusief tijdens uitvoering en opruiming, en op afwezigheid van gedeelde identiteiten met bewaarde annuleringen.
