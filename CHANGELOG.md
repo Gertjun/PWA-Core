@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 MIX-1.1 (uitsluitend synthetische kandidaat): afzonderlijke leesgerichte oorspronkelijke genesis-/allocatiebewijs-prefix met onafhankelijke Node-fixture, volledige oorspronkelijke bytes en high-water, globale uitsluiting van gereserveerde/tijdelijke IDs. Geen mutatiebevoegdheid, distributie of schema; exacte CI open.
+
 - H1 G3.6 (synthetische kandidaat): afzonderlijke delete-intent, fysieke verwijdering, terugleesbevestiging en atomaire vrijgave met volledig archiefbehoud. Volledige progress-trail ook in de archieflezer geverifieerd; exacte verwachte opvolgtoestand vooraf vastgelegd voor readback na sessieverlies. Exacte CI nog te registreren.
 - H1 G3.4–G3.5 (synthetische kandidaat): afzonderlijke registerbevestiging en atomair afsluitbewijs voor een geverifieerde bronverwerking. Het archief, de fysieke gegevens, de intent en de index blijven behouden voor retirement.
 
