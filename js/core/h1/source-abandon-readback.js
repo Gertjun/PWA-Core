@@ -46,11 +46,12 @@ export function createSubsequentSourceAbandonRetirement(args){return createReadb
 export function createSubsequentSourceAbandonRetiredReadback(args){return createReadback(args,'subsequent-retired');}
 export function createSubsequentSourceAbandonNoStageRetirement(args){return createReadback(args,'subsequent-retire-no-stage');}
 export function createSubsequentSourceAbandonNoStageRetiredReadback(args){return createReadback(args,'subsequent-retired-no-stage');}
-function createReadback(args,mode){
+function createReadback(args,mode,admitted){
  const subsequent=['subsequent-retained','subsequent-delete-intent','subsequent-remove-stage','subsequent-ack-deleted','subsequent-deleted','subsequent-retire','subsequent-retired','subsequent-retire-no-stage','subsequent-retired-no-stage'].includes(mode);
  const noStage=['retire-no-stage','retired-no-stage','subsequent-retire-no-stage','subsequent-retired-no-stage'].includes(mode);
  const retiring=['retire','retire-no-stage','subsequent-retire','subsequent-retire-no-stage'].includes(mode),retired=['retired','retired-no-stage','subsequent-retired','subsequent-retired-no-stage'].includes(mode),archival=retiring||retired;
  if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
+ if(admitted!==undefined&&(!subsequent||!retired))fail();
  // This is a preprovisioned synthetic inventory only. All other paths
  // retain their exact prior inventory and deny admission here.
  const stores=archival?['abandon-archive',...baseStores]:baseStores;
@@ -177,6 +178,12 @@ function createReadback(args,mode){
    retainedSourceReceiptsRaw=JSON.stringify(JSON.parse(common.priorPhysicalRaw).retainedSourceReceipts);
    priorCursorDigest=await hash(priorCursorRaw);if(priorCursorDigest!==j[17])fail();
   }
+  // Internal read-only projection of the separately checked new reservation.
+  // Never remove or ignore any historical row, nor expose a mutation path.
+  if(admitted!==undefined){
+   expected={...expected,'source-intent':admitted['source-intent'],'unresolved-index':admitted['unresolved-index']};
+   if(!eq(expected,admitted))fail();
+  }
   // Absence of either or both records is NOT permission to retry.
   if(!eq(await read(),expected))fail();
   const physical=await (subsequent?createSubsequentSourceObservationReader:createSourceObservationReader)({...common,db:vaultDb,retainedSourceReceiptsRaw});
@@ -294,14 +301,18 @@ function createReadback(args,mode){
 // Bounded synthetic admission after exactly one verified subsequent abandon.
 // Not a general archive reader, source handle, or continuation capability.
 const freshAdmissionClaims=new Set(),freshAdmissionAttempts=new WeakMap();
-export function createSourceAdmissionAfterSubsequentAbandon(args){
+export function createSourceAdmissionAfterSubsequentAbandon(args){return createFreshAdmission(args,false);}
+export function createSourceAdmissionAfterSubsequentAbandonReadback(args){return createFreshAdmission(args,true);}
+function createFreshAdmission(args,readback){
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,preparedIntent,authorizeFixture}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  const live=()=>{coordinator.assertCurrent(handle,epoch);if(coordinator.inspect(handle).profile!==p)fail();};
  live();
  if(args.archiveFixture!==true||args.completionRegistry!==true||typeof authorizeFixture!=='function'||
   args.positiveInitialCursorAbsence!==false||!args.abandoned||typeof args.abandoned!=='object'||
-  args.subsequentAbandonInspection!==undefined||args.subsequentAbandonArchiveInspection!==undefined)fail();
+  args.subsequentAbandonInspection!==undefined||args.subsequentAbandonArchiveInspection!==undefined||
+  (readback?typeof args.approvedAdmissionRaw!=='string':args.approvedAdmissionRaw!==undefined))fail();
+ const approvedAdmissionRaw=args.approvedAdmissionRaw;
  const common={...args,profiles:Object.freeze([...profiles]),expectedBinding:Object.freeze([...args.expectedBinding])};
  const old={...args.abandoned,db,vaultDb,profile:p,profiles:common.profiles,coordinator,handle,epoch,
   archiveFixture:true,completionRegistry:true,authorizeFixture};
@@ -323,6 +334,7 @@ export function createSourceAdmissionAfterSubsequentAbandon(args){
   n==='abandon-witness'?[[b[3],old.approvedWitnessRaw]]:n==='abandon-progress'?[[b[3],old.approvedRetiredRaw]]:historical[n]]));
  const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p);
  const after={...before,'source-intent':[[plan.intentId,preparedIntent]],'unresolved-index':plan.rows};
+ const expected=readback?after:before;
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
  async function read(write=false){
@@ -342,30 +354,32 @@ export function createSourceAdmissionAfterSubsequentAbandon(args){
     return [n,keys.map((k,i)=>[k,values[i]]).sort(([a],[b])=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0)];
    })));
    if(write){
-    if(!eq(rows,before))fail();live();
+    if(readback||!eq(rows,before))fail();live();
     await Promise.all([req(s['source-intent'].add(preparedIntent,plan.intentId)),...plan.rows.map(([id,raw])=>req(s['unresolved-index'].add(raw,id)))]);
    }
    await done;live();checkDb();return rows;
   }catch(e){abort();await done.catch(()=>{});throw e;}finally{owner.signal.removeEventListener('abort',abort);}
  }
  let consumed=false;
- return Object.freeze({async run(){
-  if(consumed||freshAdmissionClaims.has(plan.intentId))fail();consumed=true;live();
-  freshAdmissionClaims.add(plan.intentId);
+ async function run(){
+  if(consumed||(!readback&&freshAdmissionClaims.has(plan.intentId)))fail();consumed=true;live();
+  if(!readback)freshAdmissionClaims.add(plan.intentId);
   try{
-   let used=freshAdmissionAttempts.get(db);if(!used){used=new Set();freshAdmissionAttempts.set(db,used);}
-   if(used.has(plan.intentId))fail();used.add(plan.intentId);
+   if(!readback){
+    let used=freshAdmissionAttempts.get(db);if(!used){used=new Set();freshAdmissionAttempts.set(db,used);}
+    if(used.has(plan.intentId))fail();used.add(plan.intentId);
+   }
    const validator=await createSubsequentSourceAdmission({...common,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true});
    const physical=await createSourcePriorObservationReader({...common,db:vaultDb});
    async function check(){
-    if(!eq(await read(),before))fail();
-    const result=await retiredReadback(old).inspect();
+    if(!eq(await read(),expected))fail();
+    const result=await (readback?createReadback(old,noStage?'subsequent-retired-no-stage':'subsequent-retired',after):retiredReadback(old)).inspect();
     if(result.status!==(noStage?'subsequent-source-abandon-no-stage-retired-readback':'subsequent-source-abandon-retired-readback')||
      result.witnessDigest!==await hash(old.approvedWitnessRaw))fail();
     const actual=await physical();
     if(actual!==old.priorPhysicalRaw)fail();
     await validator.verifyPrior(old.priorRegistryRaw,actual);
-    if(!eq(await read(),before)||await physical()!==actual)fail();live();
+    if(!eq(await read(),expected)||await physical()!==actual)fail();live();
     return actual;
    }
    const actual=await check();
@@ -374,11 +388,21 @@ export function createSourceAdmissionAfterSubsequentAbandon(args){
     retiredProgress:old.approvedRetiredRaw,preparedIntent,binding:common.expectedBinding,
     priorCursorRaw:common.priorCursorRaw,expectedScopeAnchor:common.expectedScopeAnchor,expectedVaultAnchor:common.expectedVaultAnchor,
     registry:JSON.stringify(before),observations:actual});
+   if(readback){
+    // The independently captured canonical request is fixture evidence,
+    // not a serialized owner capability. Current epoch is checked live.
+    if(JSON.stringify(request)!==approvedAdmissionRaw)fail();
+    const q=Object.freeze({...request,action:'readback-source-admission-after-subsequent-abandon',approvedAdmissionRaw,registry:JSON.stringify(after)});
+    if(await authorizeFixture(q)!==q)fail();live();
+    if(await check()!==actual)fail();
+    return Object.freeze({status:'source-prepared-after-subsequent-abandon-readback',intentId:plan.intentId,intent:preparedIntent});
+   }
    if(await authorizeFixture(request)!==request)fail();live();
    if(await check()!==actual)fail();
    await read(true);
    if(!eq(await read(),after)||await physical()!==actual)fail();live();
    return Object.freeze({status:'source-prepared-after-subsequent-abandon',intentId:plan.intentId,intent:preparedIntent});
-  }finally{freshAdmissionClaims.delete(plan.intentId);}
- }});
+  }finally{if(!readback)freshAdmissionClaims.delete(plan.intentId);}
+ }
+ return Object.freeze(readback?{inspect:run}:{run});
 }
