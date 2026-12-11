@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
-import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader} from '../js/core/h1/source-abandon-history.js';
+import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader} from '../js/core/h1/source-abandon-history.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -2533,4 +2533,138 @@ test('multi archived source metadata is not current physical proof and preserves
   await assert.rejects(async()=>multiHistory(x,{archiveFixture:false}).inspect());
   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
  }finally{await x.close();}
+});
+
+// Two independent retired fixtures around one intervening successful source
+// completion; exact archived bytes assembled into one synthetic inventory.
+// Not actual successive execution with archives present in the live writer.
+async function acrossArchiveFrontiersFixture({firstNoStage=true,secondNoStage=false}={}){
+ const x=await singleArchiveHistoryFixture({noStage:firstNoStage,changed:true,allocatedBase:1000,marker:null});
+ let y,fresh;
+ try{
+  await archiveHistory(x).inspect();await x.close();
+  y=await singleArchiveHistoryFixture({subsequent:true,noStage:secondNoStage,changed:true,marker:'later-synthetic-marker'});
+  await archiveHistory(y).inspect();
+  const captures=[historyCapture(x),historyCapture(y)];await y.close();
+  const registry=new Db(registryName,archiveStores,Object.fromEntries(archiveStores.map(n=>[n,
+   ['abandon-archive','abandon-witness','abandon-progress'].includes(n)?[...x.registry.data[n],...y.registry.data[n]]:[...y.registry.data[n]]])));
+  fresh=await y.coordinator.acquire(y.args.profile);
+  const session={handle:fresh,epoch:y.coordinator.inspect(fresh).epoch};
+  return {...y,registry,earlier:x,args:{...y.args,...session},historyArgs:{...y.historyArgs,...session,db:registry,
+   approvedArchivesRaw:JSON.stringify(captures),approvedRegistryRaw:inventoryRaw(registry)},
+   close:()=>y.coordinator.close(fresh)};
+ }catch(e){if(fresh)await y.coordinator.close(fresh);if(y)await y.close();await x.close();throw e;}
+}
+const acrossHistory=(x,patch={})=>createArchivedSourceHistoryAcrossFrontiersReader({...x.historyArgs,...patch});
+test('archive frontiers verify initial and later cancellation with intervening completed source without writes',async()=>{
+ for(const firstNoStage of [true,false]){
+  const x=await acrossArchiveFrontiersFixture({firstNoStage,secondNoStage:!firstNoStage});try{
+   const before=data(x),w=writes(x),r=acrossHistory(x),q=await r.inspect();
+   assert.deepEqual(Object.keys(r),['inspect']);assert.equal(q.status,'archived-source-history-frontiers-verified');
+   assert.equal(q.completionCount,1);assert.equal(q.frontierCount,2);assert.equal(q.registryDigest,hash(x.historyArgs.approvedRegistryRaw));
+   const early=q.entries.find(e=>e.intentId===x.earlier.j[3]),late=q.entries.find(e=>e.intentId===x.j[3]);
+   assert.equal(early.historicalCompletionCount,0);assert.equal(late.historicalCompletionCount,1);
+   assert.equal(early.priorCursorDigest,null);assert.equal(late.priorCursorDigest,x.j[17]);
+   assert.equal(early.stageDisposition,firstNoStage?'never-staged':'deleted');
+   assert.equal(late.stageDisposition,firstNoStage?'deleted':'never-staged');
+   assert.notEqual(x.earlier.j[21],x.j[21]);
+   assert.equal(late.historicalCompletionDigest,hash(x.args.priorRegistryRaw));
+   for(const a of [x,x.earlier])for(const v of [a.j[3],a.j[4],a.j[5],a.j[18],JSON.parse(a.historyArgs.approvedRetiredRaw)[4]])assert(q.excludedAllocatedIds.includes(v));
+   await assert.rejects(r.inspect());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive frontiers are reconstructed from exact chains not archive order or current baseline',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const w=writes(x),a=await acrossHistory(x).inspect(),raw=edit(x.historyArgs.approvedArchivesRaw,v=>v.reverse());
+  x.db.data['vault-record'].get('current').snapshot.envelope='later-unverified-state';
+  const before=data(x),b=await acrossHistory(x,{approvedArchivesRaw:raw}).inspect();
+  assert.deepEqual(a,b);assert.equal(b.currentPhysicalVerified,undefined);assert.equal(b.authority,undefined);
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive frontiers reject missing or altered completion prefix, anchors or receipt evidence',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const raw=x.historyArgs.approvedArchivesRaw,before=data(x),w=writes(x);
+  for(const v of [
+   edit(raw,a=>a[1].priorRegistryRaw=edit(a[1].priorRegistryRaw,h=>h['completion-witness']=[])),
+   edit(raw,a=>a[1].priorRegistryRaw=edit(a[1].priorRegistryRaw,h=>h['completion-progress']=[])),
+   edit(raw,a=>a[1].expectedVaultAnchor='foreign'),
+   edit(raw,a=>a[1].expectedScopeAnchor='foreign'),
+   edit(raw,a=>a[1].priorPhysicalRaw=edit(a[1].priorPhysicalRaw,h=>h.retainedSourceReceipts=[])),
+   edit(raw,a=>a[1].priorPhysicalRaw=edit(a[1].priorPhysicalRaw,h=>h.observedRaw=edit(h.observedRaw,o=>o.stage='foreign'))),
+   edit(raw,a=>a[0].baseline.snapshot.envelope='changed')]){
+   await assert.rejects(async()=>acrossHistory(x,{approvedArchivesRaw:v}).inspect());
+  }
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive frontiers reject older archive allocation alias with later completion or later archive',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const captures=JSON.parse(x.historyArgs.approvedArchivesRaw),original=captures[0].approvedRetiredRaw,w=writes(x);
+  const old=JSON.parse([...x.registry.data['completion-progress'].values()][0])[4];
+  for(const alias of [old,JSON.parse(captures[1].approvedRetiredRaw)[4],JSON.parse(x.args.priorCursorRaw)[8]]){
+   captures[0].approvedRetiredRaw=edit(original,a=>a[4]=alias);
+   x.registry.data['abandon-progress'].set(x.earlier.j[3],captures[0].approvedRetiredRaw);
+   const before=data(x);
+   await assert.rejects(acrossHistory(x,{approvedRegistryRaw:inventoryRaw(x.registry),approvedArchivesRaw:JSON.stringify(captures)}).inspect());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }
+ }finally{await x.close();}
+});
+test('archive frontiers reject incomplete or forged current inventory and unknown reservations',async()=>{
+ for(const fault of ['witness','progress','anchor','archive','index','intent']){
+  const x=await acrossArchiveFrontiersFixture();try{
+   if(fault==='witness')x.registry.data['completion-witness'].clear();
+   if(fault==='progress')x.registry.data['completion-progress'].clear();
+   if(fault==='anchor')x.registry.data['scope-anchor'].clear();
+   if(fault==='archive')x.registry.data['abandon-archive'].delete(x.earlier.j[3]);
+   if(fault==='index')x.registry.data['unresolved-index'].set(x.j[10],'foreign');
+   if(fault==='intent')x.registry.data['source-intent'].set(U(999),'foreign');
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>acrossHistory(x,{approvedRegistryRaw:inventoryRaw(x.registry)}).inspect());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive frontiers bind independent capture and complete inventory to separate approval',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const before=data(x),w=writes(x);let final=0,projection;
+  const r=acrossHistory(x,{authorizeFixture:async q=>{
+   assert.equal(q.action,'inspect-archived-source-history-frontiers');final++;projection=q.projection;
+   assert.equal(q.registry,x.historyArgs.approvedRegistryRaw);assert.equal(q.approvedArchivesRaw,x.historyArgs.approvedArchivesRaw);
+   assert.equal(projection.registryDigest,hash(q.registry));assert.deepEqual(data(x),before);return q;
+  }});
+  assert.deepEqual(await r.inspect(),projection);assert.equal(final,1);
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive frontiers deny races after approval and owner loss without write or retry',async()=>{
+ for(const fault of ['archive','history','owner','deny']){
+  const x=await acrossArchiveFrontiersFixture();try{
+   const w=writes(x);let final=0;
+   const r=acrossHistory(x,{authorizeFixture:async q=>{
+    final++;if(fault==='archive')x.registry.data['abandon-archive'].clear();
+    if(fault==='history')x.registry.data['completion-witness'].clear();
+    if(fault==='owner')x.coordinator.revoke(x.args.handle);
+    return fault==='deny'?{...q}:q;
+   }});
+   await assert.rejects(r.inspect());await assert.rejects(r.inspect());assert.equal(final,1);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive frontiers require distinct historical frontiers and preserve original strict routes',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const before=data(x),w=writes(x);
+  await acrossHistory(x).inspect();await assert.rejects(async()=>multiHistory(x).inspect());
+  await assert.rejects(async()=>archiveHistory(x).inspect());
+  await assert.rejects(async()=>createSubsequentSourceAdmission(x.args));
+  await assert.rejects(async()=>createSubsequentSourceIntentRegistry(x.args));
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+ const y=await multiArchiveHistoryFixture({subsequent:true});try{
+  const before=data(y),w=writes(y);
+  await assert.rejects(acrossHistory(y).inspect());await multiHistory(y).inspect();
+  assert.deepEqual(data(y),before);assert.deepEqual(writes(y),w);
+ }finally{await y.close();}
 });
