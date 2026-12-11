@@ -4,6 +4,7 @@
 // final native database. The synthetic HMAC key is not a real credential.
 import {physicalVaultName} from '../../js/core/h1/profile.js';
 import {createFreshSourceWrite,createSubsequentSourceWrite} from '../../js/core/h1/source-write.js';
+import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../../js/core/h1/source-abandon-delete-intent.js';
 import * as abandon from '../../js/core/h1/source-abandon-readback.js';
@@ -113,10 +114,14 @@ await report(async record=>{
   if(phase==='cancel'){
    const register=subsequent?createSubsequentSourceAbandonRegistration:createFirstSourceAbandonRegistration;
    const before=await inventory(x.db),physical=await inventory(x.vaultDb);
-   // Denial cannot be satisfied by accidentally invoking an invalid fixture:
-   // prove the valid operation later with the same preserved original evidence.
-   await denied(()=>run(register,{verifyRecoveryFixture:async()=>null}),'unauthenticated recovery denied');
+   // Use a read-only preflight, not a consumed registration attempt.
+   // The mutator is invoked only once after explicit authenticated evidence.
+   const inspect=subsequent?createIntegratedSubsequentSourceCancelInspection:createIntegratedSourceCancelInspection;
+   const inspectionArgs={...(subsequent?{subsequentAbandonInspection:true}:{abandonInspection:true})};
+   await denied(()=>inspect(args({...inspectionArgs,verifyRecoveryFixture:async()=>null})).inspect(plan.terminalIntent),'unauthenticated recovery denied');
    await expect(before,physical,'unauthenticated recovery writes nothing');
+   record((await inspect(args(inspectionArgs)).inspect(plan.terminalIntent)).status==='integrated-source-cancel-inspection-only','valid read-only cancellation evidence');
+   await expect(before,physical,'valid preflight is read only');
    permission=q=>{if(q.action==='register-'+(subsequent?'subsequent':'first')+'-source-abandon'){
     approved.approvedWitnessRaw=q.witness;approved.approvedProgressRaw=q.progress;
    }};
@@ -184,7 +189,7 @@ await report(async record=>{
   const readAdmission=subsequent?abandon.createSourceAdmissionAfterSubsequentAbandonReadback:createSourceAdmissionAfterInitialAbandonReadback;
   let approval;
   const mode=subsequent?'subsequent-abandon':'initial-abandon';
-  permission=q=>{if(q.action==='admit-source-after-'+mode)approval=q.admissionRaw;};
+  permission=q=>{if(q.action==='admit-source-after-'+mode)approval=subsequent?raw(q):q.admissionRaw;};
   const admitted=await admit(admissionArgs()).run();
   record(admitted.status==='source-prepared-after-'+mode&&admitted.intent===next.preparedIntent&&typeof approval==='string','separate successor admission permission');
   permission=undefined;await x.reopen();
