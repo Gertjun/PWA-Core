@@ -66,3 +66,6 @@ jobs:
 
       - name: D33 expliciete service-workerhandoff
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/update.mjs
+
+      - name: H1 geïsoleerde native browserproeven
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-h1/smoke.mjs
