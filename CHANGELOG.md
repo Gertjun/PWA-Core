@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G1.2 (synthetische kandidaat): gezamenlijke leesgerichte metadata-validatie van meerdere gearchiveerde bronannuleringen op één historische uitgangssituatie; globale identiteitscontrole, geen toelating. CI vereist.
+
 - H1 G1.1 (synthetische kandidaat): afzonderlijke leesgerichte historievalidator voor één gearchiveerde bronannulering; herbereken bewijs en uitgesloten identiteiten, behoud volledige registerinventaris. CI vereist.
 
 - H1 M-H1d.7f.9 (synthetische kandidaat): afzonderlijke uitsluitend leesgerichte controle van exact geregistreerde nieuwe bronoperatie na vervolgannulering; geen retry of vervolgmutatie. CI nog vereist.

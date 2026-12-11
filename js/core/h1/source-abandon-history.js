@@ -3,6 +3,8 @@
 // general archive reader. Actual retired readback requires unchanged baseline.
 import {requireVerifiedProfile,registryName} from './profile.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
+import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
+import {snapshotDigest} from './snapshot-codec.js';
 import {createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetiredReadback,
  createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetiredReadback} from './source-abandon-readback.js';
 const completionStores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
@@ -112,6 +114,26 @@ export function createSingleArchivedSourceHistoryReader(args){
   (noStage?createSubsequentSourceAbandonNoStageRetiredReadback:createSubsequentSourceAbandonRetiredReadback);
  const expected=Object.fromEntries(stores.map(n=>[n,n==='abandon-archive'?[[j[3],a.terminalIntent]]:
   n==='abandon-witness'?[[j[3],a.approvedWitnessRaw]]:n==='abandon-progress'?[[j[3],a.approvedRetiredRaw]]:prior[n]]));
+ const read=createHistoryInventoryReader(db,live,owner);
+ let consumed=false;
+ return Object.freeze({async inspect(){
+  if(consumed)fail();consumed=true;live();
+  async function check(){
+   const rows=await read();if(!eq(rows,expected))fail();
+   const projection=await projectArchive(a,rows,prior);
+   const result=await readback(a).inspect();
+   const status=(initial?'':'subsequent-')+'source-abandon-'+(noStage?'no-stage-':'')+'retired-readback';
+   if(result.status!==status||result.witnessDigest!==projection.witnessDigest||!eq(await read(),rows))fail();
+   live();return projection;
+  }
+  const projection=await check();
+  const q=Object.freeze({action:'inspect-single-archived-source-history',epoch,projection,registry:key(expected)});
+  if(await authorizeFixture(q)!==q)fail();live();
+  if(!eq(await check(),projection))fail();live();return projection;
+ }});
+}
+
+function createHistoryInventoryReader(db,live,owner){
  function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
  checkDb();
  async function read(){
@@ -132,19 +154,94 @@ export function createSingleArchivedSourceHistoryReader(args){
    await done;live();checkDb();return rows;
   }catch(e){abort();await done.catch(()=>{});throw e;}finally{owner.signal.removeEventListener('abort',abort);}
  }
+ return read;
+}
+
+// Metadata-only multi-archive fixture at one captured completion frontier.
+// An independently captured exact inventory is required. Never infer
+// historical facts from today's vault, or confer mutation authority.
+export function createArchivedSourceHistoryMetadataReader(args){
+ const {db,vaultDb,profile,profiles,coordinator,handle,epoch,authorizeFixture,approvedRegistryRaw,approvedArchivesRaw}=args;
+ const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
+ const live=()=>{coordinator.assertCurrent(handle,epoch);if(coordinator.inspect(handle).profile!==p)fail();};
+ live();
+ if(args.archiveFixture!==true||args.completionRegistry!==true||typeof authorizeFixture!=='function'||
+  args.subsequentAbandonInspection!==undefined||args.subsequentAbandonArchiveInspection!==undefined||
+  !Array.isArray(profiles)||!profiles.includes(p)||p.required.length!==1)fail();
+ const catalog=Object.freeze([...profiles]),expected=canonical(approvedRegistryRaw),captures=canonical(approvedArchivesRaw);
+ if(!expected||Object.getPrototypeOf(expected)!==Object.prototype||!eq(Object.keys(expected),stores)||
+  !Array.isArray(captures)||captures.length<2||captures.length>256)fail();
+ for(const n of stores){
+  const rows=expected[n];
+  if(!Array.isArray(rows)||rows.length>256||rows.some(r=>!Array.isArray(r)||r.length!==2||typeof r[1]!=='string'||
+   (n==='scope-anchor'?(!Array.isArray(r[0])||r[0].length!==3||r[0].some(v=>typeof v!=='string')):typeof r[0]!=='string'))||
+   new Set(rows.map(r=>key(r[0]))).size!==rows.length||!eq(rows,ordered(rows)))fail();
+ }
+ if(['source-intent','unresolved-index','journal'].some(n=>expected[n].length)||
+  ['abandon-archive','abandon-witness','abandon-progress'].some(n=>expected[n].length!==captures.length))fail();
+ const required=['preparedIntent','terminalIntent','approvedWitnessRaw','approvedProgressRaw','approvedRetiredRaw','baselineMarkerObservation',
+  'priorCursorRaw','positiveInitialCursorAbsence','firstScope','firstVault','expectedBinding','baseline','candidate'];
+ const optional=['approvedDeleteIntentRaw','approvedDeletedRaw','priorRegistryRaw','priorPhysicalRaw','expectedScopeAnchor','expectedVaultAnchor'];
+ for(const a of captures){
+  if(!a||Object.getPrototypeOf(a)!==Object.prototype||required.some(k=>!Object.hasOwn(a,k))||
+   Object.keys(a).some(k=>!required.includes(k)&&!optional.includes(k)))fail();
+ }
+ const read=createHistoryInventoryReader(db,live,owner);
  let consumed=false;
  return Object.freeze({async inspect(){
   if(consumed)fail();consumed=true;live();
   async function check(){
-   const rows=await read();if(!eq(rows,expected))fail();
-   const projection=await projectArchive(a,rows,prior);
-   const result=await readback(a).inspect();
-   const status=(initial?'':'subsequent-')+'source-abandon-'+(noStage?'no-stage-':'')+'retired-readback';
-   if(result.status!==status||result.witnessDigest!==projection.witnessDigest||!eq(await read(),rows))fail();
-   live();return projection;
+   const actual=await read();if(!eq(actual,expected))fail();
+   const prior=Object.fromEntries(completionStores.map(n=>[n,n==='abandon-progress'?[]:actual[n]]));
+   const initial=captures[0].priorCursorRaw===null;
+   if(initial&&completionStores.some(n=>prior[n].length))fail();
+   const historicalIds=priorIdentities(prior,captures[0].priorCursorRaw),excluded=new Set(historicalIds);
+   const seen=new Set(),entries=[];
+   const first=record(captures[0].preparedIntent,'h1-source-intent',27);
+   for(const captured of captures){
+    const j=record(captured.preparedIntent,'h1-source-intent',27);
+    if(seen.has(j[3])||!eq(j.slice(6,15),first.slice(6,15))||j[16]!==first[16]||
+     !eq(j.slice(17,18),first.slice(17,18))||!eq(j.slice(19,22),first.slice(19,22))||
+     captured.priorCursorRaw!==captures[0].priorCursorRaw||captured.positiveInitialCursorAbsence!==initial||
+     captured.baselineMarkerObservation!==captures[0].baselineMarkerObservation||
+     !eq(captured.baseline,captures[0].baseline))fail();
+    seen.add(j[3]);
+    const a={...captured,profile:p,profiles:catalog,coordinator,handle,epoch,db,vaultDb,authorizeFixture,
+     archiveFixture:true,completionRegistry:true};
+    const b=a.baseline;
+    if(!b||Object.getPrototypeOf(b)!==Object.prototype||
+     !eq(Object.keys(b).sort(),['migrationId','revision','snapshot','sourceKind','state','version'])||
+     b.version!==1||b.state!=='active'||!['fresh','legacy'].includes(b.sourceKind)||b.revision!==j[19]||b.migrationId!==j[20]||
+     await snapshotDigest(b.snapshot)!==j[21]||await snapshotDigest(a.candidate)!==j[24]||
+     (j[25]==='no-change'&&!eq(b.snapshot,a.candidate)))fail();
+    if(initial){
+     if(a.firstScope!==true||a.firstVault!==true||a.priorRegistryRaw!==undefined||a.priorPhysicalRaw!==undefined||
+      a.expectedScopeAnchor!==undefined||a.expectedVaultAnchor!==undefined)fail();
+    }else{
+     if(a.priorRegistryRaw!==key(prior)||typeof a.priorPhysicalRaw!=='string'||a.priorPhysicalRaw!==captures[0].priorPhysicalRaw)fail();
+     const validator=await createSubsequentSourceAdmission({...a,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true});
+     await validator.verifyPrior(a.priorRegistryRaw,a.priorPhysicalRaw);
+    }
+    const slice={...actual};
+    for(const n of ['abandon-archive','abandon-witness','abandon-progress'])slice[n]=actual[n].filter(([k])=>k===j[3]);
+    const q=await projectArchive(a,slice,prior);
+    // Each slice has already checked its own exact canonical evidence;
+    // all historical allocated IDs must also be disjoint across slices.
+    for(const v of q.excludedAllocatedIds)if(!historicalIds.has(v)){
+     if(excluded.has(v))fail();excluded.add(v);
+    }
+    entries.push(Object.freeze({intentId:q.intentId,terminalDigest:q.terminalDigest,witnessDigest:q.witnessDigest,
+     retiredRevision:q.retiredRevision,stageDisposition:q.stageDisposition,priorCursorDigest:q.priorCursorDigest}));
+   }
+   if(!eq([...seen].sort(),actual['abandon-archive'].map(([k])=>k)))fail();
+   entries.sort((a,b)=>a.intentId<b.intentId?-1:a.intentId>b.intentId?1:0);
+   if(!eq(await read(),actual))fail();live();
+   return Object.freeze({status:'archived-source-history-metadata-verified',registryDigest:await hash(key(actual)),
+    entries:Object.freeze(entries),excludedAllocatedIds:Object.freeze([...excluded].sort())});
   }
   const projection=await check();
-  const q=Object.freeze({action:'inspect-single-archived-source-history',epoch,projection,registry:key(expected)});
+  const q=Object.freeze({action:'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+   approvedArchivesRaw,projection});
   if(await authorizeFixture(q)!==q)fail();live();
   if(!eq(await check(),projection))fail();live();return projection;
  }});
