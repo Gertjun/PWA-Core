@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
-import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback} from '../js/core/h1/source-abandon-readback.js';
+import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon} from '../js/core/h1/source-abandon-readback.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -2006,5 +2006,126 @@ test('subsequent source abandon no-stage retired readback rejects historical ali
   await assert.rejects(inspection.run());
   x.registry.data['abandon-archive'].set(x.j[3],edit(x.args.terminalIntent,a=>a[4]=U(999)));
   await assert.rejects(retiredSubsequentNoStage(x,q.progress).inspect());assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+async function freshAfterAbandonFixture({noStage=false,changed=true}={}){
+ const x=noStage?await subsequentNoStageArchiveFixture({changed:false}):await subsequentArchiveFixture({at:'staged'});
+ try{
+  let retiredRaw;
+  const retire=noStage?retireSubsequentNoStage:retireSubsequentAbandon;
+  await retire(x,{authorizeFixture:async q=>{if(q.nextRetiredProgress!==undefined)retiredRaw=q.nextRetiredProgress;return q;}}).run();
+  assert(retiredRaw);
+  const abandoned={...x.args,...x.approved,approvedRetiredRaw:retiredRaw};
+  const j=[...x.j],candidate=changed?{...x.args.baseline.snapshot,envelope:'fresh-synthetic-after-abandon'}:x.args.baseline.snapshot;
+  j[3]=U(910);j[4]=U(911);j[5]=U(912);j[15]='d'.repeat(40);j[18]=U(913);j[22]=changed?U(914):null;j[23]=changed?U(915):j[19];
+  j[24]=await snapshotDigest(candidate);j[25]=changed?'changed':'no-change';j[26]='prepared';
+  return {...x,freshArgs:{...x.args,abandoned,preparedIntent:JSON.stringify(j),expectedBinding:j.slice(6,17),candidate},freshJ:j};
+ }catch(e){await x.close();throw e;}
+}
+const admitAfterAbandon=(x,patch={})=>createSourceAdmissionAfterSubsequentAbandon({...x.freshArgs,...patch});
+test('fresh source admission after subsequent abandon retains exact archive and history for both variants and outcomes',async()=>{
+ for(const noStage of [true,false])for(const changed of [true,false]){
+  const x=await freshAfterAbandonFixture({noStage,changed});try{
+   const before=data(x),w=writes(x),r=admitAfterAbandon(x),q=await r.run();
+   assert.deepEqual(q,{status:'source-prepared-after-subsequent-abandon',intentId:x.freshJ[3],intent:x.freshArgs.preparedIntent});
+   assert.equal(x.registry.data['source-intent'].get(x.freshJ[3]),x.freshArgs.preparedIntent);
+   assert.equal(x.registry.data['unresolved-index'].size,1);
+   for(const n of archiveStores.filter(n=>!['source-intent','unresolved-index'].includes(n)))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   await assert.rejects(r.run());await assert.rejects(admitAfterAbandon(x).run());
+  }finally{await x.close();}
+ }
+});
+test('fresh source admission after subsequent abandon refuses all reused allocated identities',async()=>{
+ for(const field of [3,4,5,18,22,23]){
+  const x=await freshAfterAbandonFixture();try{
+   const j=[...x.freshJ];j[field]=x.j[5];const before=data(x),w=writes(x);
+   await assert.rejects(async()=>admitAfterAbandon(x,{preparedIntent:JSON.stringify(j)}).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('fresh source admission after subsequent abandon refuses incomplete or altered archive and physical history',async()=>{
+ for(const fault of ['archive','witness','progress','history','anchor','receipt','cursor','stage','index']){
+  const x=await freshAfterAbandonFixture({noStage:true});try{
+   if(fault==='archive')x.registry.data['abandon-archive'].clear();
+   if(fault==='witness')x.registry.data['abandon-witness'].clear();
+   if(fault==='progress')x.registry.data['abandon-progress'].clear();
+   if(fault==='history')x.registry.data['completion-witness'].clear();
+   if(fault==='anchor')x.registry.data['vault-anchor'].clear();
+   if(fault==='receipt')x.db.data['source-receipt'].clear();
+   if(fault==='cursor')x.db.data['source-cursor'].clear();
+   if(fault==='stage')x.db.data['staged-candidate'].set(x.j[5],'foreign');
+   if(fault==='index')x.registry.data['unresolved-index'].set(x.j[10],'foreign');
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>admitAfterAbandon(x).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('fresh source admission after subsequent abandon binds new plan and old immutable evidence and repeats readback',async()=>{
+ const x=await freshAfterAbandonFixture();try{
+  const before=data(x),w=writes(x);let checks=0,final=0;
+  const r=admitAfterAbandon(x,{authorizeFixture:async q=>{
+   if(q.action==='readback-subsequent-source-abandon-retired')checks++;
+   if(q.action==='admit-source-after-subsequent-abandon'){
+    final++;assert.equal(checks,1);assert.equal(q.abandonedIntentId,x.j[3]);assert.equal(q.preparedIntent,x.freshArgs.preparedIntent);
+    assert.equal(q.abandonWitness,x.approved.approvedWitnessRaw);assert.equal(q.retiredProgress,x.freshArgs.abandoned.approvedRetiredRaw);
+    assert.equal(q.observations,x.args.priorPhysicalRaw);assert.deepEqual(data(x),before);
+   }return q;
+  }});
+  await r.run();assert.deepEqual([checks,final],[2,1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+ }finally{await x.close();}
+});
+test('fresh source admission after subsequent abandon blocks drift or substituted permission before CAS',async()=>{
+ for(const fault of ['archive','history','receipt','owner','deny']){
+  const x=await freshAfterAbandonFixture({noStage:true});try{
+   const w=writes(x);let final=0;
+   const r=admitAfterAbandon(x,{authorizeFixture:async q=>{if(q.action==='admit-source-after-subsequent-abandon'){
+    final++;
+    if(fault==='archive')x.registry.data['abandon-archive'].clear();
+    if(fault==='history')x.registry.data['completion-witness'].clear();
+    if(fault==='receipt')x.db.data['source-receipt'].clear();
+    if(fault==='owner')x.coordinator.revoke(x.args.handle);
+    if(fault==='deny')return {...q};
+   }return q;}});
+   await assert.rejects(r.run());await assert.rejects(r.run());assert.equal(final,1);
+   assert.deepEqual(writes(x),w);assert.equal(x.registry.data['source-intent'].size,0);
+  }finally{await x.close();}
+ }
+});
+test('fresh source admission after subsequent abandon rolls back both ADD faults without retry',async()=>{
+ for(const name of ['source-intent','unresolved-index']){
+  const x=await freshAfterAbandonFixture();try{
+   const before=data(x),w=writes(x);
+   x.registry.rejectWrite=(n,m)=>n===name&&m==='add';
+   const r=admitAfterAbandon(x);await assert.rejects(r.run());x.registry.rejectWrite=null;
+   await assert.rejects(r.run());await assert.rejects(admitAfterAbandon(x).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('fresh source admission after subsequent abandon late owner loss keeps exact reservation and denies retry',async()=>{
+ const x=await freshAfterAbandonFixture();try{
+  const before=data(x),w=writes(x);
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(admitAfterAbandon(x).run());x.registry.afterWrite=null;
+  assert.equal(x.registry.data['source-intent'].get(x.freshJ[3]),x.freshArgs.preparedIntent);
+  assert.equal(x.registry.data['unresolved-index'].size,1);
+  assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  await x.close();const fresh=await x.coordinator.acquire(x.args.profile);
+  try{
+   const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+   await assert.rejects(admitAfterAbandon(x,session).run());assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.coordinator.close(fresh);}
+ }finally{x.registry.afterWrite=null;await x.close();}
+});
+test('fresh source admission after subsequent abandon denies mismatched binding and missing independent retired approval',async()=>{
+ const x=await freshAfterAbandonFixture();try{
+  const before=data(x),w=writes(x),j=[...x.freshJ];j[16]=U(999);
+  await assert.rejects(async()=>admitAfterAbandon(x,{preparedIntent:JSON.stringify(j),expectedBinding:j.slice(6,17)}).run());
+  await assert.rejects(async()=>admitAfterAbandon(x,{abandoned:{...x.freshArgs.abandoned,approvedRetiredRaw:undefined}}).run());
+  await assert.rejects(async()=>admitAfterAbandon(x,{abandoned:{...x.freshArgs.abandoned,approvedRetiredRaw:edit(x.freshArgs.abandoned.approvedRetiredRaw,a=>a[4]=U(999))}}).run());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
  }finally{await x.close();}
 });

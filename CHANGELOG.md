@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.8 (synthetische kandidaat): afzonderlijk geautoriseerde nieuwe prepared bronoperatie na exact bewezen vervolgannulering; behoud archief, historie en kluis, geen promotie. CI nog vereist.
+
 - H1 M-H1d.7f.7 (synthetische kandidaat): archiveer uitsluitend positief bewezen no-stage vervolgannulering, atomaire vrijgave van eigen index met behoud historie en afzonderlijke readback. CI nog vereist.
 
 - H1 M-H1d.7f.6 (synthetische kandidaat): archiveer exacte beëindigde vervolgannulering na deleted ACK, atomaire vrijgave van uitsluitend eigen index, behoud historie en afzonderlijke readback. CI nog vereist.

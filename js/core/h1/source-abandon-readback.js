@@ -5,7 +5,7 @@ import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
-import {createSourceObservationReader,createSubsequentSourceObservationReader,createSourceAbandonStageAccess,createSubsequentSourceAbandonStageAccess} from './source-vault-transaction.js';
+import {createSourceObservationReader,createSubsequentSourceObservationReader,createSourceAbandonStageAccess,createSubsequentSourceAbandonStageAccess,createSourcePriorObservationReader} from './source-vault-transaction.js';
 import {createLocalSourceCancelAuthorityReadback} from './source-cancel-authority.js';
 import {createSourceCancelRecoveryEvidence} from './source-cancel-recovery-evidence.js';
 const baseStores=['abandon-progress','abandon-witness','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
@@ -289,4 +289,96 @@ function createReadback(args,mode){
   }finally{if(removing)removalClaims.delete(claim);if(acknowledging)ackClaims.delete(claim);if(retiring)retireClaims.delete(claim);}
  }
  return Object.freeze(removing||acknowledging||retiring?{run}:{inspect:run});
+}
+
+// Bounded synthetic admission after exactly one verified subsequent abandon.
+// Not a general archive reader, source handle, or continuation capability.
+const freshAdmissionClaims=new Set(),freshAdmissionAttempts=new WeakMap();
+export function createSourceAdmissionAfterSubsequentAbandon(args){
+ const {db,vaultDb,profile,profiles,coordinator,handle,epoch,preparedIntent,authorizeFixture}=args;
+ const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
+ const live=()=>{coordinator.assertCurrent(handle,epoch);if(coordinator.inspect(handle).profile!==p)fail();};
+ live();
+ if(args.archiveFixture!==true||args.completionRegistry!==true||typeof authorizeFixture!=='function'||
+  args.positiveInitialCursorAbsence!==false||!args.abandoned||typeof args.abandoned!=='object'||
+  args.subsequentAbandonInspection!==undefined||args.subsequentAbandonArchiveInspection!==undefined)fail();
+ const common={...args,profiles:Object.freeze([...profiles]),expectedBinding:Object.freeze([...args.expectedBinding])};
+ const old={...args.abandoned,db,vaultDb,profile:p,profiles:common.profiles,coordinator,handle,epoch,
+  archiveFixture:true,completionRegistry:true,authorizeFixture};
+ const j=parse(preparedIntent,27),b=parse(old.preparedIntent,27),t=parse(old.terminalIntent,27);
+ const witness=parse(old.approvedWitnessRaw,11),g=parse(old.approvedProgressRaw,8),r=parse(old.approvedRetiredRaw,8);
+ if(j[26]!=='prepared'||b[26]!=='prepared'||!eq(j.slice(6,15),b.slice(6,15))||
+  j[16]!==b[16]||j[17]!==b[17]||!eq(j.slice(19,22),b.slice(19,22))||
+  common.priorCursorRaw!==old.priorCursorRaw||common.expectedScopeAnchor!==old.expectedScopeAnchor||
+  common.expectedVaultAnchor!==old.expectedVaultAnchor||old.positiveInitialCursorAbsence!==false)fail();
+ const noStage=witness[10]?.[0]?.[5]===null;
+ const retiredReadback=noStage?createSubsequentSourceAbandonNoStageRetiredReadback:createSubsequentSourceAbandonRetiredReadback;
+ const oldIds=new Set([...b,...t,g[4],r[4]]);
+ if(!noStage){oldIds.add(parse(old.approvedDeleteIntentRaw,8)[4]);oldIds.add(parse(old.approvedDeletedRaw,8)[4]);}
+ const allocated=[j[3],j[4],j[5],j[18],...(j[25]==='changed'?[j[22],j[23]]:[])];
+ if(new Set(allocated).size!==allocated.length||allocated.some(v=>oldIds.has(v)))fail();
+ const stores=['abandon-archive',...baseStores];
+ const historical=JSON.parse(old.priorRegistryRaw);
+ const before=Object.fromEntries(stores.map(n=>[n,n==='abandon-archive'?[[b[3],old.terminalIntent]]:
+  n==='abandon-witness'?[[b[3],old.approvedWitnessRaw]]:n==='abandon-progress'?[[b[3],old.approvedRetiredRaw]]:historical[n]]));
+ const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p);
+ const after={...before,'source-intent':[[plan.intentId,preparedIntent]],'unresolved-index':plan.rows};
+ function checkDb(){if(!db||db.name!==registryName||db.version!==1||!eq(Array.from(db.objectStoreNames),stores))fail();}
+ checkDb();
+ async function read(write=false){
+  live();checkDb();
+  const tx=db.transaction(stores,write?'readwrite':'readonly',write?{durability:'strict'}:undefined);
+  const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error('H1-opname afgebroken.'));});done.catch(()=>{});
+  const abort=()=>{try{tx.abort();}catch{}};
+  owner.signal.addEventListener('abort',abort,{once:true});
+  try{
+   live();
+   const s=Object.fromEntries(stores.map(n=>[n,tx.objectStore(n)]));
+   if(Object.values(s).some(v=>v.keyPath!==null||v.autoIncrement))fail();
+   const rows=Object.fromEntries(await Promise.all(stores.map(async n=>{
+    const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
+    if(keys.length!==values.length||keys.length>256||keys.some(k=>n==='scope-anchor'?(!Array.isArray(k)||k.length!==3||k.some(v=>typeof v!=='string')):typeof k!=='string')||
+     values.some(v=>typeof v!=='string')||new Set(keys.map(k=>JSON.stringify(k))).size!==keys.length)fail();
+    return [n,keys.map((k,i)=>[k,values[i]]).sort(([a],[b])=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0)];
+   })));
+   if(write){
+    if(!eq(rows,before))fail();live();
+    await Promise.all([req(s['source-intent'].add(preparedIntent,plan.intentId)),...plan.rows.map(([id,raw])=>req(s['unresolved-index'].add(raw,id)))]);
+   }
+   await done;live();checkDb();return rows;
+  }catch(e){abort();await done.catch(()=>{});throw e;}finally{owner.signal.removeEventListener('abort',abort);}
+ }
+ let consumed=false;
+ return Object.freeze({async run(){
+  if(consumed||freshAdmissionClaims.has(plan.intentId))fail();consumed=true;live();
+  freshAdmissionClaims.add(plan.intentId);
+  try{
+   let used=freshAdmissionAttempts.get(db);if(!used){used=new Set();freshAdmissionAttempts.set(db,used);}
+   if(used.has(plan.intentId))fail();used.add(plan.intentId);
+   const validator=await createSubsequentSourceAdmission({...common,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true});
+   const physical=await createSourcePriorObservationReader({...common,db:vaultDb});
+   async function check(){
+    if(!eq(await read(),before))fail();
+    const result=await retiredReadback(old).inspect();
+    if(result.status!==(noStage?'subsequent-source-abandon-no-stage-retired-readback':'subsequent-source-abandon-retired-readback')||
+     result.witnessDigest!==await hash(old.approvedWitnessRaw))fail();
+    const actual=await physical();
+    if(actual!==old.priorPhysicalRaw)fail();
+    await validator.verifyPrior(old.priorRegistryRaw,actual);
+    if(!eq(await read(),before)||await physical()!==actual)fail();live();
+    return actual;
+   }
+   const actual=await check();
+   const request=Object.freeze({action:'admit-source-after-subsequent-abandon',epoch,intentId:plan.intentId,
+    abandonedIntentId:b[3],abandonedTerminal:old.terminalIntent,abandonWitness:old.approvedWitnessRaw,
+    retiredProgress:old.approvedRetiredRaw,preparedIntent,binding:common.expectedBinding,
+    priorCursorRaw:common.priorCursorRaw,expectedScopeAnchor:common.expectedScopeAnchor,expectedVaultAnchor:common.expectedVaultAnchor,
+    registry:JSON.stringify(before),observations:actual});
+   if(await authorizeFixture(request)!==request)fail();live();
+   if(await check()!==actual)fail();
+   await read(true);
+   if(!eq(await read(),after)||await physical()!==actual)fail();live();
+   return Object.freeze({status:'source-prepared-after-subsequent-abandon',intentId:plan.intentId,intent:preparedIntent});
+  }finally{freshAdmissionClaims.delete(plan.intentId);}
+ }});
 }
