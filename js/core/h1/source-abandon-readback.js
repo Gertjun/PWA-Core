@@ -34,8 +34,11 @@ export function createFirstSourceAbandonDeletedAck(args){return createReadback(a
 export function createFirstSourceAbandonDeletedReadback(args){return createReadback(args,'deleted');}
 export function createFirstSourceAbandonRetirement(args){return createReadback(args,'retire');}
 export function createFirstSourceAbandonRetiredReadback(args){return createReadback(args,'retired');}
+export function createFirstSourceAbandonNoStageRetirement(args){return createReadback(args,'retire-no-stage');}
+export function createFirstSourceAbandonNoStageRetiredReadback(args){return createReadback(args,'retired-no-stage');}
 function createReadback(args,mode){
- const retiring=mode==='retire',retired=mode==='retired',archival=retiring||retired;
+ const noStage=mode==='retire-no-stage'||mode==='retired-no-stage';
+ const retiring=mode==='retire'||mode==='retire-no-stage',retired=mode==='retired'||mode==='retired-no-stage',archival=retiring||retired;
  if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
  // This is a preprovisioned synthetic inventory only. All other paths
  // retain their exact prior inventory and deny admission here.
@@ -53,11 +56,14 @@ function createReadback(args,mode){
  const empty=Object.fromEntries(stores.map(n=>[n,[]]));
  const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p),intentId=plan.intentId;
  const j=parse(preparedIntent,27),a=parse(terminalIntent,27),progress=parse(approvedProgressRaw,8);
- const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained',removing=mode==='remove-stage';
- const acknowledging=mode==='ack-deleted',deleted=mode==='deleted'||archival;
+ const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained'&&!noStage,removing=mode==='remove-stage';
+ const acknowledging=mode==='ack-deleted',deleted=mode==='deleted'||(archival&&!noStage);
  const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw,approvedDeletedRaw=args.approvedDeletedRaw;
  const next=deleteIntent?parse(approvedDeleteIntentRaw,8):null;
  const stageRow=originalWitness[10]?.[0];
+ if(noStage&&(approvedDeleteIntentRaw!==undefined||approvedDeletedRaw!==undefined||terminalIntent!==preparedIntent||a[26]!=='prepared'||
+  !['changed','no-change'].includes(j[25])||!Array.isArray(originalWitness[10])||originalWitness[10].length!==1||
+  !Array.isArray(stageRow)||stageRow.length!==13||stageRow[5]!==null||!eq(progress[7],[])||progress[6]!=='prepared'))fail();
  if(deleteIntent){
   if(j[25]!=='changed'||!Array.isArray(originalWitness[10])||originalWitness[10].length!==1||
    !Array.isArray(stageRow)||stageRow.length!==13||typeof stageRow[5]!=='string'||!/^[0-9a-f]{64}$/.test(stageRow[5])||stageRow[5].length!==64||
@@ -75,12 +81,14 @@ function createReadback(args,mode){
   if(JSON.stringify(n)!==approvedDeletedRaw)fail();
  }
  const approvedRetiredRaw=args.approvedRetiredRaw;
+ const retirementBase=noStage?progress:d;
+ const retirementBaseRaw=noStage?approvedProgressRaw:approvedDeletedRaw;
  const validRetired=raw=>{
   const t=parse(raw,8);
-  if(typeof t[4]!=='string'||t[4].length!==36||!uuid.test(t[4])||j.includes(t[4])||a.includes(t[4])||[progress[4],next[4],d[4]].includes(t[4]))fail();
-  const n=structuredClone(d);n[4]=t[4];n[6]='retired';if(JSON.stringify(n)!==raw)fail();
+  if(typeof t[4]!=='string'||t[4].length!==36||!uuid.test(t[4])||j.includes(t[4])||a.includes(t[4])||[progress[4],next?.[4],d?.[4]].includes(t[4]))fail();
+  const n=structuredClone(retirementBase);n[4]=t[4];n[6]='retired';if(JSON.stringify(n)!==raw)fail();
  };
- if(archival&&(!eq(plan.rows.map(r=>r[0]),[j[10]])||d[7].some(r=>r[3]!=='deleted')))fail();
+ if(archival&&(!eq(plan.rows.map(r=>r[0]),[j[10]])||retirementBase[7].some(r=>r[3]!=='deleted')))fail();
  if(retired)validRetired(approvedRetiredRaw);
  let expected={...empty,'abandon-progress':[[intentId,deleted?approvedDeletedRaw:deleteIntent?approvedDeleteIntentRaw:approvedProgressRaw]],'abandon-witness':[[intentId,approvedWitnessRaw]],
   'source-intent':[[intentId,terminalIntent]],'unresolved-index':plan.rows};
@@ -134,7 +142,7 @@ function createReadback(args,mode){
   if(retiring){
    if(retireClaims.has(claim))fail();
    let used=retireAttempts.get(db);if(!used){used=new Set();retireAttempts.set(db,used);}
-   const key=JSON.stringify([intentId,approvedDeletedRaw]);
+   const key=JSON.stringify([intentId,retirementBaseRaw]);
    if(used.has(key))fail();used.add(key);retireClaims.add(claim);
   }
   try{
@@ -158,7 +166,7 @@ function createReadback(args,mode){
    live();
    if(!eq(await read(),expected))fail();
    const fact=await physical();
-   if(![0,1].includes(fact.fact)||((acknowledging||deleted)&&fact.fact!==0))fail();
+   if(![0,1].includes(fact.fact)||((acknowledging||deleted||noStage)&&fact.fact!==0))fail();
    // A missing formerly retained stage is legal only with the exact
    // separately approved delete-intent progress. Inspect actual fact 0
    // against the original prepared plan, never against invented bytes.
@@ -199,14 +207,15 @@ function createReadback(args,mode){
   }
   let nextRetiredRaw;
   if(retiring){
-   const t=structuredClone(d);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
+   const t=structuredClone(retirementBase);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
    nextRetiredRaw=JSON.stringify(t);validRetired(nextRetiredRaw);
   }
-  const request=Object.freeze({action:retiring?'retire-first-source-abandon':retired?'readback-first-source-abandon-retired':acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  const request=Object.freeze({action:retiring?(noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
    ...(deleteIntent?{deleteIntentProgress:approvedDeleteIntentRaw,stagePresent:before.fact===1}:{}),
    ...(acknowledging?{nextDeletedProgress:nextDeletedRaw}:deleted?{deletedProgress:approvedDeletedRaw}:{}),
+   ...(noStage?{stagePresent:false,positiveNoStage:true}:{}),
    ...(archival?{archiveKey:intentId,archiveRaw:terminalIntent,archiveDigest:terminalDigest,
     ...(retiring?{nextRetiredProgress:nextRetiredRaw}:{retiredProgress:approvedRetiredRaw})}:{})});
   if(await approve(request)!==request)fail();
@@ -236,9 +245,9 @@ function createReadback(args,mode){
    await read(nextRetiredRaw);
    expected=archived(nextRetiredRaw);
    if(!eq(await check(),before))fail();live();
-   return Object.freeze({status:'source-abandon-retired',witnessDigest,progress:nextRetiredRaw});
+   return Object.freeze({status:noStage?'source-abandon-no-stage-retired':'source-abandon-retired',witnessDigest,progress:nextRetiredRaw});
   }
-  if(retired)return Object.freeze({status:'source-abandon-retired-readback',witnessDigest});
+  if(retired)return Object.freeze({status:noStage?'source-abandon-no-stage-retired-readback':'source-abandon-retired-readback',witnessDigest});
   if(deleted)return Object.freeze({status:'source-abandon-deleted-readback',witnessDigest});
   // Readback only; absence is observed, not a durable deletion ACK.
   return Object.freeze({status:deleteIntent?(before.fact===1?'source-abandon-delete-intent-stage-retained':'source-abandon-delete-intent-stage-absent'):'source-abandon-readback-retained',witnessDigest});
