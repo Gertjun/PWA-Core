@@ -28,6 +28,12 @@ export async function createSourceObservationReader(args){return createSourcePhy
 // Subsequent paths require exact previously validated receipt inventory.
 // These internal primitives are not independent durable admission authority.
 export async function createSubsequentSourceVaultTransaction(args){return createSourcePhysical(args,false,true);}
+// Internal synthetic commit-only route. The caller must independently verify
+// the approved committing intent and the complete archive before permitting it.
+export async function createSubsequentSourcePreparedPromotion(args){
+ const transaction=await createSourcePhysical(args,false,true,true);
+ return Object.freeze({commit:transaction.commit});
+}
 export async function createSubsequentSourceObservationReader(args){return createSourcePhysical(args,true,true);}
 // Read-only full retained source inventory for subsequent admission.
 export async function createSourcePriorObservationReader(args){return createSourcePhysical(args,'prior-source');}
@@ -38,7 +44,7 @@ export async function createSourceAbandonStageAccess(args){return createSourcePh
 export async function createSubsequentSourceAbandonStageAccess(args){return createSourcePhysical(args,'abandon-stage',true);}
 export async function createSubsequentSourceRetirementAccess(args){return createSourcePhysical(args,'retirement',true);}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
- priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false){
+ priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false,resumeStage=false){
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||p.required.length!==1||(!readOnly&&typeof authorizeFixture!=='function'))fail();
@@ -195,10 +201,11 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
  };
  // Verify exact physical prestate and original cursor digest before issuing
  // any synthetic capability; no hash awaits inside IDB write transactions.
- const initial=await observe(0),start=await inspector.inspect(preparedIntent,initial,globalThis.crypto.randomUUID());
- if(start.status!==(changed?'blocked-storage-step':'source-intent-only-proposal'))fail();
+ const existingStage=resumeStage&&changed;
+ const initial=await observe(existingStage?1:0),start=await inspector.inspect(preparedIntent,initial,globalThis.crypto.randomUUID());
+ if(start.status!==(changed&&!existingStage?'blocked-storage-step':'source-intent-only-proposal'))fail();
  coordinator.assertCurrent(handle,epoch);
- let attemptedStage=false,attemptedCommit=false,stagedHere=false;
+ let attemptedStage=false,attemptedCommit=false,stagedHere=existingStage;
  async function permit(action,currentIntent,observations){
   const q=Object.freeze({action,intentId:intent,operationId:op,epoch,preparedIntent,currentIntent,
    binding,priorCursorRaw,...(subsequent?{retainedSourceReceiptsRaw}:{}),observations});
@@ -214,7 +221,7 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
   try{return await body();}finally{claims.delete(claim);}
  }
  return Object.freeze({observe,async stage(currentIntent){
-  if(!changed||attemptedStage||attemptedCommit||currentIntent!==preparedIntent)fail();
+  if(resumeStage||!changed||attemptedStage||attemptedCommit||currentIntent!==preparedIntent)fail();
   attemptedStage=true;
   return serial('stage',async()=>{
    const before=await observe(0);
