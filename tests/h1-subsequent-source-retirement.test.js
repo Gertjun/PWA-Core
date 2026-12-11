@@ -5,6 +5,7 @@ import {createFreshSourceWrite,createSubsequentSourceWrite} from '../js/core/h1/
 import {createFirstSourceFinalization,createSubsequentSourceFinalization} from '../js/core/h1/source-finalization.js';
 import {createMixedRetiredHistoryReader,verifyMixedRetiredInventory} from '../js/core/h1/retired-history.js';
 import {createFirstSourceRetirement,createSubsequentSourceRetirement} from '../js/core/h1/source-retirement.js';
+import {createCompletedSourceAllocationReader} from '../js/core/h1/source-completed-allocations.js';
 import {createSubsequentSourceCompletionContext} from '../js/core/h1/source-completion-witness.js';
 import {createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -173,6 +174,138 @@ test('subsequent retirement approval denial or stale prior receipt blocks physic
     return q;
    }});
    await assert.rejects(c.run(g));await assert.rejects(c.run(g));assert.deepEqual(writes(x),w);assert.equal(progress(x),g);
+  }finally{await x.close();}
+ }
+});
+
+async function capturedSourceChain(outcomes=[true,false,true]){
+ const x=await physical(outcomes[0],true),registry=new Db(registryName,stores);
+ const args=()=>({...x.args(),db:registry,vaultDb:x.db,completionRegistry:true,firstScope:true,firstVault:true,mode:'fresh'});
+ const fixture={...x,registry,args},captures=[];
+ try{
+  for(const [index,changed] of outcomes.entries()){
+   const a=index===0?args():await next(fixture,changed,600+index*100);
+   const id=JSON.parse(a.preparedIntent)[3];
+   const acknowledgements=[],progressTrail=[];
+   const c=capture(a,fixture,async q=>{
+    if(q.action==='source-intent-ack')acknowledgements.push([q.nextIntent,q.observations]);
+    return q;
+   });
+   const writer=index===0?createFreshSourceWrite:createSubsequentSourceWrite;
+   const finalize=index===0?createFirstSourceFinalization:createSubsequentSourceFinalization;
+   const retire=index===0?createFirstSourceRetirement:createSubsequentSourceRetirement;
+   const end=await writer(c.args).run();
+   const finalArgs={...c.recovery(),terminalIntent:end.intent,mode:'fresh'};
+   const q=await (await finalize(finalArgs)).run();
+   progressTrail.push(progress(fixture,id));
+   for(let i=0;i<(changed?7:1);i++){
+    const step=await (await retire({...finalArgs,expectedWitnessDigest:q.witnessDigest})).run(progress(fixture,id));
+    if(step.status!=='remove-artifact')progressTrail.push(step.progress);
+   }
+   captures.push({preparedIntent:a.preparedIntent,baseline:a.baseline,candidate:a.candidate,
+    acknowledgements,progressTrail,priorRegistryRaw:finalArgs.priorRegistryRaw??null,priorPhysicalRaw:finalArgs.priorPhysicalRaw??null});
+  }
+  return {...fixture,captures,allocationArgs:{...args(),completionAllocationFixture:true,
+   approvedRegistryRaw:JSON.stringify(snapshot(fixture)),approvedCapturesRaw:JSON.stringify(captures)}};
+ }catch(error){await x.close();throw error;}
+}
+const allocationReader=(x,patch={})=>createCompletedSourceAllocationReader({...x.allocationArgs,...patch});
+const editAllocations=(x,patch)=>{
+ const captures=JSON.parse(x.allocationArgs.approvedCapturesRaw);
+ patch(captures);
+ return {approvedCapturesRaw:JSON.stringify(captures)};
+};
+
+test('completed source allocation captures cover actual consecutive changed and no-change cycles',async()=>{
+ for(const outcomes of [[true,false,true],[false,true,false]]){
+  const x=await capturedSourceChain(outcomes);try{
+   const before=permanent(x),w=writes(x),reader=allocationReader(x);
+   const result=await reader.inspect();
+   assert.deepEqual(Object.keys(reader),['inspect']);
+   assert.equal(result.status,'completed-source-allocations-verified');
+   assert.equal(result.registryDigest,hash(x.allocationArgs.approvedRegistryRaw));
+   assert.deepEqual(result.entries.map(entry=>entry.outcome),outcomes.map(changed=>changed?'changed':'no-change'));
+   for(const [index,entry] of result.entries.entries()){
+    const capture=x.captures[index],plan=JSON.parse(capture.preparedIntent);
+    const witness=JSON.parse(x.registry.data['completion-witness'].get(plan[3]));
+    const expected=[plan[3],plan[4],plan[5],plan[18],...(outcomes[index]?plan.slice(22,24):[]),
+     ...capture.acknowledgements.map(([intent])=>JSON.parse(intent)[4]),witness[11],witness[12][0][12],
+     ...capture.progressTrail.map(raw=>JSON.parse(raw)[4])];
+    assert.deepEqual(entry.allocatedIds,expected);
+    assert(expected.every(id=>result.excludedAllocatedIds.includes(id)));
+    assert(Object.isFrozen(entry.allocatedIds));
+   }
+   assert.equal(result.excludedAllocatedIds.length,outcomes.reduce((sum,changed)=>sum+(changed?17:10),0));
+   await assert.rejects(reader.inspect());
+   assert.deepEqual(permanent(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+
+test('completed source allocation captures reject an omitted intermediate operation, cursor, or revision',async()=>{
+ const x=await capturedSourceChain();try{
+  const w=writes(x),before=permanent(x);
+  for(const patch of [
+   c=>c.splice(1,1),
+   c=>c[1].acknowledgements.pop(),
+   c=>c[2].progressTrail.splice(2,1),
+   c=>c[1].priorPhysicalRaw=null,
+   c=>{const p=JSON.parse(c[2].priorPhysicalRaw),o=JSON.parse(p.observedRaw);o.cursor=null;p.observedRaw=JSON.stringify(o);c[2].priorPhysicalRaw=JSON.stringify(p);},
+   c=>{const a=c[1].acknowledgements.at(-1),o=JSON.parse(a[1]);o.cursor=null;a[1]=JSON.stringify(o);}
+  ])await assert.rejects(async()=>allocationReader(x,editAllocations(x,patch)).inspect());
+  assert.deepEqual(permanent(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+test('completed source allocation captures reject cross-operation aliases invisible in the final witnesses',async()=>{
+ const x=await capturedSourceChain();try{
+  const w=writes(x),before=permanent(x);
+  for(const alias of ['intermediate-progress','prepared-revision','intermediate-ack']){
+   const patch=editAllocations(x,c=>{
+    const collision=JSON.parse(c[0].progressTrail[2])[4];
+    if(alias==='intermediate-progress'){
+     const p=JSON.parse(c[2].progressTrail[1]);p[4]=collision;c[2].progressTrail[1]=JSON.stringify(p);
+    }else if(alias==='prepared-revision'){
+     const p=JSON.parse(c[2].preparedIntent);p[4]=collision;c[2].preparedIntent=JSON.stringify(p);
+    }else{
+     const p=JSON.parse(c[2].acknowledgements[0][0]);p[4]=collision;c[2].acknowledgements[0][0]=JSON.stringify(p);
+    }
+   });
+   await assert.rejects(allocationReader(x,patch).inspect());
+  }
+  assert.deepEqual(permanent(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+test('completed source allocation captures recompute canonical order, transitions and original witness',async()=>{
+ const x=await capturedSourceChain();try{
+  const w=writes(x),before=permanent(x);
+  for(const patch of [
+   c=>c.reverse(),
+   c=>c[1]=c[0],
+   c=>{const a=c[2].acknowledgements.at(-1),j=JSON.parse(a[0]);j[4]=U(9990);a[0]=JSON.stringify(j);},
+   c=>{const p=JSON.parse(c[2].progressTrail[2]);p[7][0][2][0][3]='retained';c[2].progressTrail[2]=JSON.stringify(p);},
+   c=>{const p=JSON.parse(c[1].priorRegistryRaw);p['completion-progress']=[];c[1].priorRegistryRaw=JSON.stringify(p);},
+  ])await assert.rejects(allocationReader(x,editAllocations(x,patch)).inspect());
+  assert.deepEqual(permanent(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+test('completed source allocation captures bind exact inventory to read permission and reject late races',async()=>{
+ for(const fault of ['deny','registry','owner']){
+  const x=await capturedSourceChain();try{
+   const w=writes(x);let approvals=0;
+   const reader=allocationReader(x,{async authorizeFixture(q){
+    assert.equal(q.action,'verify-completed-source-allocations');approvals++;
+    assert.equal(q.registry,x.allocationArgs.approvedRegistryRaw);
+    assert.equal(q.captures,x.allocationArgs.approvedCapturesRaw);
+    assert.equal(q.epoch,x.allocationArgs.epoch);
+    if(fault==='registry')x.registry.data['completion-progress'].delete(U(400));
+    if(fault==='owner')x.coordinator.revoke(x.allocationArgs.handle);
+    return fault==='deny'?{...q}:q;
+   }});
+   await assert.rejects(reader.inspect());await assert.rejects(reader.inspect());
+   assert.equal(approvals,1);assert.deepEqual(writes(x),w);
   }finally{await x.close();}
  }
 });
