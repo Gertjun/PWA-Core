@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.2 (synthetische kandidaat): afzonderlijke leesgerichte controle van geregistreerde vervolgannulering, exacte historie/cursor/ontvangstbewijzen en verse herstelautoriteit; geen mutatie. CI nog vereist.
+
 - H1 M-H1d.7f.1 correctie A: geef de exacte inventaris expliciet door aan de scanner bij read en CAS; herstel regressie `stores is not defined`, ongewijzigde veiligheidsgrenzen en tests. CI opnieuw vereist.
 
 - H1 M-H1d.7f.1 (synthetische kandidaat): vervolgbronannulering met behoud van eerdere historie, cursor en ontvangstbewijzen; atomaire witness/progress-registratie, geen vrijgave of nieuwe admission. CI nog vereist.
