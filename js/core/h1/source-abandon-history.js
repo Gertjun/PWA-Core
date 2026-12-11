@@ -32,6 +32,39 @@ async function hash(raw){
  return Array.from(h,b=>b.toString(16).padStart(2,'0')).join('');
 }
 function ordered(rows){return [...rows].sort(([a],[b])=>key(a)<key(b)?-1:key(a)>key(b)?1:0);}
+// Exact captured registry progress trail. Physical removal is a separately
+// observed intermediate fact and does not change the progress revision.
+export function verifyArchivedRetirementTrail(trail, removed, initial, changed, validId) {
+  const max = changed ? 6 : 2;
+  if (!Array.isArray(trail) || trail.length < 1 || trail.length > max || trail[0] !== initial ||
+      !Array.isArray(removed) || removed.length !== 2 || removed.some(v => typeof v !== 'boolean')) fail();
+  const projection = JSON.parse(initial), used = new Set([projection[4]]);
+  for (let i = 1; i < trail.length; i++) {
+    const next = JSON.parse(trail[i]);
+    if (!validId(next[4]) || used.has(next[4])) fail();
+    used.add(next[4]);
+    projection[4] = next[4];
+    if (i === max - 1) projection[6] = 'retired';
+    else {
+      projection[6] = 'retiring';
+      projection[7][0][2][Math.floor((i - 1) / 2)][3] = i % 2 ? 'delete-intent' : 'deleted';
+    }
+    if (key(projection) !== trail[i]) fail();
+  }
+  const i = trail.length - 1;
+  if (!changed) {
+    if (!removed.every(Boolean)) fail();
+    return i === 0 ? 'retire' : null;
+  }
+  if (i === 0 && key(removed) === '[false,false]') return 'record-delete-intent';
+  if (i === 1 && !removed[1]) return removed[0] ? 'acknowledge-deletion' : 'remove-artifact';
+  if (i === 2 && key(removed) === '[true,false]') return 'record-delete-intent';
+  if (i === 3 && removed[0]) return removed[1] ? 'acknowledge-deletion' : 'remove-artifact';
+  if (i === 4 && removed.every(Boolean)) return 'retire';
+  if (i === 5 && removed.every(Boolean)) return null;
+  fail();
+}
+
 function priorIdentities(prior,cursorRaw){
  const ids=new Set();
  for(const [,raw] of prior['completion-witness']){
@@ -199,6 +232,7 @@ export function createArchivedSourceAcknowledgedHistoryReader(args,stage,predece
 }
 export function createArchivedSourceFinalizationHistoryReader(args,stage,predecessorIntent,committingIntent,revisions,persisted,retirement){
  if(typeof predecessorIntent!=='string'||typeof committingIntent!=='string'||typeof persisted!=='boolean')fail();
+ if(retirement===undefined?args.retirementFixture!==undefined:args.retirementFixture!==true)fail();
  const finalization=Object.freeze({revisions:Object.freeze({...revisions}),persisted,retirement:retirement===undefined?undefined:structuredClone(retirement)});
  return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true,committingIntent,finalization);
 }
@@ -420,7 +454,8 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
      let readStaged;
      if(retirement!==undefined){
       if(!finalization.persisted||!Array.isArray(retirement.removed)||retirement.removed.length!==2||
-       retirement.removed.some(v=>typeof v!=='boolean')||typeof retirement.progress!=='string')fail();
+       retirement.removed.some(v=>typeof v!=='boolean')||typeof retirement.progress!=='string'||
+        !Array.isArray(retirement.trail)||retirement.trail.at(-1)!==retirement.progress)fail();
       const access=await createSubsequentSourceRetirementAccess(physicalPlan);
       const captured=canonical(retirement.promotionObservation);
       // Original approved promotion is historical evidence, not a new
@@ -481,6 +516,19 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
        'completion-progress':ordered([...expectedActual['completion-progress'],[current[3],proof.progress]]),
        'scope-anchor':[[scope,proof.scopeAnchor]],'vault-anchor':[[vault,proof.vaultAnchor]]};
       if(retirement!==undefined){
+       const original=record(preparedIntent,'h1-source-intent',27);
+       const unavailable=new Set([...original,...excluded,...ids,record(predecessorIntent,'h1-source-intent',27)[4],
+        record(committingIntent,'h1-source-intent',27)[4],current[4]]);
+       id(retirement.previewId);if(unavailable.has(retirement.previewId))fail();unavailable.add(retirement.previewId);
+       const validRevision=v=>typeof v==='string'&&v.length===36&&uuid.test(v)&&!unavailable.has(v);
+       // Also enforce the full progress trail in this reader, not merely in
+       // the outer mutator. The stored completion must match the independent
+       // original G3.5 capture; absent artifacts cannot supply new evidence.
+       const approved=canonical(retirement.approvedFinalizationRaw),ack=canonical(approved.approvedCommitAckRaw);
+       if(approved.acknowledgedIntent!==currentIntent||!eq(approved.revisions,finalization.revisions)||
+        !eq(approved.completion,proof)||ack.acknowledgedIntent!==currentIntent||ack.committingIntent!==committingIntent||
+        ack.promotedObservation!==retirement.promotionObservation)fail();
+       verifyArchivedRetirementTrail(retirement.trail,retirement.removed,proof.progress,hasStage,validRevision);
        const g=record(retirement.progress,'h1-completion-progress',8);
        finalized['completion-progress']=ordered([...expectedActual['completion-progress'],[current[3],retirement.progress]]);
        if(g[6]==='retired'){
@@ -497,7 +545,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     }
     physicalProjection=Object.freeze({activeRevision:observed.activeRevision,activeSnapshotDigest:j[21],
      cursorDigest:j[17],retainedReceiptCount:historic.retainedSourceReceipts.length,
-     physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:!hasStage&&promotionObservation===undefined});
+     physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:stage?.finalization?.retirement?stage.finalization.retirement.removed.every(Boolean):!hasStage&&promotionObservation===undefined});
    }
    if(!eq(await read(),inventory))fail();live();
    const projection=Object.freeze({status:completedAllocations?'archived-source-allocations-verified':reconcile?'archived-source-history-reconciled':
@@ -509,12 +557,13 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
    return {projection,physicalRaw,stageObservation,promotionObservation,completionProjection,committedRegistry:key(inventory)};
   }
   const before=await check(),projection=before.projection;
-  const q=Object.freeze({action:stage?.finalization?'verify-archived-source-finalization':stage?.committingIntent!==undefined?'verify-archived-source-acknowledged':stage?.promoted?'verify-archived-source-promotion':stage?.predecessorIntent!==undefined?'verify-archived-source-committing':stage?'verify-archived-source-stage':completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+  const q=Object.freeze({action:stage?.finalization?.retirement?'verify-archived-source-retirement':stage?.finalization?'verify-archived-source-finalization':stage?.committingIntent!==undefined?'verify-archived-source-acknowledged':stage?.promoted?'verify-archived-source-promotion':stage?.predecessorIntent!==undefined?'verify-archived-source-committing':stage?'verify-archived-source-stage':completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
    approvedArchivesRaw,projection,...(reconcile?{frontierMode:initialOnly?'same':args.frontierMode,physicalRaw:before.physicalRaw}:{}),
    ...(approvedCapturesRaw===undefined?{}:{approvedCapturesRaw}),
    ...(stage?{stageObservation:before.stageObservation}:{}),
    ...(stage?.promoted?{promotionObservation:before.promotionObservation}:{}),
    ...(stage?.finalization?{completionProjection:before.completionProjection}:{}),
+   ...(stage?.finalization?.retirement?{retirement:structuredClone(stage.finalization.retirement),promotionObservationIsHistorical:true}:{}),
    ...(committedPreparedIntent===undefined?{}:{committedRegistry:before.committedRegistry})});
   if(await authorizeFixture(q)!==q)fail();live();
   if(!eq(await check(),before))fail();live();return projection;

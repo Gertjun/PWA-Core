@@ -3843,3 +3843,77 @@ test('archive retirement resolves a lost physical acknowledgement only by exact 
   assert.equal(ack.status,'acknowledge-deletion');
  }finally{if(owner)await x.finalizationArgs.coordinator.close(owner);else await x.close();}
 });
+
+test('archive retirement denies an aliased progress trail in the history reader before permission',async()=>{
+ const x=await verifiedArchiveFinalizationFixture();try{
+  await finalizeArchive(x).run();
+  const initial=JSON.parse(x.approvedFinalizationRaw).completion.progress;
+  const invalid=edit(initial,g=>{g[6]='retiring';g[7][0][2][0][3]='delete-intent';});
+  x.merged.data['completion-progress'].set(x.j[3],invalid);
+  let approvals=0;
+  await assert.rejects(archiveRetirementRead(x,[initial,invalid],[false,false],{async authorizeFixture(q){
+   if(q.action==='verify-archived-source-retirement')approvals++;
+   return q;
+  }}));
+  assert.equal(approvals,0);
+ }finally{await x.close();}
+});
+
+test('archive retirement reads the exact preapproved registry successor after owner loss for changed and no-change',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveFinalizationFixture(changed);let owner;try{
+   await finalizeArchive(x).run();
+   const trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress],removed=[!changed,!changed];
+   const {coordinator,handle,profile}=x.finalizationArgs,writes=[x.merged.writes,x.later.db.writes];
+   let approved;
+   x.merged.afterWrite=()=>coordinator.revoke(handle);
+   await assert.rejects(archiveRetire(x,trail,removed,changed?'record-delete-intent':'retire',{async authorizeFixture(q){
+    if(q.action==='source-retirement-after-verified-archive')approved=q;
+    return q;
+   }}));
+   assert.ok(approved);assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+   x.merged.afterWrite=null;await x.close();
+   owner=await coordinator.acquire(profile);
+   const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+   const nextTrail=JSON.parse(approved.expectedNextTrailRaw),nextRemoved=JSON.parse(approved.expectedNextRemovedRaw);
+   await assert.rejects(archiveRetirementRead(x,trail,removed,session));
+   const observed=await archiveRetirementRead(x,nextTrail,nextRemoved,session);
+   assert.equal(observed.nextAction,changed?'remove-artifact':null);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+  }finally{if(owner)await x.finalizationArgs.coordinator.close(owner);else await x.close();}
+ }
+});
+
+test('archive retirement receipt deletion is separately rollback-safe and retains the durable intent',async()=>{
+ const x=await verifiedArchiveFinalizationFixture();try{
+  await finalizeArchive(x).run();
+  let trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress],removed=[false,false];
+  for(const action of ['record-delete-intent','remove-artifact','acknowledge-deletion','record-delete-intent']){
+   const step=await archiveRetire(x,trail,removed,action);
+   trail=JSON.parse(step.retirementTrailRaw);removed=[...step.removed];
+  }
+  const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+  x.later.db.rejectWrite=store=>store==='receipt';
+  await assert.rejects(archiveRetire(x,trail,removed,'remove-artifact'));
+  assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+  assert.equal((await archiveRetirementRead(x,trail,removed)).nextAction,'remove-artifact');
+  await assert.rejects(archiveRetirementRead(x,trail,[true,true]));
+ }finally{await x.close();}
+});
+
+test('archive retirement rechecks the full inventory after explicit permission',async()=>{
+ const x=await verifiedArchiveFinalizationFixture(false);try{
+  await finalizeArchive(x).run();
+  const trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress],vault=structuredClone(x.later.db.data);
+  const writes=[x.merged.writes,x.later.db.writes];let approvals=0;
+  await assert.rejects(archiveRetire(x,trail,[true,true],'retire',{async authorizeFixture(q){
+   if(q.action==='source-retirement-after-verified-archive'){
+    approvals++;x.merged.data['abandon-archive'].clear();
+   }
+   return q;
+  }}));
+  assert.equal(approvals,1);assert.deepEqual(x.later.db.data,vault);
+  assert.deepEqual([x.merged.writes,x.later.db.writes],writes);
+  assert.ok(x.merged.data['source-intent'].has(x.j[3]));
+ }finally{await x.close();}
+});
