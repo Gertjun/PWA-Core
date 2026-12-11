@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.5 (synthetische kandidaat): bevestig bewezen afwezigheid van tijdelijke opslag van vervolgannulering via exacte progress-CAS en afzonderlijke readback, behoud historie en reserveringen. CI nog vereist.
+
 - H1 M-H1d.7f.4 (synthetische kandidaat): verwijder uitsluitend exacte eigen tijdelijke opslag van vervolgannulering na geregistreerde verwijderintentie, behoud alle historie/cursor en registreer nog geen ACK. CI nog vereist.
 
 - H1 M-H1d.7f.3 (synthetische kandidaat): vervolgannulering met atomaire registratie van verwijderintentie en afzonderlijke readback, behoud historie en kluis; geen fysieke verwijdering of ACK. CI nog vereist.
