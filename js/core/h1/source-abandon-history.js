@@ -4,6 +4,7 @@
 import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
+import {createSubsequentSourceCompletionContext} from './source-completion-witness.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
 import {snapshotDigest} from './snapshot-codec.js';
 import {createSourcePriorObservationReader,createSubsequentSourceObservationReader} from './source-vault-transaction.js';
@@ -192,10 +193,19 @@ export function createArchivedSourcePromotedHistoryReader(args,stage,predecessor
  if(typeof predecessorIntent!=='string')fail();
  return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true);
 }
-function createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,promoted=false){
+export function createArchivedSourceAcknowledgedHistoryReader(args,stage,predecessorIntent,committingIntent){
+ if(typeof predecessorIntent!=='string'||typeof committingIntent!=='string')fail();
+ return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true,committingIntent);
+}
+export function createArchivedSourceFinalizationHistoryReader(args,stage,predecessorIntent,committingIntent,revisions,persisted){
+ if(typeof predecessorIntent!=='string'||typeof committingIntent!=='string'||typeof persisted!=='boolean')fail();
+ const finalization=Object.freeze({revisions:Object.freeze({...revisions}),persisted});
+ return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true,committingIntent,finalization);
+}
+function createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,promoted=false,committingIntent,finalization){
  if(args.completionAllocationFixture!==true||args.frontierMode!=='across'||typeof args.approvedCapturesRaw!=='string')fail();
  const captured=Object.freeze({
-  preparedIntent:stage.preparedIntent,currentIntent:stage.currentIntent,priorCursorRaw:stage.priorCursorRaw,predecessorIntent,promoted,
+  preparedIntent:stage.preparedIntent,currentIntent:stage.currentIntent,priorCursorRaw:stage.priorCursorRaw,predecessorIntent,promoted,committingIntent,finalization,
   expectedBinding:Object.freeze([...stage.expectedBinding]),baseline:structuredClone(stage.baseline),candidate:structuredClone(stage.candidate)
  });
  return createMetadataReader(args,true,true,false,captured.preparedIntent,args.approvedCapturesRaw,captured);
@@ -241,7 +251,8 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
  return Object.freeze({async inspect(){
   if(consumed)fail();consumed=true;live();
   async function check(){
-   const inventory=await read();if(!eq(inventory,expectedActual))fail();
+   const inventory=await read();
+   if(!stage?.finalization?.persisted&&!eq(inventory,expectedActual))fail();
    // Only project the already verified historical part of the full inventory.
    const actual=expected;
    const current=Object.fromEntries(completionStores.map(n=>[n,n==='abandon-progress'?[]:actual[n]]));
@@ -375,7 +386,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     completedAllocations=proof.entries;
     for(const id of originalIds)excluded.add(id);
    }
-   let physicalRaw,physicalProjection,stageObservation,promotionObservation,hasStage=false;
+   let physicalRaw,physicalProjection,stageObservation,promotionObservation,completionProjection,hasStage=false;
    if(reconcile){
     const latest=acrossFrontiers?frontiers.get(chain.length):captures[0];
     const j=record(latest.preparedIntent,'h1-source-intent',27),initial=latest.priorCursorRaw===null;
@@ -399,7 +410,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     if(!acrossFrontiers&&captures.some(c=>!eq(c.baseline,baseline)||c.priorPhysicalRaw!==latest.priorPhysicalRaw))fail();
     const physicalArgs={profile:p,profiles:catalog,coordinator,handle,epoch,db:vaultDb,authorizeFixture};
     if(stage){
-     const {currentIntent,preparedIntent,expectedBinding,priorCursorRaw,candidate,predecessorIntent,promoted}=stage;
+     const {currentIntent,preparedIntent,expectedBinding,priorCursorRaw,candidate,predecessorIntent,promoted,committingIntent,finalization}=stage;
      hasStage=record(preparedIntent,'h1-source-intent',27)[25]==='changed';
      if(predecessorIntent===undefined&&!hasStage)fail();
      if(!eq(stage.baseline,baseline)||priorCursorRaw!==latest.priorCursorRaw)fail();
@@ -420,8 +431,12 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
        if(excluded.has(predecessor[4])||predecessor[26]!=='staged'||
         (await inspector.inspect(preparedIntent,precedingRaw,predecessor[4])).nextIntent!==predecessorIntent)fail();
       }else if(predecessorIntent!==preparedIntent)fail();
-      if(excluded.has(current[4])||current[26]!=='committing'||
-       (await inspector.inspect(predecessorIntent,precedingRaw,current[4])).nextIntent!==currentIntent)fail();
+      const committingRaw=committingIntent??currentIntent;
+      const committing=record(committingRaw,'h1-source-intent',27);
+      if(excluded.has(committing[4])||committing[26]!=='committing'||
+       (await inspector.inspect(predecessorIntent,precedingRaw,committing[4])).nextIntent!==committingRaw)fail();
+      if(committingIntent!==undefined&&(excluded.has(current[4])||current[26]!=='acknowledged'||
+       (await inspector.inspect(committingIntent,firstRead.observedRaw,current[4])).nextIntent!==currentIntent))fail();
      }else if(currentIntent!==preparedIntent){
       if(excluded.has(current[4])||current[26]!=='staged'||
        (await inspector.inspect(preparedIntent,precedingRaw,current[4])).nextIntent!==currentIntent)fail();
@@ -432,6 +447,24 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
      physicalRaw=expectedPhysical;
      stageObservation=precedingRaw;
      if(promoted)promotionObservation=firstRead.observedRaw;
+     if(finalization){
+      const ids=Object.values(finalization.revisions);
+      if(ids.some(v=>excluded.has(v)||[record(predecessorIntent,'h1-source-intent',27)[4],
+       record(committingIntent,'h1-source-intent',27)[4],current[4]].includes(v)))fail();
+      const scope=current.slice(6,9),vault=current[10];
+      const context=await createSubsequentSourceCompletionContext({...physicalArgs,db,vaultDb,baseline,candidate,
+       preparedIntent,expectedBinding,priorCursorRaw,positiveInitialCursorAbsence:false,terminalIntent:currentIntent,
+       priorRegistryRaw:latest.priorRegistryRaw,
+       priorPhysicalRaw:expectedPhysical,expectedScopeAnchor:actual['scope-anchor'][0][1],expectedVaultAnchor:actual['vault-anchor'][0][1],
+       archiveFixture:true,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true});
+      const proof=await context.project(promotionObservation,finalization.revisions);
+      const finalized={...expectedActual,
+       'completion-witness':ordered([...expectedActual['completion-witness'],[current[3],proof.witness]]),
+       'completion-progress':ordered([...expectedActual['completion-progress'],[current[3],proof.progress]]),
+       'scope-anchor':[[scope,proof.scopeAnchor]],'vault-anchor':[[vault,proof.vaultAnchor]]};
+      if(!eq(inventory,finalization.persisted?finalized:expectedActual)||!eq(await readStaged(),firstRead))fail();
+      completionProjection=proof;
+     }
     }else{
      const readPhysical=await createSourcePriorObservationReader({...latest,...physicalArgs});
      physicalRaw=await readPhysical();if(physicalRaw!==expectedPhysical)fail();
@@ -448,15 +481,16 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     ...(acrossFrontiers?{completionCount:chain.length,frontierCount:frontiers.size}:{}),
     ...(completedAllocations?{completedAllocations}:{}),
     ...(reconcile?{physical:physicalProjection}:{})});
-   return {projection,physicalRaw,stageObservation,promotionObservation};
+   return {projection,physicalRaw,stageObservation,promotionObservation,completionProjection,committedRegistry:key(inventory)};
   }
   const before=await check(),projection=before.projection;
-  const q=Object.freeze({action:stage?.promoted?'verify-archived-source-promotion':stage?.predecessorIntent!==undefined?'verify-archived-source-committing':stage?'verify-archived-source-stage':completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+  const q=Object.freeze({action:stage?.finalization?'verify-archived-source-finalization':stage?.committingIntent!==undefined?'verify-archived-source-acknowledged':stage?.promoted?'verify-archived-source-promotion':stage?.predecessorIntent!==undefined?'verify-archived-source-committing':stage?'verify-archived-source-stage':completedCaptures!==undefined?'verify-archived-source-allocations':initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
    approvedArchivesRaw,projection,...(reconcile?{frontierMode:initialOnly?'same':args.frontierMode,physicalRaw:before.physicalRaw}:{}),
    ...(approvedCapturesRaw===undefined?{}:{approvedCapturesRaw}),
    ...(stage?{stageObservation:before.stageObservation}:{}),
    ...(stage?.promoted?{promotionObservation:before.promotionObservation}:{}),
-   ...(committedPreparedIntent===undefined?{}:{committedRegistry:key(expectedActual)})});
+   ...(stage?.finalization?{completionProjection:before.completionProjection}:{}),
+   ...(committedPreparedIntent===undefined?{}:{committedRegistry:before.committedRegistry})});
   if(await authorizeFixture(q)!==q)fail();live();
   if(!eq(await check(),before))fail();live();return projection;
  }});

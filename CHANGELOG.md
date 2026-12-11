@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G3.4–G3.5 (synthetische kandidaat): afzonderlijke registerbevestiging en atomair afsluitbewijs voor een geverifieerde bronverwerking. Het archief, de fysieke gegevens, de intent en de index blijven behouden voor retirement.
+
 - H1 G3.2–G3.3 (synthetische kandidaat): afzonderlijke overgang naar verwerking en fysieke verwerking van goedgekeurde bronplannen met geverifieerd archief. Gewijzigde plannen hergebruiken de eigen klaargezette bytes. Ongewijzigde plannen schrijven alleen bronbewijs en cursor.
 
 - H1 G3.1 (synthetische kandidaat): zet een goedgekeurd gewijzigd bronplan klaar bij een geverifieerd archief, met afzonderlijke bevestiging en terugleescontrole na sessieverlies. De actieve kluis, bestaande receipts en archiefbytes blijven behouden.

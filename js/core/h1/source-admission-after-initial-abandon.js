@@ -3,7 +3,9 @@
 import {createAdmissionValidator} from './admission-index.js';
 import {requireVerifiedProfile, registryName} from './profile.js';
 import {
+  createArchivedSourceAcknowledgedHistoryReader,
   createArchivedSourceCommittingHistoryReader,
+  createArchivedSourceFinalizationHistoryReader,
   createArchivedSourceHistoryAllocationReader,
   createArchivedSourcePromotedHistoryReader,
   createArchivedSourceStagedHistoryReader,
@@ -48,7 +50,7 @@ async function digest(value) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function writeRegistry(db, owner, live, before, plan, preparedIntent, nextIntent) {
+async function writeRegistry(db, owner, live, before, plan, preparedIntent, {nextIntent, completion} = {}) {
   live();
   if (db.name !== registryName || db.version !== 1 || raw(Array.from(db.objectStoreNames)) !== raw(stores)) fail();
   const tx = db.transaction(stores, 'readwrite', {durability: 'strict'});
@@ -76,7 +78,15 @@ async function writeRegistry(db, owner, live, before, plan, preparedIntent, next
       if (expected.some(([key, value]) => indexed.get(raw(key)) !== value)) fail();
     }));
     live();
-    if (nextIntent === undefined) {
+    if (completion) {
+      const intent = JSON.parse(preparedIntent);
+      await Promise.all([
+        request(handles['completion-witness'].add(completion.witness, plan.intentId)),
+        request(handles['completion-progress'].add(completion.progress, plan.intentId)),
+        request(handles['scope-anchor'].put(completion.scopeAnchor, intent.slice(6, 9))),
+        request(handles['vault-anchor'].put(completion.vaultAnchor, intent[10]))
+      ]);
+    } else if (nextIntent === undefined) {
       await Promise.all([
         request(handles['source-intent'].add(preparedIntent, plan.intentId)),
         ...plan.rows.map(([key, value]) => request(handles['unresolved-index'].add(value, key)))
@@ -139,17 +149,38 @@ export function createVerifiedArchiveSourcePromotionReadback(args) {
   return createAdmission(args, true, true, 'promotion-readback');
 }
 
+export function createVerifiedArchiveSourceCommitAcknowledgement(args) {
+  return createAdmission(args, true, true, 'commit-acknowledgement');
+}
+
+export function createVerifiedArchiveSourceCommitAcknowledgementReadback(args) {
+  return createAdmission(args, true, true, 'commit-acknowledgement-readback');
+}
+
+export function createVerifiedArchiveSourceFinalization(args) {
+  return createAdmission(args, true, true, 'finalize');
+}
+
+export function createVerifiedArchiveSourceFinalizationReadback(args) {
+  return createAdmission(args, true, true, 'finalization-readback');
+}
+
 function createAdmission(args, readback, subsequent = false, transition) {
   const promotionReadback = transition === 'promotion-readback';
   const promoting = transition === 'promote' || promotionReadback;
-  const committing = transition === 'committing' || transition === 'committing-readback' || promoting;
+  const confirmationReadback = transition === 'commit-acknowledgement-readback';
+  const finalizationReadback = transition === 'finalization-readback';
+  const finalizing = transition === 'finalize' || finalizationReadback;
+  const confirming = transition === 'commit-acknowledgement' || confirmationReadback || finalizing;
+  const committing = transition === 'committing' || transition === 'committing-readback' || promoting || confirming;
   const staging = committing ? undefined : transition;
   const {db, vaultDb, profile, profiles, coordinator, handle, epoch, preparedIntent,
     approvedRegistryRaw, approvedArchivesRaw, approvedAdmissionRaw, previewId,
     baselineMarkerObservation, generationAnchorRaw, priorHeadRaw, verifiedFirstEnrollment,
     expectedRpId, expectedOrigin, readGenerationFixture, readMarkerFixture, readPreviewFixture,
     verifySourceFixture, authorizeFixture, approvedCapturesRaw, priorCursorRaw, stagedIntentRevision,
-    approvedStageAckRaw, committingIntentRevision, approvedCommittingRaw, approvedPromotionRaw} = args;
+    approvedStageAckRaw, committingIntentRevision, approvedCommittingRaw, approvedPromotionRaw,
+    acknowledgedIntentRevision, approvedCommitAckRaw, finalizationRevisions, approvedFinalizationRaw} = args;
   const p = requireVerifiedProfile(profile);
   const owner = coordinator.inspect(handle);
   function live() {
@@ -168,8 +199,10 @@ function createAdmission(args, readback, subsequent = false, transition) {
         'retainedSourceReceiptsRaw', 'subsequentAbandonInspection', 'subsequentAbandonArchiveInspection',
         'frontierMode'].some(name => args[name] !== undefined) ||
       (readback ? typeof approvedAdmissionRaw !== 'string' : approvedAdmissionRaw !== undefined) ||
-      ((transition === 'committing-readback' || promoting) ? typeof approvedCommittingRaw !== 'string' : approvedCommittingRaw !== undefined) ||
-      (promotionReadback ? typeof approvedPromotionRaw !== 'string' : approvedPromotionRaw !== undefined) ||
+      ((transition === 'committing-readback' || promoting || confirming) ? typeof approvedCommittingRaw !== 'string' : approvedCommittingRaw !== undefined) ||
+      ((promotionReadback || confirming) ? typeof approvedPromotionRaw !== 'string' : approvedPromotionRaw !== undefined) ||
+      ((confirmationReadback || finalizing) ? typeof approvedCommitAckRaw !== 'string' : approvedCommitAckRaw !== undefined) ||
+      (finalizationReadback ? typeof approvedFinalizationRaw !== 'string' : approvedFinalizationRaw !== undefined) ||
       [authorizeFixture, readGenerationFixture, readMarkerFixture, readPreviewFixture, verifySourceFixture]
         .some(callback => typeof callback !== 'function')) fail();
 
@@ -212,6 +245,19 @@ function createAdmission(args, readback, subsequent = false, transition) {
       committingIntentRevision === stagedIntentRevision)) fail();
   if (!committing && committingIntentRevision !== undefined) fail();
   if (promoting && args.promotionFixture !== true) fail();
+  if (confirming ? args.commitAcknowledgementFixture !== true || !validRevision(acknowledgedIntentRevision) ||
+      [stagedIntentRevision, committingIntentRevision].includes(acknowledgedIntentRevision) :
+      acknowledgedIntentRevision !== undefined) fail();
+  let revisions;
+  if (finalizing) {
+    if (args.finalizationFixture !== true || !finalizationRevisions ||
+        raw(Object.keys(finalizationRevisions).sort()) !== raw(['newScopeRevision', 'newVaultRevision', 'progressRevision'])) fail();
+    const {newScopeRevision, newVaultRevision, progressRevision} = finalizationRevisions;
+    revisions = Object.freeze({newScopeRevision, newVaultRevision, progressRevision});
+    const ids = Object.values(revisions);
+    if (new Set(ids).size !== ids.length || ids.some(id => !validRevision(id) ||
+        [stagedIntentRevision, committingIntentRevision, acknowledgedIntentRevision].includes(id))) fail();
+  } else if (finalizationRevisions !== undefined) fail();
   if (needsStageRevision ? !validRevision(stagedIntentRevision) : stagedIntentRevision !== undefined) fail();
   if ((needsStageProof || staging === 'readback') ? typeof approvedStageAckRaw !== 'string' : approvedStageAckRaw !== undefined) fail();
   const inspectHistory = subsequent ? createArchivedSourceHistoryAllocationReader : createInitialArchivedSourceHistoryReader;
@@ -234,7 +280,7 @@ function createAdmission(args, readback, subsequent = false, transition) {
     const sourceRequest = Object.freeze({action: subsequent ? 'verify-subsequent-archive-admission-source' : 'verify-initial-archive-admission-source', epoch, previewRaw,
       binding, candidateDigest: intent[24], outcome: intent[25]});
 
-    async function check(committed, currentIntent, predecessorIntent, promoted = false) {
+    async function check({committed, currentIntent, predecessorIntent, promoted = false, committingIntent, finalized = false}) {
       live();
       const generation = await createLocalSourceCancelAuthorityReadback({
         profile: p, coordinator, handle, epoch, anchorRaw: generationAnchorRaw, priorHeadRaw,
@@ -263,16 +309,23 @@ function createAdmission(args, readback, subsequent = false, transition) {
       };
       const transitionState = {...physicalArgs, currentIntent};
       const readCommitting = promoted ? createArchivedSourcePromotedHistoryReader : createArchivedSourceCommittingHistoryReader;
-      const reader = predecessorIntent !== undefined
-        ? readCommitting(historyArgs, transitionState, predecessorIntent)
-        : currentIntent !== undefined
-          ? createArchivedSourceStagedHistoryReader(historyArgs, transitionState)
-          : inspectHistory(historyArgs, {committedPreparedIntent: committed ? preparedIntent : undefined});
+      let reader;
+      if (finalizing) {
+        reader = createArchivedSourceFinalizationHistoryReader(historyArgs, transitionState, predecessorIntent, committingIntent, revisions, finalized);
+      } else if (committingIntent !== undefined) {
+        reader = createArchivedSourceAcknowledgedHistoryReader(historyArgs, transitionState, predecessorIntent, committingIntent);
+      } else if (predecessorIntent !== undefined) {
+        reader = readCommitting(historyArgs, transitionState, predecessorIntent);
+      } else if (currentIntent !== undefined) {
+        reader = createArchivedSourceStagedHistoryReader(historyArgs, transitionState);
+      } else {
+        reader = inspectHistory(historyArgs, {committedPreparedIntent: committed ? preparedIntent : undefined});
+      }
       const history = await reader.inspect();
-      if ([...allocated, stagedIntentRevision, committingIntentRevision].some(id => history.excludedAllocatedIds.includes(id))) fail();
+      if ([...allocated, stagedIntentRevision, committingIntentRevision, acknowledgedIntentRevision].some(id => history.excludedAllocatedIds.includes(id))) fail();
       live();
       return {physicalRaw: historyRequest.physicalRaw, stageObservation: historyRequest.stageObservation,
-        promotionObservation: historyRequest.promotionObservation};
+        promotionObservation: historyRequest.promotionObservation, completionProjection: historyRequest.completionProjection};
     }
 
     const admissionEvidence = physicalRaw => raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw,
@@ -294,24 +347,79 @@ function createAdmission(args, readback, subsequent = false, transition) {
       const committingIntent = raw(next);
       const committingReadback = transition === 'committing-readback';
 
-      async function verifyCommitting(committed, promoted = false) {
-        const proof = committed
-          ? await check(true, committingIntent, predecessorIntent, promoted)
-          : await check(true, changed ? predecessorIntent : undefined);
+      async function verifyCommitting({committed, promoted = false, acknowledgedIntent, finalized = false}) {
+        const proof = acknowledgedIntent !== undefined
+          ? await check({committed: true, currentIntent: acknowledgedIntent, predecessorIntent, promoted: true, committingIntent, finalized})
+          : committed
+            ? await check({committed: true, currentIntent: committingIntent, predecessorIntent, promoted})
+            : await check({committed: true, currentIntent: changed ? predecessorIntent : undefined});
         if (admissionEvidence(proof.physicalRaw) !== approvedAdmissionRaw) fail();
         const observation = proof.stageObservation ?? JSON.parse(proof.physicalRaw).observedRaw;
         if (changed && raw({approvedAdmissionRaw, stagedIntent: predecessorIntent, stageObservation: observation}) !== approvedStageAckRaw) fail();
         return {...proof, observation};
       }
 
-      const verified = await verifyCommitting(committingReadback || promoting, promotionReadback);
+      const acknowledged = [...next];
+      acknowledged[4] = acknowledgedIntentRevision;
+      acknowledged[26] = 'acknowledged';
+      const acknowledgedIntent = confirming ? raw(acknowledged) : undefined;
+      const verified = await verifyCommitting({
+        committed: committingReadback || promoting || confirming,
+        promoted: promotionReadback || confirming,
+        acknowledgedIntent: confirmationReadback || finalizing ? acknowledgedIntent : undefined,
+        finalized: finalizationReadback
+      });
       const {observation} = verified;
       const inspector = createSourceIntentInspector(physicalArgs);
       const proposal = await inspector.inspect(predecessorIntent, observation, committingIntentRevision);
       if (proposal.status !== 'source-intent-only-proposal' || proposal.nextIntent !== committingIntent) fail();
       const committingRaw = raw({approvedAdmissionRaw, ...(changed ? {approvedStageAckRaw} : {}),
         predecessorIntent, committingIntent, observation});
-      if ((committingReadback || promoting) && committingRaw !== approvedCommittingRaw) fail();
+      if ((committingReadback || promoting || confirming) && committingRaw !== approvedCommittingRaw) fail();
+
+      if (confirming) {
+        if (raw({approvedCommittingRaw, committingIntent, observation}) !== approvedPromotionRaw) fail();
+        const acknowledgement = await inspector.inspect(committingIntent, verified.promotionObservation, acknowledgedIntentRevision);
+        if (acknowledgement.status !== 'source-intent-only-proposal' || acknowledgement.nextIntent !== acknowledgedIntent) fail();
+        const commitAckRaw = raw({approvedPromotionRaw, committingIntent, acknowledgedIntent,
+          promotedObservation: verified.promotionObservation});
+        if (finalizing) {
+          if (commitAckRaw !== approvedCommitAckRaw) fail();
+          const completion = verified.completionProjection;
+          const finalizationRaw = raw({approvedCommitAckRaw, acknowledgedIntent, revisions, completion});
+          if (finalizationReadback) {
+            if (finalizationRaw !== approvedFinalizationRaw) fail();
+          } else {
+            consumeRegistryTransition(db, finalizationRaw);
+          }
+          const approval = Object.freeze({action: finalizationReadback
+            ? 'readback-source-finalization-after-verified-archive' : 'finalize-source-after-verified-archive', epoch, finalizationRaw});
+          if (await authorizeFixture(approval) !== approval ||
+              raw(await verifyCommitting({committed: true, acknowledgedIntent, finalized: finalizationReadback})) !== raw(verified)) fail();
+          if (!finalizationReadback) {
+            await writeRegistry(db, owner, live, registryWith(acknowledgedIntent), plan, preparedIntent, {completion});
+            if (raw(await verifyCommitting({committed: true, acknowledgedIntent, finalized: true})) !== raw(verified)) fail();
+          }
+          return Object.freeze({status: finalizationReadback ? 'source-finalization-readback-after-verified-archive' :
+            'source-finalized-after-verified-archive', intentId: plan.intentId, witnessDigest: completion.witnessDigest});
+        }
+
+        if (confirmationReadback) {
+          if (commitAckRaw !== approvedCommitAckRaw) fail();
+        } else {
+          consumeRegistryTransition(db, acknowledgedIntent);
+        }
+        const approval = Object.freeze({action: confirmationReadback
+          ? 'readback-source-commit-acknowledgement' : 'acknowledge-source-commit-after-verified-archive', epoch, commitAckRaw});
+        if (await authorizeFixture(approval) !== approval ||
+            raw(await verifyCommitting({committed: true, promoted: true, acknowledgedIntent: confirmationReadback ? acknowledgedIntent : undefined})) !== raw(verified)) fail();
+        if (!confirmationReadback) {
+          await writeRegistry(db, owner, live, registryWith(committingIntent), plan, preparedIntent, {nextIntent: acknowledgedIntent});
+          if (raw(await verifyCommitting({committed: true, acknowledgedIntent})) !== raw(verified)) fail();
+        }
+        return Object.freeze({status: confirmationReadback ? 'source-commit-acknowledgement-readback' :
+          'source-commit-acknowledged-after-verified-archive', intentId: plan.intentId, intent: acknowledgedIntent});
+      }
 
       if (promoting) {
         const promotionRaw = raw({approvedCommittingRaw, committingIntent, observation});
@@ -320,7 +428,7 @@ function createAdmission(args, readback, subsequent = false, transition) {
           const approval = Object.freeze({action: 'readback-source-promotion-after-verified-archive', epoch,
             promotionRaw, promotedObservation: verified.promotionObservation});
           if (await authorizeFixture(approval) !== approval ||
-              raw(await verifyCommitting(true, true)) !== raw(verified)) fail();
+              raw(await verifyCommitting({committed: true, promoted: true})) !== raw(verified)) fail();
         } else {
           const retainedSourceReceiptsRaw = raw(JSON.parse(verified.physicalRaw).retainedSourceReceipts);
           const physical = await createSubsequentSourcePreparedPromotion({...physicalArgs, retainedSourceReceiptsRaw,
@@ -329,12 +437,12 @@ function createAdmission(args, readback, subsequent = false, transition) {
                   challenge.observations !== observation) fail();
               const approval = Object.freeze({action: 'promote-source-after-verified-archive', epoch, promotionRaw});
               if (await authorizeFixture(approval) !== approval ||
-                  raw(await verifyCommitting(true)) !== raw(verified)) fail();
+                  raw(await verifyCommitting({committed: true})) !== raw(verified)) fail();
               return challenge;
             }
           });
           await physical.commit(committingIntent);
-          const after = await verifyCommitting(true, true);
+          const after = await verifyCommitting({committed: true, promoted: true});
           if (after.observation !== observation || after.physicalRaw !== verified.physicalRaw) fail();
         }
         return Object.freeze({status: promotionReadback ? 'source-promotion-readback-after-verified-archive' :
@@ -345,10 +453,10 @@ function createAdmission(args, readback, subsequent = false, transition) {
       const approval = Object.freeze({action: committingReadback
         ? 'readback-source-committing-after-verified-archive' : 'begin-source-commit-after-verified-archive', epoch, committingRaw});
       if (await authorizeFixture(approval) !== approval ||
-          (await verifyCommitting(committingReadback)).observation !== observation) fail();
+          (await verifyCommitting({committed: committingReadback})).observation !== observation) fail();
       if (!committingReadback) {
-        await writeRegistry(db, owner, live, registryWith(predecessorIntent), plan, preparedIntent, committingIntent);
-        if ((await verifyCommitting(true)).observation !== observation) fail();
+        await writeRegistry(db, owner, live, registryWith(predecessorIntent), plan, preparedIntent, {nextIntent: committingIntent});
+        if ((await verifyCommitting({committed: true})).observation !== observation) fail();
       }
       return Object.freeze({status: committingReadback ? 'source-committing-readback-after-verified-archive' :
         'source-committing-after-verified-archive', intentId: plan.intentId, intent: committingIntent});
@@ -356,7 +464,7 @@ function createAdmission(args, readback, subsequent = false, transition) {
 
     if (staging) {
       async function verifyStage(stagedCurrent) {
-        const proof = await check(true, stagedCurrent);
+        const proof = await check({committed: true, currentIntent: stagedCurrent});
         if (admissionEvidence(proof.physicalRaw) !== approvedAdmissionRaw) fail();
         return proof;
       }
@@ -401,26 +509,26 @@ function createAdmission(args, readback, subsequent = false, transition) {
       if (await authorizeFixture(approval) !== approval ||
           (await verifyStage(current)).stageObservation !== verified.stageObservation) fail();
       if (!ackReadback) {
-        await writeRegistry(db, owner, live, registryWith(preparedIntent), plan, preparedIntent, stagedIntent);
+        await writeRegistry(db, owner, live, registryWith(preparedIntent), plan, preparedIntent, {nextIntent: stagedIntent});
         if ((await verifyStage(stagedIntent)).stageObservation !== verified.stageObservation) fail();
       }
       return Object.freeze({status: ackReadback ? 'source-stage-acknowledgement-readback' :
         'source-stage-acknowledged-after-verified-archive', intentId: plan.intentId, intent: stagedIntent});
     }
 
-    const {physicalRaw} = await check(readback);
+    const {physicalRaw} = await check({committed: readback});
     const admissionRaw = admissionEvidence(physicalRaw);
     const action = (readback ? 'readback-source-admission-after-' : 'admit-source-after-') + mode;
     if (readback && admissionRaw !== approvedAdmissionRaw) fail();
     const approval = Object.freeze({action, epoch, admissionRaw});
-    if (await authorizeFixture(approval) !== approval || (await check(readback)).physicalRaw !== physicalRaw) fail();
+    if (await authorizeFixture(approval) !== approval || (await check({committed: readback})).physicalRaw !== physicalRaw) fail();
     if (!readback) {
       await writeRegistry(db, owner, live, before, plan, preparedIntent);
-      if ((await check(true)).physicalRaw !== physicalRaw) fail();
+      if ((await check({committed: true})).physicalRaw !== physicalRaw) fail();
     }
     return Object.freeze({status: 'source-prepared-after-' + mode + (readback ? '-readback' : ''),
       intentId: plan.intentId, intent: preparedIntent});
   }
-  return Object.freeze(transition === 'readback' || transition === 'committing-readback' || promotionReadback || (!transition && readback)
+  return Object.freeze(transition === 'readback' || transition === 'committing-readback' || promotionReadback || confirmationReadback || finalizationReadback || (!transition && readback)
     ? {inspect: run} : {run});
 }

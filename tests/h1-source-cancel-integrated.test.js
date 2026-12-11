@@ -5,7 +5,7 @@ import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceC
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader,createArchivedSourceHistoryAllocationReader} from '../js/core/h1/source-abandon-history.js';
-import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback,createVerifiedArchiveSourceStage,createVerifiedArchiveStageAcknowledgement,createVerifiedArchiveStageAcknowledgementReadback,createVerifiedArchiveSourceCommitting,createVerifiedArchiveSourceCommittingReadback,createVerifiedArchiveSourcePromotion,createVerifiedArchiveSourcePromotionReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
+import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback,createVerifiedArchiveSourceStage,createVerifiedArchiveStageAcknowledgement,createVerifiedArchiveStageAcknowledgementReadback,createVerifiedArchiveSourceCommitting,createVerifiedArchiveSourceCommittingReadback,createVerifiedArchiveSourcePromotion,createVerifiedArchiveSourcePromotionReadback,createVerifiedArchiveSourceCommitAcknowledgement,createVerifiedArchiveSourceCommitAcknowledgementReadback,createVerifiedArchiveSourceFinalization,createVerifiedArchiveSourceFinalizationReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -3542,5 +3542,219 @@ test('verified archive promotion only reads an uncertain committed outcome after
    assert.equal(approvals,1);
    assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0],writes[1]+1]);
   }finally{if(owner)await x.promotionArgs.coordinator.close(owner);else await x.close();}
+ }
+});
+
+async function verifiedArchiveCommitAckFixture(changed=true,{promote=true}={}){
+ const x=await verifiedArchivePromotionFixture(changed);
+ try{
+  if(promote)await promoteArchive(x).run();
+  let approvedCommitAckRaw;
+  return {...x,get approvedCommitAckRaw(){return approvedCommitAckRaw;},commitAckArgs:{
+   ...x.promotionArgs,commitAcknowledgementFixture:true,acknowledgedIntentRevision:U(nextVerifiedArchivePreview++),
+   approvedPromotionRaw:x.promotionRaw,
+   async authorizeFixture(q){
+    if(q.action==='acknowledge-source-commit-after-verified-archive')approvedCommitAckRaw=q.commitAckRaw;
+    return q;
+   }
+  }};
+ }catch(error){await x.close();throw error;}
+}
+const ackArchiveCommit=(x,patch={})=>createVerifiedArchiveSourceCommitAcknowledgement({...x.commitAckArgs,...patch});
+const readArchiveCommitAck=(x,patch={})=>createVerifiedArchiveSourceCommitAcknowledgementReadback({
+ ...x.commitAckArgs,approvedCommitAckRaw:x.approvedCommitAckRaw,...patch
+});
+
+test('verified archive commit acknowledgement changes only the registered intent for both outcomes',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveCommitAckFixture(changed);try{
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   const writes=[x.merged.writes,x.later.db.writes];
+   const expected=edit(x.args.preparedIntent,j=>{j[4]=x.commitAckArgs.acknowledgedIntentRevision;j[26]='acknowledged';});
+   const result=await ackArchiveCommit(x).run();
+   assert.equal(result.status,'source-commit-acknowledged-after-verified-archive');
+   assert.equal(result.intent,expected);
+   registry['source-intent'].set(x.j[3],expected);
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.equal((await readArchiveCommitAck(x).inspect()).intent,expected);
+   await assert.rejects(ackArchiveCommit(x).run());
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive commit acknowledgement rejects absent promotion or altered history, stage, receipt or cursor',async()=>{
+ for(const fault of ['unpromoted','approval','history','stage','receipt','cursor','aliased']){
+  const x=await verifiedArchiveCommitAckFixture(fault!=='cursor',{promote:fault!=='unpromoted'});try{
+   const patch={},writes=[x.merged.writes,x.later.db.writes];
+   if(fault==='unpromoted'||fault==='approval')patch.approvedPromotionRaw='{}';
+   if(fault==='history')x.merged.data['abandon-witness'].clear();
+   if(fault==='stage')x.later.db.data['staged-candidate'].clear();
+   if(fault==='receipt')x.later.db.data['source-receipt'].delete(x.j[5]);
+   if(fault==='cursor')x.later.db.data['source-cursor'].clear();
+   if(fault==='aliased')patch.acknowledgedIntentRevision=JSON.parse(x.completedCaptures[0].progressTrail[1])[4];
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   await assert.rejects(ackArchiveCommit(x,patch).run());
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],writes);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive commit acknowledgement rejects late races and rolls back a failed registry write',async()=>{
+ for(const fault of ['archive','receipt','owner','deny','put']){
+  const x=await verifiedArchiveCommitAckFixture(fault!=='receipt');try{
+   const writes=[x.merged.writes,x.later.db.writes],pending=x.merged.data['source-intent'].get(x.j[3]);
+   if(fault==='put')x.merged.rejectWrite=(store,method)=>store==='source-intent'&&method==='put';
+   let approvals=0;
+   await assert.rejects(ackArchiveCommit(x,{async authorizeFixture(q){
+    if(q.action!=='acknowledge-source-commit-after-verified-archive')return q;
+    approvals++;
+    await x.commitAckArgs.authorizeFixture(q);
+    if(fault==='archive')x.merged.data['abandon-archive'].clear();
+    if(fault==='receipt')x.later.db.data['source-receipt'].delete(x.j[5]);
+    if(fault==='owner')x.commitAckArgs.coordinator.revoke(x.commitAckArgs.handle);
+    return fault==='deny'?{...q}:q;
+   }}).run());
+   assert.equal(approvals,1);
+   assert.equal(x.merged.data['source-intent'].get(x.j[3]),pending);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],writes);
+   if(fault==='put')await assert.rejects(readArchiveCommitAck(x).inspect());
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive commit acknowledgement only rereads a committed confirmation after owner loss',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveCommitAckFixture(changed);let owner;try{
+   const {coordinator,handle,profile}=x.commitAckArgs,writes=[x.merged.writes,x.later.db.writes];
+   x.merged.afterWrite=()=>coordinator.revoke(handle);
+   await assert.rejects(ackArchiveCommit(x).run());
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+   await x.close();
+   owner=await coordinator.acquire(profile);
+   const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+   await assert.rejects(ackArchiveCommit(x,session).run());
+   await assert.rejects(readArchiveCommitAck(x,{...session,approvedCommitAckRaw:'{}'}).inspect());
+   assert.equal((await readArchiveCommitAck(x,session).inspect()).intent,x.merged.data['source-intent'].get(x.j[3]));
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+  }finally{if(owner)await x.commitAckArgs.coordinator.close(owner);else await x.close();}
+ }
+});
+
+async function verifiedArchiveFinalizationFixture(changed=true){
+ const x=await verifiedArchiveCommitAckFixture(changed);
+ try{
+  await ackArchiveCommit(x).run();
+  let approvedFinalizationRaw;
+  return {...x,get approvedFinalizationRaw(){return approvedFinalizationRaw;},finalizationArgs:{
+   ...x.commitAckArgs,finalizationFixture:true,approvedCommitAckRaw:x.approvedCommitAckRaw,
+   finalizationRevisions:{newScopeRevision:U(nextVerifiedArchivePreview++),newVaultRevision:U(nextVerifiedArchivePreview++),
+    progressRevision:U(nextVerifiedArchivePreview++)},
+   async authorizeFixture(q){
+    if(q.action==='finalize-source-after-verified-archive')approvedFinalizationRaw=q.finalizationRaw;
+    return q;
+   }
+  }};
+ }catch(error){await x.close();throw error;}
+}
+const finalizeArchive=(x,patch={})=>createVerifiedArchiveSourceFinalization({...x.finalizationArgs,...patch});
+const readArchiveFinalization=(x,patch={})=>createVerifiedArchiveSourceFinalizationReadback({
+ ...x.finalizationArgs,approvedFinalizationRaw:x.approvedFinalizationRaw,...patch
+});
+
+test('verified archive finalization adds exact evidence and anchors while retaining the complete archive and vault',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveFinalizationFixture(changed);try{
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   const writes=[x.merged.writes,x.later.db.writes],scope=[...registry['scope-anchor'].keys()][0];
+   const oldScope=JSON.parse(registry['scope-anchor'].get(scope)),oldVault=JSON.parse(registry['vault-anchor'].get(x.j[10]));
+   const result=await finalizeArchive(x).run();
+   assert.equal(result.status,'source-finalized-after-verified-archive');
+   const {completion}=JSON.parse(x.approvedFinalizationRaw);
+   const witness=JSON.parse(completion.witness),progress=JSON.parse(completion.progress);
+   assert.equal(result.witnessDigest,hash(completion.witness));
+   assert.deepEqual(witness[10],oldScope.slice(6,9));
+   assert.deepEqual(witness[12][0][11],oldVault.slice(4,7));
+   assert.equal(witness[9],hash(registry['source-intent'].get(x.j[3])));
+   assert.equal(progress[6],'finalized');
+   assert.deepEqual(progress[7][0][2],changed?[
+    ['stage',x.j[5],witness[12][0][7],'retained'],['receipt',x.j[5],witness[12][0][8],'retained']
+   ]:[]);
+   registry['completion-witness'].set(x.j[3],completion.witness);
+   registry['completion-progress'].set(x.j[3],completion.progress);
+   registry['scope-anchor'].set(scope,completion.scopeAnchor);
+   registry['vault-anchor'].set(x.j[10],completion.vaultAnchor);
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.equal((await readArchiveFinalization(x).inspect()).witnessDigest,result.witnessDigest);
+   await assert.rejects(finalizeArchive(x).run());
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive finalization rejects missing confirmation, old revision aliases, and altered index, archive or vault',async()=>{
+ for(const fault of ['ack','proof','revision','archive','index','receipt','late-index']){
+  const x=await verifiedArchiveFinalizationFixture(fault!=='receipt');try{
+   const patch={},writes=[x.merged.writes,x.later.db.writes];
+   if(fault==='ack')x.merged.data['source-intent'].set(x.j[3],JSON.parse(x.approvedCommitAckRaw).committingIntent);
+   if(fault==='proof')patch.approvedCommitAckRaw='{}';
+   if(fault==='revision')patch.finalizationRevisions={...x.finalizationArgs.finalizationRevisions,
+    newScopeRevision:JSON.parse(x.completedCaptures[0].progressTrail[1])[4]};
+   if(fault==='archive')x.merged.data['abandon-archive'].clear();
+   if(fault==='index')x.merged.data['unresolved-index'].clear();
+   if(fault==='receipt')x.later.db.data['source-receipt'].delete(x.j[5]);
+   if(fault==='late-index')patch.authorizeFixture=async q=>{
+    if(q.action==='finalize-source-after-verified-archive')x.merged.data['unresolved-index'].clear();
+    return q;
+   };
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   if(fault==='late-index')registry['unresolved-index'].clear();
+   await assert.rejects(finalizeArchive(x,patch).run());
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],writes);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive finalization rolls back a failed write to any evidence or anchor store',async()=>{
+ for(const target of ['completion-witness','completion-progress','scope-anchor','vault-anchor']){
+  const x=await verifiedArchiveFinalizationFixture();try{
+   const registry=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   const writes=[x.merged.writes,x.later.db.writes];
+   x.merged.rejectWrite=store=>store===target;
+   await assert.rejects(finalizeArchive(x).run());
+   assert.deepEqual(x.merged.data,registry);assert.deepEqual(x.later.db.data,vault);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],writes);
+   await assert.rejects(readArchiveFinalization(x).inspect());
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive finalization rereads the exact committed evidence after owner loss and rejects readback drift',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveFinalizationFixture(changed);let owner;try{
+   const {coordinator,handle,profile}=x.finalizationArgs,writes=[x.merged.writes,x.later.db.writes];
+   x.merged.afterWrite=()=>coordinator.revoke(handle);
+   await assert.rejects(finalizeArchive(x).run());
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+   await x.close();
+   owner=await coordinator.acquire(profile);
+   const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+   await assert.rejects(finalizeArchive(x,session).run());
+   await assert.rejects(readArchiveFinalization(x,{...session,approvedFinalizationRaw:'{}'}).inspect());
+   const result=await readArchiveFinalization(x,session).inspect();
+   assert.equal(result.witnessDigest,hash(x.merged.data['completion-witness'].get(x.j[3])));
+   let approvals=0;
+   await assert.rejects(readArchiveFinalization(x,{...session,async authorizeFixture(q){
+    if(q.action==='readback-source-finalization-after-verified-archive'){
+     approvals++;
+     x.merged.data['completion-progress'].delete(x.j[3]);
+    }
+    return q;
+   }}).inspect());
+   assert.equal(approvals,1);
+   assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
+  }finally{if(owner)await x.finalizationArgs.coordinator.close(owner);else await x.close();}
  }
 });
