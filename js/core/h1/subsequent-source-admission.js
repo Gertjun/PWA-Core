@@ -12,7 +12,7 @@ const fail=()=>{throw new Error('H1-vervolgopname geblokkeerd; expliciete contro
 const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
 const claims=new Set(),attempts=new WeakMap();
 function ordered(rows){return [...rows].sort(([a],[b])=>key(a)<key(b)?-1:key(a)>key(b)?1:0);}
-async function scan(s){
+async function scan(s,stores){
  return Object.fromEntries(await Promise.all(stores.map(async n=>{
   const [keys,values]=await Promise.all([req(s[n].getAllKeys()),req(s[n].getAll())]);
   if(keys.length!==values.length||values.some(v=>typeof v!=='string')||
@@ -69,7 +69,7 @@ export async function createSubsequentSourceAdmission(args){
   }catch(e){abort();await done.catch(()=>{});throw e;}
   finally{owner.signal.removeEventListener('abort',abort);}
  }
- const read=()=>transaction('readonly',scan);
+ const read=()=>transaction('readonly',s=>scan(s,stores));
 
  async function verify(before,physicalRaw){
   await verifyMixedRetiredInventory(before,catalog);
@@ -138,7 +138,7 @@ export async function createSubsequentSourceAdmission(args){
    if(await readPhysical()!==physical)fail();
    const after={...before,'source-intent':[[intentId,preparedIntent]],'unresolved-index':ordered(admission.rows)};
    await transaction('readwrite',async s=>{
-    if(!eq(await scan(s),before))fail();coordinator.assertCurrent(handle,epoch);
+    if(!eq(await scan(s,stores),before))fail();coordinator.assertCurrent(handle,epoch);
     await Promise.all([req(s['source-intent'].add(preparedIntent,intentId)),
      ...admission.rows.map(([id,raw])=>req(s['unresolved-index'].add(raw,id)))]);
    });

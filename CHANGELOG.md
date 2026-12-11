@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.1 correctie A: geef de exacte inventaris expliciet door aan de scanner bij read en CAS; herstel regressie `stores is not defined`, ongewijzigde veiligheidsgrenzen en tests. CI opnieuw vereist.
+
 - H1 M-H1d.7f.1 (synthetische kandidaat): vervolgbronannulering met behoud van eerdere historie, cursor en ontvangstbewijzen; atomaire witness/progress-registratie, geen vrijgave of nieuwe admission. CI nog vereist.
 
 - H1 M-H1d.7e.5 (synthetische kandidaat): aparte positieve no-stage-archivering vanuit prepared, zonder fictieve verwijderintentie of ACK; exacte readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.
