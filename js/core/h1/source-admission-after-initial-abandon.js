@@ -1,15 +1,15 @@
-// Initial-only synthetic G2.1. The registry write records a fresh prepared
+// Synthetic archive-aware admission. The registry write records a fresh prepared
 // plan; it cannot stage a snapshot, continue the writer, or access a source.
 import {createAdmissionValidator} from './admission-index.js';
 import {requireVerifiedProfile, registryName} from './profile.js';
-import {createInitialArchivedSourceHistoryReader} from './source-abandon-history.js';
+import {createArchivedSourceHistoryAllocationReader, createInitialArchivedSourceHistoryReader} from './source-abandon-history.js';
 import {createLocalSourceCancelAuthorityReadback} from './source-cancel-authority.js';
 import {createSourcePriorObservationReader} from './source-vault-transaction.js';
 
 const stores = ['abandon-archive', 'abandon-progress', 'abandon-witness', 'completion-progress',
   'completion-witness', 'journal', 'scope-anchor', 'source-intent', 'unresolved-index', 'vault-anchor'];
 const empty = {'abandon-progress': [], journal: [], 'source-intent': [], 'unresolved-index': []};
-const fail = () => { throw new Error('H1-opname na eerste bronannulering geweigerd.'); };
+const fail = () => { throw new Error('H1-opname na bronannulering geweigerd.'); };
 const raw = JSON.stringify;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const attempts = new Set();
@@ -77,12 +77,20 @@ export function createSourceAdmissionAfterInitialAbandonReadback(args) {
   return createAdmission(args, true);
 }
 
-function createAdmission(args, readback) {
+export function createSourceAdmissionAfterVerifiedArchive(args) {
+  return createAdmission(args, false, true);
+}
+
+export function createSourceAdmissionAfterVerifiedArchiveReadback(args) {
+  return createAdmission(args, true, true);
+}
+
+function createAdmission(args, readback, subsequent = false) {
   const {db, vaultDb, profile, profiles, coordinator, handle, epoch, preparedIntent,
     approvedRegistryRaw, approvedArchivesRaw, approvedAdmissionRaw, previewId,
     baselineMarkerObservation, generationAnchorRaw, priorHeadRaw, verifiedFirstEnrollment,
     expectedRpId, expectedOrigin, readGenerationFixture, readMarkerFixture, readPreviewFixture,
-    verifySourceFixture, authorizeFixture} = args;
+    verifySourceFixture, authorizeFixture, approvedCapturesRaw, priorCursorRaw} = args;
   const p = requireVerifiedProfile(profile);
   const owner = coordinator.inspect(handle);
   function live() {
@@ -91,8 +99,12 @@ function createAdmission(args, readback) {
   }
   live();
   if (args.archiveFixture !== true || args.completionRegistry !== true ||
-      args.firstScope !== true || args.firstVault !== true ||
-      args.priorCursorRaw !== null || args.positiveInitialCursorAbsence !== true ||
+      (subsequent
+        ? args.completionAllocationFixture !== true || typeof approvedCapturesRaw !== 'string' ||
+          typeof priorCursorRaw !== 'string' || args.positiveInitialCursorAbsence !== false
+        : args.firstScope !== true || args.firstVault !== true || priorCursorRaw !== null ||
+          args.positiveInitialCursorAbsence !== true || approvedCapturesRaw !== undefined ||
+          args.completionAllocationFixture !== undefined) ||
       ['priorRegistryRaw', 'priorPhysicalRaw', 'expectedScopeAnchor', 'expectedVaultAnchor',
         'retainedSourceReceiptsRaw', 'subsequentAbandonInspection', 'subsequentAbandonArchiveInspection',
         'frontierMode'].some(name => args[name] !== undefined) ||
@@ -109,22 +121,27 @@ function createAdmission(args, readback) {
   const captures = JSON.parse(approvedArchivesRaw);
   const before = JSON.parse(approvedRegistryRaw);
   const marker = JSON.parse(baselineMarkerObservation);
+  const currentCaptures = subsequent && Array.isArray(captures)
+    ? captures.filter(capture => capture.priorCursorRaw === priorCursorRaw) : captures;
   const allocated = [intent[3], intent[4], intent[5], intent[18],
     ...(intent[25] === 'changed' ? intent.slice(22, 24) : []), previewId];
   const reserved = [...intent.slice(6, 15), intent[16], intent[19], intent[20]];
   if (typeof previewId !== 'string' || previewId.length !== 36 || !uuid.test(previewId) ||
       new Set(allocated).size !== allocated.length || allocated.some(id => reserved.includes(id)) ||
-      !Array.isArray(captures) || !captures.length || raw(marker) !== baselineMarkerObservation ||
-      captures.some(capture => {
+      !Array.isArray(currentCaptures) || !currentCaptures.length || raw(marker) !== baselineMarkerObservation ||
+      currentCaptures.some(capture => {
         const previous = JSON.parse(capture.preparedIntent);
         return raw(previous.slice(6, 15)) !== raw(intent.slice(6, 15)) ||
+          (subsequent && previous[16] !== intent[16]) ||
           raw(previous.slice(19, 22)) !== raw(intent.slice(19, 22)) ||
           capture.baselineMarkerObservation !== baselineMarkerObservation;
       })) fail();
 
   const physicalArgs = {db: vaultDb, profile: p, profiles: catalog, coordinator, handle, epoch,
-    preparedIntent, expectedBinding: binding, priorCursorRaw: null, positiveInitialCursorAbsence: true,
+    preparedIntent, expectedBinding: binding, priorCursorRaw, positiveInitialCursorAbsence: !subsequent,
     baseline, candidate};
+  const mode = subsequent ? 'verified-archive' : 'initial-abandon';
+  const inspectHistory = subsequent ? createArchivedSourceHistoryAllocationReader : createInitialArchivedSourceHistoryReader;
   let used = false;
   async function run() {
     if (used) fail();
@@ -141,7 +158,7 @@ function createAdmission(args, readback) {
     const readPhysical = await createSourcePriorObservationReader(physicalArgs);
     const generationDigest = await digest(generationAnchorRaw);
     const previewRaw = raw([previewId, preparedIntent, generationDigest, baselineMarkerObservation]);
-    const sourceRequest = Object.freeze({action: 'verify-initial-archive-admission-source', epoch, previewRaw,
+    const sourceRequest = Object.freeze({action: subsequent ? 'verify-subsequent-archive-admission-source' : 'verify-initial-archive-admission-source', epoch, previewRaw,
       binding, candidateDigest: intent[24], outcome: intent[25]});
 
     async function check(committed) {
@@ -150,16 +167,17 @@ function createAdmission(args, readback) {
         profile: p, coordinator, handle, epoch, anchorRaw: generationAnchorRaw, priorHeadRaw,
         verifiedFirstEnrollment, expectedRpId, expectedOrigin, readFixture: readGenerationFixture,
         async authorizeFixture(challenge) {
-          const approval = Object.freeze({...challenge, action: 'inspect-initial-archive-admission-generation'});
+          const approval = Object.freeze({...challenge, action: subsequent ? 'inspect-subsequent-archive-admission-generation' : 'inspect-initial-archive-admission-generation'});
           return await authorizeFixture(approval) === approval ? challenge : null;
         }
       }).inspect();
       if (generation.status !== 'local-generation-readback-only' ||
           await verifySourceFixture(sourceRequest) !== sourceRequest) fail();
       let historyRequest;
-      const history = await createInitialArchivedSourceHistoryReader({
+      const history = await inspectHistory({
         db, vaultDb, profile: p, profiles: catalog, coordinator, handle, epoch,
         archiveFixture: true, completionRegistry: true, approvedRegistryRaw, approvedArchivesRaw,
+        ...(subsequent ? {frontierMode: 'across', completionAllocationFixture: true, approvedCapturesRaw} : {}),
         async authorizeFixture(challenge) {
           if (await authorizeFixture(challenge) !== challenge ||
               await readGenerationFixture() !== generationAnchorRaw ||
@@ -176,8 +194,9 @@ function createAdmission(args, readback) {
     }
 
     const physicalRaw = await check(readback);
-    const admissionRaw = raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw});
-    const action = readback ? 'readback-source-admission-after-initial-abandon' : 'admit-source-after-initial-abandon';
+    const admissionRaw = raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw,
+      ...(subsequent ? {approvedCapturesRaw, priorCursorRaw} : {})});
+    const action = (readback ? 'readback-source-admission-after-' : 'admit-source-after-') + mode;
     if (readback && admissionRaw !== approvedAdmissionRaw) fail();
     const approval = Object.freeze({action, epoch, admissionRaw});
     if (await authorizeFixture(approval) !== approval || await check(readback) !== physicalRaw) fail();
@@ -185,8 +204,8 @@ function createAdmission(args, readback) {
       await compareAndAdd(db, owner, live, before, plan, preparedIntent);
       if (await check(true) !== physicalRaw) fail();
     }
-    return Object.freeze({status: readback ? 'source-prepared-after-initial-abandon-readback' :
-      'source-prepared-after-initial-abandon', intentId: plan.intentId, intent: preparedIntent});
+    return Object.freeze({status: 'source-prepared-after-' + mode + (readback ? '-readback' : ''),
+      intentId: plan.intentId, intent: preparedIntent});
   }
   return Object.freeze(readback ? {inspect: run} : {run});
 }

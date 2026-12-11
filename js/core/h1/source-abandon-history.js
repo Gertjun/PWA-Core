@@ -176,9 +176,9 @@ export function createInitialArchivedSourceHistoryReader(args,{committedPrepared
  return createMetadataReader(args,false,true,true,committedPreparedIntent);
 }
 // Read-only joint proof. G1 retains its original observation semantics.
-export function createArchivedSourceHistoryAllocationReader(args){
+export function createArchivedSourceHistoryAllocationReader(args,{committedPreparedIntent}={}){
  if(args.completionAllocationFixture!==true||args.frontierMode!=='across'||typeof args.approvedCapturesRaw!=='string')fail();
- return createMetadataReader(args,true,true,false,undefined,args.approvedCapturesRaw);
+ return createMetadataReader(args,true,true,false,committedPreparedIntent,args.approvedCapturesRaw);
 }
 function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=false,committedPreparedIntent,approvedCapturesRaw){
  const completedCaptures=approvedCapturesRaw===undefined?undefined:canonical(approvedCapturesRaw);
@@ -286,7 +286,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
     if(frontiers.size<2||!frontiers.has(chain.length))fail();
     // Current reconciliation requires captured cursor allocation evidence at
     // every completed frontier, not merely the latest source receipt.
-    if(reconcile&&chain.some((_,i)=>!frontiers.has(i+1)))fail();
+    if(reconcile&&completedCaptures===undefined&&chain.some((_,i)=>!frontiers.has(i+1)))fail();
    }
    const excluded=new Set(globalHistoricalIds),seen=new Set(),entries=[];
    for(const captured of captures){
@@ -340,6 +340,12 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
      db,vaultDb,profile:p,profiles:catalog,coordinator,handle,epoch,authorizeFixture,
      archiveFixture:true,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true
     });
+    // Every completion still has original cursor and physical evidence.
+    // Where an archive also captured that point, the two views must agree.
+    for(const [count,capture] of frontiers){
+     if(!eq(proof.frontiers[count],[capture.baseline,capture.priorCursorRaw,
+      capture.priorRegistryRaw??null,capture.priorPhysicalRaw??null]))fail();
+    }
     const archiveIds=[...excluded].filter(id=>!globalHistoricalIds.has(id));
     const originalIds=new Set(proof.excludedAllocatedIds),genesisRevision=chain[0][12][0][3];
     // The genesis revision is a reference in the first witness, not an

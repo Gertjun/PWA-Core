@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G2.3 (synthetische kandidaat): vervolgopname van een nieuw bronplan na geverifieerde afsluitingen en annuleringen, inclusief een tussenliggende afsluiting zonder annulering. Alle oorspronkelijke afsluitbewijzen en apart readbackbewijs blijven vereist.
+
 - H1 G2.2 (synthetische kandidaat): leescontrole op alle oorspronkelijke allocaties van een reeks bronafsluitingen, inclusief tijdens uitvoering en opruiming, en op afwezigheid van gedeelde identiteiten met bewaarde annuleringen.
 
 - H1 G2.1 (synthetische kandidaat): atomair registreren van een nieuw bronplan met bijbehorende kluisindex vóór enige bronafsluiting, na verificatie van alle bewaarde initiële annuleringen. Afzonderlijke readback bij een onzekere uitkomst.

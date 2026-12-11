@@ -5,7 +5,7 @@ import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceC
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader,createArchivedSourceHistoryAllocationReader} from '../js/core/h1/source-abandon-history.js';
-import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
+import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -3026,7 +3026,7 @@ test('archive allocation proof requires separate exact permission and rechecks t
  }finally{await x.close();}
 });
 
-test('archive allocation proof joins two completed frontiers and rejects an omitted intermediate capture',async()=>{
+async function twoCompletionArchiveFixture({omitIntermediate=false}={}){
  const x=await acrossArchiveFrontiersFixture({captureCompletion:true});let later,fresh;
  try{
   // Use the independently verified retired completion inventory before the
@@ -3058,23 +3058,126 @@ test('archive allocation proof joins two completed frontiers and rejects an omit
   fresh=await later.coordinator.acquire(later.args.profile);
   const session={handle:fresh,epoch:later.coordinator.inspect(fresh).epoch};
   const merged=new Db(registryName,archiveStores,Object.fromEntries(archiveStores.map(n=>[n,
-   ['abandon-archive','abandon-witness','abandon-progress'].includes(n)?[...x.registry.data[n],...later.registry.data[n]]:[...later.registry.data[n]]])));
+   ['abandon-archive','abandon-witness','abandon-progress'].includes(n)?[
+    ...[...x.registry.data[n]].filter(([id])=>!omitIntermediate||id!==x.j[3]),...later.registry.data[n]]:[...later.registry.data[n]]])));
+  const archiveCaptures=[historyCapture(x.earlier),...(omitIntermediate?[]:[historyCapture(x)]),historyCapture(later)];
   const argsWithArchives={...later.historyArgs,...session,db:merged,frontierMode:'across',completionAllocationFixture:true,
-   approvedArchivesRaw:JSON.stringify([historyCapture(x.earlier),historyCapture(x),historyCapture(later)]),
+   approvedArchivesRaw:JSON.stringify(archiveCaptures),
    approvedRegistryRaw:inventoryRaw(merged),approvedCapturesRaw:JSON.stringify([x.completedCapture,completedCapture])};
-  const projection=await createArchivedSourceHistoryAllocationReader(argsWithArchives).inspect();
-  assert.equal(projection.completionCount,2);assert.equal(projection.frontierCount,3);
-  assert.equal(projection.entries.length,3);assert.equal(projection.completedAllocations.length,2);
-  assert.equal(projection.physical.retainedReceiptCount,2);
-  assert(projection.excludedAllocatedIds.includes(JSON.parse(x.completedCapture.preparedIntent)[18]));
-  assert(projection.excludedAllocatedIds.includes(next[18]));
-  await assert.rejects(createArchivedSourceHistoryAllocationReader({
-   ...argsWithArchives,approvedCapturesRaw:JSON.stringify([completedCapture])
-  }).inspect());
-  assert.equal(merged.writes,0);
- }finally{
+  return {later,merged,argsWithArchives,completedCaptures:[x.completedCapture,completedCapture],
+   async close(){await later.coordinator.close(fresh);}};
+ }catch(error){
   if(fresh)await later.coordinator.close(fresh);
   if(later)await later.close();
   await x.close();
+  throw error;
+ }
+}
+test('archive allocation proof joins two completed frontiers and rejects an omitted intermediate capture',async()=>{
+ for(const omitIntermediate of [false,true]){
+  const x=await twoCompletionArchiveFixture({omitIntermediate});
+  try{
+   const projection=await createArchivedSourceHistoryAllocationReader(x.argsWithArchives).inspect();
+   assert.equal(projection.completionCount,2);assert.equal(projection.frontierCount,omitIntermediate?2:3);
+   assert.equal(projection.entries.length,omitIntermediate?2:3);assert.equal(projection.completedAllocations.length,2);
+   assert.equal(projection.physical.retainedReceiptCount,2);
+   for(const capture of x.completedCaptures)assert(projection.excludedAllocatedIds.includes(JSON.parse(capture.preparedIntent)[18]));
+   await assert.rejects(createArchivedSourceHistoryAllocationReader({
+    ...x.argsWithArchives,approvedCapturesRaw:JSON.stringify(x.completedCaptures.slice(1))
+   }).inspect());
+   if(omitIntermediate)await assert.rejects(async()=>createArchivedSourceHistoryReconciliationReader({
+    ...x.argsWithArchives,approvedCapturesRaw:undefined
+   }).inspect());
+   assert.equal(x.merged.writes,0);
+  }finally{await x.close();}
+ }
+});
+
+let nextVerifiedArchivePreview=4000;
+async function verifiedArchiveAdmissionFixture(changed=true){
+ const x=await twoCompletionArchiveFixture({omitIntermediate:true});
+ const current=x.later.args;
+ const j=JSON.parse(current.preparedIntent),candidate=changed?{...current.baseline.snapshot,envelope:'post-archive-synthetic'}:current.baseline.snapshot;
+ for(const index of [3,4,5,18])j[index]=U(nextVerifiedArchivePreview++);
+ j[15]='d'.repeat(40);j[22]=changed?U(nextVerifiedArchivePreview++):null;j[23]=changed?U(nextVerifiedArchivePreview++):j[19];
+ j[24]=await snapshotDigest(candidate);j[25]=changed?'changed':'no-change';
+ const preparedIntent=JSON.stringify(j),previewId=U(nextVerifiedArchivePreview++);
+ const previewRaw=JSON.stringify([previewId,preparedIntent,hash(current.generationAnchorRaw),current.baselineMarkerObservation]);
+ let approval;
+ const args={...current,...x.argsWithArchives,frontierMode:undefined,priorRegistryRaw:undefined,priorPhysicalRaw:undefined,
+  expectedScopeAnchor:undefined,expectedVaultAnchor:undefined,preparedIntent,previewId,candidate,expectedBinding:j.slice(6,17),
+  readPreviewFixture:async()=>previewRaw,
+  verifySourceFixture:async q=>q.previewRaw===previewRaw&&q.candidateDigest===j[24]&&q.outcome===j[25]?q:null,
+  async authorizeFixture(q){if(q.action==='admit-source-after-verified-archive')approval=q.admissionRaw;return q;}
+ };
+ return {...x,args,j,previewRaw,get approval(){return approval;}};
+}
+
+test('verified archive admission preserves all history and registers only the fresh intent and index',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveAdmissionFixture(changed);try{
+   const original=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   const result=await createSourceAdmissionAfterVerifiedArchive(x.args).run();
+   original['source-intent'].set(x.j[3],result.intent);
+   original['unresolved-index'].set(x.j[10],tuple('h1-unresolved-owner',x.j[10],x.j[3],'source',...x.j.slice(6,10)));
+   assert.equal(result.status,'source-prepared-after-verified-archive');
+   assert.deepEqual(x.merged.data,original);assert.deepEqual(x.later.db.data,vault);
+   assert.equal(x.merged.writes,1);
+   const checked=await createSourceAdmissionAfterVerifiedArchiveReadback({...x.args,approvedAdmissionRaw:x.approval}).inspect();
+   assert.equal(checked.intentId,x.j[3]);
+   await assert.rejects(createSourceAdmissionAfterVerifiedArchive(x.args).run());
+   assert.equal(x.merged.writes,1);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive admission denies missing original captures, hidden historical allocations and stale approval',async()=>{
+ for(const fault of ['capture','allocation','preview','marker','cursor']){
+  const x=await verifiedArchiveAdmissionFixture();try{
+   const original=structuredClone(x.merged.data),args={...x.args};
+   if(fault==='capture')args.approvedCapturesRaw=JSON.stringify(x.completedCaptures.slice(1));
+   if(fault==='allocation'){
+    const reused=JSON.parse(x.completedCaptures[0].progressTrail[1])[4];
+    args.preparedIntent=edit(args.preparedIntent,j=>j[4]=reused);
+    const preview=edit(x.previewRaw,v=>v[1]=args.preparedIntent);
+    args.readPreviewFixture=async()=>preview;args.verifySourceFixture=async q=>q;
+   }
+   if(fault==='preview')args.readPreviewFixture=async()=>null;
+   if(fault==='marker')args.readMarkerFixture=async()=>null;
+   if(fault==='cursor')args.priorCursorRaw=x.later.args.priorCursorRaw.replace('no-change','changed');
+   await assert.rejects(async()=>createSourceAdmissionAfterVerifiedArchive(args).run());
+   assert.deepEqual(x.merged.data,original);assert.equal(x.merged.writes,0);
+  }finally{await x.close();}
+ }
+});
+
+test('verified archive admission rolls back a failed index ADD and rejects partial committed readback',async()=>{
+ const x=await verifiedArchiveAdmissionFixture();try{
+  const before=structuredClone(x.merged.data);
+  x.merged.rejectWrite=(store,method)=>store==='unresolved-index'&&method==='add';
+  await assert.rejects(createSourceAdmissionAfterVerifiedArchive(x.args).run());
+  assert.deepEqual(x.merged.data,before);assert.equal(x.merged.writes,0);
+  await assert.rejects(createSourceAdmissionAfterVerifiedArchiveReadback({...x.args,approvedAdmissionRaw:x.approval}).inspect());
+ }finally{await x.close();}
+});
+
+test('verified archive admission resolves a commit after owner loss by exact separate readback',async()=>{
+ const x=await verifiedArchiveAdmissionFixture();let owner;
+ try{
+  x.merged.afterWrite=()=>x.args.coordinator.revoke(x.args.handle);
+  await assert.rejects(createSourceAdmissionAfterVerifiedArchive(x.args).run());
+  assert.equal(x.merged.writes,1);
+  await x.close();
+  owner=await x.args.coordinator.acquire(x.args.profile);
+  const reopened={...x.args,handle:owner,epoch:x.args.coordinator.inspect(owner).epoch};
+  await assert.rejects(createSourceAdmissionAfterVerifiedArchive(reopened).run());
+  await assert.rejects(createSourceAdmissionAfterVerifiedArchiveReadback({...reopened,
+   approvedAdmissionRaw:edit(x.approval,q=>q.approvedCapturesRaw='[]')
+  }).inspect());
+  const result=await createSourceAdmissionAfterVerifiedArchiveReadback({...reopened,approvedAdmissionRaw:x.approval}).inspect();
+  assert.equal(result.intentId,x.j[3]);
+  assert.equal(x.merged.writes,1);
+ }finally{
+  if(owner)await x.args.coordinator.close(owner);else await x.close();
  }
 });

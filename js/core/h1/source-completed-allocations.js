@@ -76,6 +76,7 @@ export async function projectCompletedSourceAllocations(current, captures, commo
   const allocations = new Set();
   const retained = [];
   const entries = [];
+  const frontiers = [];
   let previous, stableBinding, genesisRevision;
   for (const capture of captures) {
     const {preparedIntent, baseline, candidate, acknowledgements, progressTrail, priorRegistryRaw, priorPhysicalRaw} = capture;
@@ -96,6 +97,7 @@ export async function projectCompletedSourceAllocations(current, captures, commo
       priorPhysicalRaw !== raw({observedRaw: previous.retiredObservation, retainedSourceReceipts: order(retained)}) :
       priorRegistryRaw !== null || priorPhysicalRaw !== null) fail();
 
+    frontiers.push(Object.freeze([baseline, priorCursorRaw, priorRegistryRaw, priorPhysicalRaw]));
     const args = {...common, preparedIntent, baseline, candidate, expectedBinding: j.slice(6, 17), priorCursorRaw,
       positiveInitialCursorAbsence: !previous, firstScope: !previous, firstVault: !previous};
     const acknowledgementsProof = await verifyTransitions(args, acknowledgements);
@@ -129,8 +131,10 @@ export async function projectCompletedSourceAllocations(current, captures, commo
   }
 
   if (!same(prefix, current)) fail();
+  frontiers.push(Object.freeze([previous.baseline, previous.cursor, raw(prefix),
+    raw({observedRaw: previous.retiredObservation, retainedSourceReceipts: order(retained)})]));
   return Object.freeze({status: 'completed-source-allocations-verified', entries: Object.freeze(entries),
-    excludedAllocatedIds: Object.freeze([...allocations].sort())});
+    excludedAllocatedIds: Object.freeze([...allocations].sort()), frontiers: Object.freeze(frontiers)});
 }
 
 export function createCompletedSourceAllocationReader(args) {
@@ -158,7 +162,8 @@ export function createCompletedSourceAllocationReader(args) {
     await createMixedRetiredHistoryReader({...common, async authorizeFixture(challenge) {
       live();
       if (challenge.registry !== approvedRegistryRaw) fail();
-      projection = await projectCompletedSourceAllocations(expected, captures, common);
+      const {frontiers, ...summary} = await projectCompletedSourceAllocations(expected, captures, common);
+      projection = Object.freeze(summary);
       const approval = Object.freeze({action: 'verify-completed-source-allocations', epoch,
         registry: approvedRegistryRaw, captures: approvedCapturesRaw, projection});
       if (await authorizeFixture(approval) !== approval) fail();
