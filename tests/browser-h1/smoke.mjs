@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const origin='http://localhost:4176';
-const pages=['admission','vault-transaction','physical-journal','source-lifecycle','archive-lifecycle'];
+const pages=['admission','vault-transaction','physical-journal','source-lifecycle','archive-lifecycle','page-loss-recovery'];
 const pageFiles=new Set(pages.flatMap(n=>['/tests/browser-h1/'+n+'.html','/tests/browser-h1/'+n+'.js']));
 const fixturePaths=new Set(['/tests/browser-h1/native-fixtures.js','/tests/h1/fixtures.js','/tests/h1/admission-fixtures.js','/tests/h1/vault-transaction-fixture.js']);
 assert.ok(process.env.PLAYWRIGHT_MODULE,'existing pinned Playwright module required');
@@ -40,6 +40,43 @@ async function fixture(name,query='',seed){
   return name==='source-lifecycle'?await page.evaluate(()=>globalThis.__h1NativeSeed):undefined;
  }finally{await ctx.close();}
 }
+async function pageLossFixture(outcome,selected,seed){
+ const ctx=await context();
+ try{
+  let capture;
+  const writer=await ctx.newPage(),errors=[];
+  writer.on('pageerror',error=>errors.push(String(error)));
+  await writer.addInitScript(value=>{globalThis.__h1NativeSeed=value;},seed);
+  await writer.exposeBinding('__h1CapturePageLoss',({page,frame},value)=>{
+   assert.equal(page,writer,'wrong fixture page');
+   assert.equal(frame,writer.mainFrame(),'wrong fixture frame');
+   assert.equal(capture,undefined,'duplicate host capture');
+   assert.equal(value.outcome,outcome);assert.equal(value.selected,selected);
+   assert.equal(typeof value.nextTrailRaw,'string');assert.equal(typeof value.nextRemovedRaw,'string');
+   // Host memory, not browser storage or a production authority service.
+   capture=structuredClone(value);return true;
+  });
+  await writer.goto(origin+'/tests/browser-h1/archive-lifecycle.html?outcome='+outcome+'&pageLoss='+selected);
+  await writer.waitForFunction(()=>globalThis.__h1PageLossCommitted===true||
+   document.getElementById('result')?.textContent!=='RUNNING',null,{timeout:120000});
+  assert.equal(await writer.evaluate(()=>globalThis.__h1PageLossCommitted===true),true,'target native completion not reached: '+await writer.locator('#result').textContent());
+  assert.ok(capture,'no preapproved host evidence');
+  assert.deepEqual(errors,[],'writer uncaught errors');
+  // No normal close of IDB/owner by the fixture; destroy its entire page.
+  await writer.close();
+  assert.equal(writer.isClosed(),true);
+  const recovery=await ctx.newPage(),recoveryErrors=[];
+  recovery.on('pageerror',e=>recoveryErrors.push(String(e)));
+  await recovery.addInitScript(value=>{globalThis.__h1PageLossCapture=value;},capture);
+  await recovery.goto(origin+'/tests/browser-h1/page-loss-recovery.html');
+  await recovery.waitForFunction(()=>{const r=document.getElementById('result');return !!r&&r.textContent!=='RUNNING';},null,{timeout:120000});
+  const result=JSON.parse(await recovery.locator('#result').textContent());
+  assert.equal(result.status,'PASS','page loss '+outcome+'/'+selected+': '+(result.error||'invalid status'));
+  assert.ok(result.checks.length>0,'missing recovery checks');
+  assert.deepEqual(recoveryErrors,[],'recovery uncaught errors');
+  results.push({fixture:'page-loss '+outcome+'/'+selected,checks:result.checks.length});
+ }finally{await ctx.close();}
+}
 try{
  for(const name of pages.slice(0,3))await fixture(name);
  // Independent realms in the same context must share the actual Web Lock.
@@ -70,12 +107,16 @@ try{
   });
   results.push({fixture:'native two-tab owner exclusion and release',checks:2});
  }finally{await ctx.close();}
+ let changedSeed,noChangeSeed;
  for(const outcomes of ['cc','cn','nc','nn']){
   const seed=await fixture('source-lifecycle','?outcomes='+outcomes);
   assert.ok(seed?.captures?.length===2,'missing isolated source capture');
-  if(outcomes==='cn')await fixture('archive-lifecycle','?outcome=changed',seed);
-  if(outcomes==='nc')await fixture('archive-lifecycle','?outcome=no-change',seed);
+  if(outcomes==='cn'){await fixture('archive-lifecycle','?outcome=changed',seed);changedSeed=seed;}
+  if(outcomes==='nc'){await fixture('archive-lifecycle','?outcome=no-change',seed);noChangeSeed=seed;}
  }
- assert.equal(results.length,10,'all native fixture scenarios must run');
+ assert.equal(results.length,10,'all original native fixture scenarios must run');
+ for(const selected of ['stage','receipt','retire'])await pageLossFixture('changed',selected,changedSeed);
+ await pageLossFixture('no-change','retire',noChangeSeed);
+ assert.equal(results.length,14,'all native fixture scenarios must run');
  console.log('H1_NATIVE_RESULT '+JSON.stringify({status:'PASS',browser:browser.version(),scenarios:results}));
 }finally{await browser.close();}

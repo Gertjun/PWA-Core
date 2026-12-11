@@ -47,7 +47,9 @@ async function archiveCapture(p,baseline,priorCursorRaw,offset,marker,priorRegis
 await report(async record=>{
  const outcome=new URL(location.href).searchParams.get('outcome');
  record(['changed','no-change'].includes(outcome),'explicit archive successor outcome');
+ const pageLoss=new URL(location.href).searchParams.get('pageLoss');
  const changed=outcome==='changed',seed=globalThis.__h1NativeSeed;
+ if(pageLoss!==null)record(['stage','receipt','retire'].includes(pageLoss)&&(changed||pageLoss==='retire'),'explicit page loss boundary');
  delete globalThis.__h1NativeSeed;
  record(seed?.captures?.length===2,'isolated seed contains two original source completion captures');
  const p=makeProfile(),baseline=row(seed.physical,'vault-record','current'),priorCursorRaw=seed.physical['source-cursor'][0][1];
@@ -158,6 +160,32 @@ await report(async record=>{
     record(fault.hits===1,'actual request success then transaction abort '+store);
     await x.reopen();await unchanged(r,v,'atomic rollback '+store);
     record((await inspect()).nextAction===action,'separate exact rollback readback '+store);
+    const selected=action==='retire'?'retire':removed[0]?'receipt':'stage';
+    if(pageLoss===selected){
+     // The host receives the exact approved successor before the native write,
+     // then closes this page after native transaction completion. The test
+     // deliberately withholds the operation result and never closes the
+     // database/owner normally at this boundary.
+     const previous=state(),beforeRegistry=await inventory(x.db),beforePhysical=await inventory(x.vaultDb);
+     const serializable=Object.fromEntries(Object.entries(shared).filter(([,v])=>typeof v!=='function'));
+     extraApproval=async q=>{
+      if(q.action==='source-retirement-after-verified-archive'){
+       const capture={outcome,selected,action,store,shared:serializable,previewRaw,previous,
+        beforeRegistry,beforePhysical,nextTrailRaw:q.expectedNextTrailRaw,nextRemovedRaw:q.expectedNextRemovedRaw};
+       if(await globalThis.__h1CapturePageLoss(capture)!==true)return null;
+      }
+      return q;
+     };
+     const loss=nativeFault(physical?x.vaultDb:x.db,{afterCommit:()=>{
+      x.revoke();globalThis.__h1PageLossCommitted=true;
+     }});
+     await denied(()=>advance(action,physical?{vaultDb:loss.db}:{db:loss.db}),'native page loss result withheld');
+     record(loss.hits===1,'native commit observed before page loss');
+     // Keep the original realm alive with no completion or normal close until
+     // the external Playwright host actually destroys the page.
+     await new Promise(()=>{});
+     throw Error('unreachable page loss continuation');
+    }
     // New explicit synthetic permission after proven rollback. Lose owner on
     // real transaction completion; only the preapproved successor is read.
     const loss=nativeFault(physical?x.vaultDb:x.db,{afterCommit:()=>x.revoke()});

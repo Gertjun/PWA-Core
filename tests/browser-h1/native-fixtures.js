@@ -79,7 +79,7 @@ export async function fixtureEdit(db,store,method,key,value){
   await request(method==='delete'?s.delete(key):s.add(value,key));await completion;
  }catch(e){try{tx.abort();}catch{}await completion.catch(()=>{});throw e;}
 }
-export async function nativeSession(p,stores,registryRows,physicalRows){
+export async function nativeSession(p,stores,registryRows,physicalRows,fresh=true){
  const name=physicalVaultName(p.domains.find(x=>x.domainRef===p.required[0]).vaultId);
  const coordinator=createOwnerCoordinator(navigator.locks);
  let handle,db,vaultDb;
@@ -95,7 +95,7 @@ export async function nativeSession(p,stores,registryRows,physicalRows){
    vaultDb=await openNative(name,vaultStores,fresh,physicalRows);
   }catch(e){await close();throw e;}
  }
- await start(true);
+ await start(fresh);
  return Object.freeze({get db(){return db;},get vaultDb(){return vaultDb;},
   args(){return {db,vaultDb,profile:p,profiles:[p],coordinator,handle,epoch:coordinator.inspect(handle).epoch};},
   revoke(){coordinator.revoke(handle);},
