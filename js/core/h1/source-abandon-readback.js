@@ -38,8 +38,9 @@ export function createFirstSourceAbandonRetiredReadback(args){return createReadb
 export function createFirstSourceAbandonNoStageRetirement(args){return createReadback(args,'retire-no-stage');}
 export function createFirstSourceAbandonNoStageRetiredReadback(args){return createReadback(args,'retired-no-stage');}
 export function createSubsequentSourceAbandonReadback(args){return createReadback(args,'subsequent-retained');}
+export function createSubsequentSourceAbandonDeleteIntentReadback(args){return createReadback(args,'subsequent-delete-intent');}
 function createReadback(args,mode){
- const subsequent=mode==='subsequent-retained';
+ const subsequent=mode==='subsequent-retained'||mode==='subsequent-delete-intent';
  const noStage=mode==='retire-no-stage'||mode==='retired-no-stage';
  const retiring=mode==='retire'||mode==='retire-no-stage',retired=mode==='retired'||mode==='retired-no-stage',archival=retiring||retired;
  if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
@@ -54,13 +55,13 @@ function createReadback(args,mode){
  const live=()=>{coordinator.assertCurrent(handle,epoch);if(coordinator.inspect(handle).profile!==p)fail();};
  live();
  if(p.required.length!==1||(!subsequent&&(firstScope!==true||firstVault!==true||priorCursorRaw!==null||positiveInitialCursorAbsence!==true))||
-  (subsequent&&(typeof priorCursorRaw!=='string'||positiveInitialCursorAbsence!==false||args.approvedDeleteIntentRaw!==undefined||args.approvedDeletedRaw!==undefined||args.approvedRetiredRaw!==undefined))||
+  (subsequent&&(typeof priorCursorRaw!=='string'||positiveInitialCursorAbsence!==false||(mode==='subsequent-retained'&&args.approvedDeleteIntentRaw!==undefined)||args.approvedDeletedRaw!==undefined||args.approvedRetiredRaw!==undefined))||
   args.completionRegistry!==true||typeof authorizeFixture!=='function')fail();
  const common={...args,profiles:Object.freeze([...profiles]),expectedBinding:Object.freeze([...args.expectedBinding])};
  const empty=Object.fromEntries(stores.map(n=>[n,[]]));
  const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p),intentId=plan.intentId;
  const j=parse(preparedIntent,27),a=parse(terminalIntent,27),progress=parse(approvedProgressRaw,8);
- const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained'&&!noStage&&!subsequent,removing=mode==='remove-stage';
+ const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained'&&!noStage&&mode!=='subsequent-retained',removing=mode==='remove-stage';
  const acknowledging=mode==='ack-deleted',deleted=mode==='deleted'||(archival&&!noStage);
  const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw,approvedDeletedRaw=args.approvedDeletedRaw;
  const next=deleteIntent?parse(approvedDeleteIntentRaw,8):null;
@@ -163,7 +164,7 @@ function createReadback(args,mode){
    }
    for(const [,raw] of history['completion-progress'])historicalIds.add(JSON.parse(raw)[4]);
    for(const k of JSON.parse(priorCursorRaw).slice(8,11))historicalIds.add(k);
-   if(historicalIds.has(a[4])||historicalIds.has(progress[4]))fail();
+   if(historicalIds.has(a[4])||historicalIds.has(progress[4])||(deleteIntent&&historicalIds.has(next[4])))fail();
    expected=Object.fromEntries(stores.map(n=>[n,['abandon-witness','abandon-progress','source-intent','unresolved-index'].includes(n)?expected[n]:history[n]]));
    retainedSourceReceiptsRaw=JSON.stringify(JSON.parse(common.priorPhysicalRaw).retainedSourceReceipts);
    priorCursorDigest=await hash(priorCursorRaw);if(priorCursorDigest!==j[17])fail();
@@ -233,7 +234,7 @@ function createReadback(args,mode){
    const t=structuredClone(retirementBase);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
    nextRetiredRaw=JSON.stringify(t);validRetired(nextRetiredRaw);
   }
-  const request=Object.freeze({action:retiring?(noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?'readback-first-source-abandon-delete-intent':subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  const request=Object.freeze({action:retiring?(noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?(subsequent?'readback-subsequent-source-abandon-delete-intent':'readback-first-source-abandon-delete-intent'):subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    ...(subsequent?{priorRegistryRaw:common.priorRegistryRaw,priorPhysicalRaw:common.priorPhysicalRaw,priorCursorRaw}:{}),
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
@@ -273,7 +274,7 @@ function createReadback(args,mode){
   }
   if(retired)return Object.freeze({status:noStage?'source-abandon-no-stage-retired-readback':'source-abandon-retired-readback',witnessDigest});
   if(deleted)return Object.freeze({status:'source-abandon-deleted-readback',witnessDigest});
-  if(subsequent)return Object.freeze({status:'subsequent-source-abandon-readback-retained',witnessDigest});
+  if(subsequent)return Object.freeze({status:deleteIntent?(before.fact===1?'subsequent-source-abandon-delete-intent-stage-retained':'subsequent-source-abandon-delete-intent-stage-absent'):'subsequent-source-abandon-readback-retained',witnessDigest});
   // Readback only; absence is observed, not a durable deletion ACK.
   return Object.freeze({status:deleteIntent?(before.fact===1?'source-abandon-delete-intent-stage-retained':'source-abandon-delete-intent-stage-absent'):'source-abandon-readback-retained',witnessDigest});
   }finally{if(removing)removalClaims.delete(claim);if(acknowledging)ackClaims.delete(claim);if(retiring)retireClaims.delete(claim);}
