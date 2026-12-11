@@ -2,6 +2,7 @@
 // Captured independent approval evidence, not an authority ticket or a
 // general archive reader. Actual retired readback requires unchanged baseline.
 import {requireVerifiedProfile,registryName} from './profile.js';
+import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
 import {snapshotDigest} from './snapshot-codec.js';
@@ -168,7 +169,12 @@ export function createArchivedSourceHistoryReconciliationReader(args){
  if(!['same','across'].includes(args.frontierMode))fail();
  return createMetadataReader(args,args.frontierMode==='across',true);
 }
-function createMetadataReader(args,acrossFrontiers,reconcile=false){
+// G2.1 also needs the same proof with one archive and, for committed
+// readback, the exact new intent/index present. Older readers stay strict.
+export function createInitialArchivedSourceHistoryReader(args,{committedPreparedIntent}={}){
+ return createMetadataReader(args,false,true,true,committedPreparedIntent);
+}
+function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=false,committedPreparedIntent){
  if(!reconcile&&args.frontierMode!==undefined)fail();
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,authorizeFixture,approvedRegistryRaw,approvedArchivesRaw}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
@@ -179,7 +185,7 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false){
   !Array.isArray(profiles)||!profiles.includes(p)||p.required.length!==1)fail();
  const catalog=Object.freeze([...profiles]),expected=canonical(approvedRegistryRaw),captures=canonical(approvedArchivesRaw);
  if(!expected||Object.getPrototypeOf(expected)!==Object.prototype||!eq(Object.keys(expected),stores)||
-  !Array.isArray(captures)||captures.length<2||captures.length>256)fail();
+  !Array.isArray(captures)||captures.length<(initialOnly?1:2)||captures.length>256)fail();
  for(const n of stores){
   const rows=expected[n];
   if(!Array.isArray(rows)||rows.length>256||rows.some(r=>!Array.isArray(r)||r.length!==2||typeof r[1]!=='string'||
@@ -195,12 +201,22 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false){
   if(!a||Object.getPrototypeOf(a)!==Object.prototype||required.some(k=>!Object.hasOwn(a,k))||
    Object.keys(a).some(k=>!required.includes(k)&&!optional.includes(k)))fail();
  }
+ if(initialOnly&&(captures.some(c=>c.priorCursorRaw!==null)||
+  ['completion-progress','completion-witness','scope-anchor','vault-anchor'].some(n=>expected[n].length)))fail();
+ let expectedActual=expected;
+ if(committedPreparedIntent!==undefined){
+  const empty=Object.fromEntries(completionStores.map(n=>[n,[]]));
+  const plan=createAdmissionValidator(catalog).check(empty,'source-intent',committedPreparedIntent,p);
+  expectedActual={...expected,'source-intent':[[plan.intentId,committedPreparedIntent]],'unresolved-index':plan.rows};
+ }
  const read=createHistoryInventoryReader(db,live,owner);
  let consumed=false;
  return Object.freeze({async inspect(){
   if(consumed)fail();consumed=true;live();
   async function check(){
-   const actual=await read();if(!eq(actual,expected))fail();
+   const inventory=await read();if(!eq(inventory,expectedActual))fail();
+   // Only project the already verified historical part of the full inventory.
+   const actual=expected;
    const current=Object.fromEntries(completionStores.map(n=>[n,n==='abandon-progress'?[]:actual[n]]));
    const first=record(captures[0].preparedIntent,'h1-source-intent',27);
    const firstInitial=captures[0].priorCursorRaw===null;
@@ -336,12 +352,12 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false){
     const readPhysical=await createSourcePriorObservationReader({...latest,profile:p,profiles:catalog,
      coordinator,handle,epoch,db:vaultDb,authorizeFixture});
     physicalRaw=await readPhysical();if(physicalRaw!==expectedPhysical)fail();
-    if(!eq(await read(),actual)||await readPhysical()!==physicalRaw)fail();
+    if(!eq(await read(),inventory)||await readPhysical()!==physicalRaw)fail();
     physicalProjection=Object.freeze({activeRevision:observed.activeRevision,activeSnapshotDigest:j[21],
      cursorDigest:j[17],retainedReceiptCount:historic.retainedSourceReceipts.length,
      physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:true});
    }
-   if(!eq(await read(),actual))fail();live();
+   if(!eq(await read(),inventory))fail();live();
    const projection=Object.freeze({status:reconcile?'archived-source-history-reconciled':
     acrossFrontiers?'archived-source-history-frontiers-verified':'archived-source-history-metadata-verified',registryDigest:await hash(key(actual)),
     entries:Object.freeze(entries),excludedAllocatedIds:Object.freeze([...excluded].sort()),
@@ -350,8 +366,9 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false){
    return {projection,physicalRaw};
   }
   const before=await check(),projection=before.projection;
-  const q=Object.freeze({action:reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
-   approvedArchivesRaw,projection,...(reconcile?{frontierMode:args.frontierMode,physicalRaw:before.physicalRaw}:{})});
+  const q=Object.freeze({action:initialOnly?'reconcile-initial-archived-source-history':reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+   approvedArchivesRaw,projection,...(reconcile?{frontierMode:initialOnly?'same':args.frontierMode,physicalRaw:before.physicalRaw}:{}),
+   ...(committedPreparedIntent===undefined?{}:{committedRegistry:key(expectedActual)})});
   if(await authorizeFixture(q)!==q)fail();live();
   if(!eq(await check(),before))fail();live();return projection;
  }});

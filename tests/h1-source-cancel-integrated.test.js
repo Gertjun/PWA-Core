@@ -5,6 +5,7 @@ import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceC
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader} from '../js/core/h1/source-abandon-history.js';
+import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -2780,5 +2781,184 @@ test('archive reconciliation does not confer admission or authority and preserve
   await assert.rejects(reconciledHistory(x,'across').inspect());
   await assert.rejects(async()=>acrossHistory(x,{frontierMode:'across'}).inspect());
   assert.deepEqual(data(x),drift);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+let nextInitialAdmissionId=3000;
+async function initialAdmissionFixture({multiple=false,changed=true,archiveNoStage=false,subsequent=false}={}){
+ const x=multiple?await multiArchiveHistoryFixture({subsequent}):
+  await singleArchiveHistoryFixture({subsequent,noStage:archiveNoStage});
+ try{
+  const args={...x.args,db:x.registry,vaultDb:x.db,archiveFixture:true};
+  const baseline=structuredClone(x.args.baseline),candidate=changed?{...baseline.snapshot,envelope:'new-synthetic-source'}:baseline.snapshot;
+  const j=JSON.parse(x.args.preparedIntent);
+  for(const field of [3,4,5,18])j[field]=U(nextInitialAdmissionId++);
+  j[22]=changed?U(nextInitialAdmissionId++):null;
+  j[23]=changed?U(nextInitialAdmissionId++):j[19];
+  j[24]=await snapshotDigest(candidate);
+  j[25]=changed?'changed':'no-change';
+  // This fresh source preview has a new snapshot stamp, independently
+  // captured before the admission module reads either database.
+  j[15]='e'.repeat(40);
+  const preparedIntent=JSON.stringify(j),previewId=U(nextInitialAdmissionId++);
+  const previewRaw=JSON.stringify([previewId,preparedIntent,hash(x.generationRaw),x.markerRaw]);
+  let approvedAdmissionRaw;
+  return {...x,j,previewRaw,get approvedAdmissionRaw(){return approvedAdmissionRaw;},admissionArgs:{
+   ...args,baseline,candidate,preparedIntent,previewId,expectedBinding:j.slice(6,17),
+   approvedRegistryRaw:inventoryRaw(x.registry),
+   approvedArchivesRaw:multiple?x.historyArgs.approvedArchivesRaw:JSON.stringify([historyCapture(x)]),
+   readPreviewFixture:async()=>previewRaw,
+   verifySourceFixture:async q=>q.previewRaw===previewRaw&&q.candidateDigest===j[24]&&q.outcome===j[25]?q:null,
+   async authorizeFixture(q){
+    if(q.action==='admit-source-after-initial-abandon')approvedAdmissionRaw=q.admissionRaw;
+    return q;
+   }
+  }};
+ }catch(error){await x.close();throw error;}
+}
+const admitInitial=(x,patch={})=>createSourceAdmissionAfterInitialAbandon({...x.admissionArgs,...patch});
+const inspectInitial=(x,patch={})=>createSourceAdmissionAfterInitialAbandonReadback({
+ ...x.admissionArgs,approvedAdmissionRaw:x.approvedAdmissionRaw,...patch
+});
+test('initial archive admission adds only prepared intent and physical index for changed and no-change plans',async()=>{
+ for(const multiple of [false,true])for(const changed of [false,true]){
+  const x=await initialAdmissionFixture({multiple,changed,archiveNoStage:!changed});try{
+   const [registry,vault]=data(x),w=writes(x),writer=admitInitial(x);
+   const result=await writer.run();
+   assert.equal(result.status,'source-prepared-after-initial-abandon');
+   assert.equal(result.intent,x.admissionArgs.preparedIntent);
+   registry['source-intent'].set(x.j[3],result.intent);
+   registry['unresolved-index'].set(x.j[10],tuple('h1-unresolved-owner',x.j[10],x.j[3],'source',...x.j.slice(6,10)));
+   assert.deepEqual(data(x),[registry,vault]);
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   assert.equal((await inspectInitial(x).inspect()).status,'source-prepared-after-initial-abandon-readback');
+   await assert.rejects(writer.run());
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission denies every reused allocation and a duplicate in the fresh plan',async()=>{
+ for(const field of [3,4,5,18,22,23,'preview','duplicate']){
+  const x=await initialAdmissionFixture({multiple:true});try{
+   const before=data(x),w=writes(x);
+   const oldRevision=JSON.parse(x.other.historyArgs.approvedRetiredRaw)[4];
+   const patch=field==='preview'?{previewId:oldRevision}:{preparedIntent:edit(x.admissionArgs.preparedIntent,j=>{
+    if(field==='duplicate')j[4]=j[3];else j[field]=oldRevision;
+   })};
+   await assert.rejects(async()=>admitInitial(x,patch).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission denies missing capture, foreign history and non-initial mode',async()=>{
+ for(const fault of ['capture','archive','anchor','completion','subsequent']){
+  const x=await initialAdmissionFixture({multiple:fault==='capture',subsequent:fault==='subsequent'});try{
+   if(fault==='archive')x.registry.data['abandon-archive'].set(U(999),'foreign');
+   if(fault==='anchor')x.registry.data['vault-anchor'].set(x.j[10],'foreign');
+   if(fault==='completion')x.registry.data['completion-witness'].set(U(999),'foreign');
+   const patch=fault==='capture'?{approvedArchivesRaw:edit(x.admissionArgs.approvedArchivesRaw,c=>c.pop())}:{
+    approvedRegistryRaw:inventoryRaw(x.registry)
+   };
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>admitInitial(x,patch).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission repeats source, generation, marker and inventory checks after explicit permission',async()=>{
+ for(const fault of ['source','preview','generation','marker','registry','physical','cursor','receipt','stage','owner','deny']){
+  const x=await initialAdmissionFixture();try{
+   const w=writes(x);let approved=false;
+   const writer=admitInitial(x,{
+    readGenerationFixture:async()=>approved&&fault==='generation'?null:x.generationRaw,
+    readMarkerFixture:async()=>approved&&fault==='marker'?null:x.markerRaw,
+    readPreviewFixture:async()=>approved&&fault==='preview'?null:x.previewRaw,
+    verifySourceFixture:async q=>approved&&fault==='source'?null:q,
+    authorizeFixture:async q=>{
+     if(q.action!=='admit-source-after-initial-abandon')return q;
+     approved=true;
+     if(fault==='registry')x.registry.data['abandon-archive'].clear();
+     if(fault==='physical')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+     if(fault==='cursor')x.db.data['source-cursor'].set(U(999),'foreign');
+     if(fault==='receipt')x.db.data['source-receipt'].set(U(999),'foreign');
+     if(fault==='stage')x.db.data['staged-candidate'].set(U(999),'foreign');
+     if(fault==='owner')x.coordinator.revoke(x.admissionArgs.handle);
+     return fault==='deny'?{...q}:q;
+    }
+   });
+   await assert.rejects(writer.run());assert(approved);
+   await assert.rejects(async()=>admitInitial(x).run());
+   assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission denies stale independent preview and a mismatched candidate before approval',async()=>{
+ for(const fault of ['preview','source','binding','candidate']){
+  const x=await initialAdmissionFixture();try{
+   let approved=false;
+   const before=data(x),w=writes(x),patch={
+    authorizeFixture:async q=>{if(q.action==='admit-source-after-initial-abandon')approved=true;return q;}
+   };
+   if(fault==='preview')patch.readPreviewFixture=async()=>edit(x.previewRaw,v=>v[0]=U(999));
+   if(fault==='source')patch.verifySourceFixture=async q=>({...q});
+   if(fault==='binding')patch.expectedBinding=x.j.slice(6,17).map((value,index)=>index===9?'f'.repeat(40):value);
+   if(fault==='candidate')patch.candidate={...x.admissionArgs.candidate,envelope:'unverified'};
+   await assert.rejects(admitInitial(x,patch).run());
+   assert.equal(approved,false);assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission CAS checks all stores and rolls back both rows on index ADD failure',async()=>{
+ for(const fault of ['cas','index']){
+  const x=await initialAdmissionFixture();try{
+   const before=data(x),w=writes(x),transaction=x.registry.transaction.bind(x.registry);
+   x.registry.transaction=(names,mode,options)=>{
+    if(mode==='readwrite'){
+     assert.deepEqual(options,{durability:'strict'});
+     if(fault==='cas')x.registry.data['abandon-progress'].clear();
+    }
+    return transaction(names,mode,options);
+   };
+   if(fault==='index')x.registry.rejectWrite=(store,method)=>store==='unresolved-index'&&method==='add';
+   await assert.rejects(admitInitial(x).run());
+   if(fault==='cas')before[0]['abandon-progress'].clear();
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+   await assert.rejects(admitInitial(x).run());
+   await assert.rejects(inspectInitial(x).inspect());
+  }finally{await x.close();}
+ }
+});
+
+test('initial archive admission resolves a commit observed after owner loss by exact readback only',async()=>{
+ const x=await initialAdmissionFixture();let fresh;try{
+  const w=writes(x);
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.admissionArgs.handle);
+  await assert.rejects(admitInitial(x).run());
+  assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  await x.close();
+  fresh=await x.coordinator.acquire(x.admissionArgs.profile);
+  const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+  await assert.rejects(admitInitial(x,session).run());
+  await assert.rejects(inspectInitial(x,{...session,approvedAdmissionRaw:'{}'}).inspect());
+  assert.equal((await inspectInitial(x,session).inspect()).intentId,x.j[3]);
+  x.registry.data['unresolved-index'].clear();
+  await assert.rejects(inspectInitial(x,session).inspect());
+  assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+ }finally{if(fresh)await x.coordinator.close(fresh);else await x.close();}
+});
+
+test('initial archive prepared admission leaves ordinary writer and history entry boundaries intact',async()=>{
+ const x=await initialAdmissionFixture({multiple:true});try{
+  await admitInitial(x).run();
+  const before=data(x),w=writes(x);
+  await assert.rejects(async()=>createFreshSourceWrite(x.admissionArgs).run());
+  await assert.rejects(async()=>createSubsequentSourceAdmission(x.admissionArgs));
+  await assert.rejects(reconciledHistory(x,'same').inspect());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
  }finally{await x.close();}
 });

@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G2.1 (synthetische kandidaat): atomair registreren van een nieuw bronplan met bijbehorende kluisindex vóór enige bronafsluiting, na verificatie van alle bewaarde initiële annuleringen. Afzonderlijke readback bij een onzekere uitkomst.
+
 - H1 G1.4 (synthetische kandidaat): afzonderlijke leesgerichte reconciliatie van archiefhistorie met volledige actuele kluisinventaris, positieve afwezigheid van open fysieke artefacten en afzonderlijke toestemming; geen toelating. CI vereist.
 
 - H1 G1.3 (synthetische kandidaat): gezamenlijke archiefmetadata over verschillende historische bronafsluitingen, exacte prefix- en identiteitscontrole; geen actuele kluisclaim of toelating. CI vereist.
