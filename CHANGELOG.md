@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.7 (synthetische kandidaat): archiveer uitsluitend positief bewezen no-stage vervolgannulering, atomaire vrijgave van eigen index met behoud historie en afzonderlijke readback. CI nog vereist.
+
 - H1 M-H1d.7f.6 (synthetische kandidaat): archiveer exacte beëindigde vervolgannulering na deleted ACK, atomaire vrijgave van uitsluitend eigen index, behoud historie en afzonderlijke readback. CI nog vereist.
 
 - H1 M-H1d.7f.5 (synthetische kandidaat): bevestig bewezen afwezigheid van tijdelijke opslag van vervolgannulering via exacte progress-CAS en afzonderlijke readback, behoud historie en reserveringen. CI nog vereist.

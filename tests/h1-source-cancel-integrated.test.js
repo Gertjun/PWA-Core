@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
-import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback} from '../js/core/h1/source-abandon-readback.js';
+import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -1859,5 +1859,152 @@ test('subsequent source abandon retired readback rejects historical aliases, alt
   await assert.rejects(async()=>createSubsequentSourceIntentRegistry({...x.args,subsequentAbandonInspection:true}));
   x.registry.data['abandon-archive'].set(x.j[3],edit(x.args.terminalIntent,a=>a[4]=U(999)));
   await assert.rejects(retiredSubsequentAbandon(x,q.progress).inspect());assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+async function subsequentNoStageArchiveFixture(opts={}){
+ const x=await abandonFixture({subsequent:true,...opts});
+ try{
+  const approved=await registerSubsequentForReadback(x);
+  const registry=new Db(registryName,archiveStores,Object.fromEntries(abandonStores.map(n=>[n,[...x.registry.data[n]]])));
+  return {...x,registry,approved,args:{...x.args,db:registry,archiveFixture:true}};
+ }catch(e){await x.close();throw e;}
+}
+const retireSubsequentNoStage=(x,patch={})=>createSubsequentSourceAbandonNoStageRetirement({...x.args,...x.approved,...patch});
+const retiredSubsequentNoStage=(x,raw,patch={})=>createSubsequentSourceAbandonNoStageRetiredReadback({...x.args,...x.approved,approvedRetiredRaw:raw,...patch});
+test('subsequent source abandon no-stage retirement archives prepared changed/no-change without modifying history or physical bytes',async()=>{
+ for(const changed of [true,false]){
+  const x=await subsequentNoStageArchiveFixture({changed,marker:null});try{
+   const before=data(x),w=writes(x),r=retireSubsequentNoStage(x),q=await r.run();
+   const g=JSON.parse(x.approved.approvedProgressRaw),t=JSON.parse(q.progress);
+   assert.equal(q.status,'subsequent-source-abandon-no-stage-retired');assert.notEqual(t[4],g[4]);
+   g[4]=t[4];g[6]='retired';assert.deepEqual(t,g);assert.deepEqual(t[7],[]);
+   assert.equal(x.registry.data['abandon-archive'].get(x.j[3]),x.args.terminalIntent);
+   assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),q.progress);
+   assert.equal(x.registry.data['source-intent'].size,0);assert.equal(x.registry.data['unresolved-index'].size,0);
+   for(const n of archiveStores.filter(n=>!['abandon-archive','abandon-progress','source-intent','unresolved-index'].includes(n)))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   assert.deepEqual(await retiredSubsequentNoStage(x,q.progress).inspect(),{status:'subsequent-source-abandon-no-stage-retired-readback',witnessDigest:q.witnessDigest});
+   await assert.rejects(r.run());await assert.rejects(retireSubsequentNoStage(x).run());assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon no-stage retirement rejects staged or stage-ahead evidence even after stage disappearance',async()=>{
+ for(const at of ['staged','stage-ahead']){
+  const x=await subsequentNoStageArchiveFixture({at});try{
+   x.db.data['staged-candidate'].clear();const before=data(x),w=writes(x);
+   await assert.rejects(async()=>retireSubsequentNoStage(x).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon no-stage retirement denies missing history, forged proof and foreign archive',async()=>{
+ for(const fault of ['witness','index','archive','fabricated-delete','fabricated-ack','active','stage','history','anchor','receipt','cursor','prior']){
+  const x=await subsequentNoStageArchiveFixture({changed:true});try{
+   const patch={};
+   if(fault==='witness')x.registry.data['abandon-witness'].clear();
+   if(fault==='index')x.registry.data['unresolved-index'].clear();
+   if(fault==='archive')x.registry.data['abandon-archive'].set(x.j[3],x.args.terminalIntent);
+   if(fault==='fabricated-delete')patch.approvedDeleteIntentRaw=x.approved.approvedProgressRaw;
+   if(fault==='fabricated-ack')patch.approvedDeletedRaw=x.approved.approvedProgressRaw;
+   if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+   if(fault==='stage')x.db.data['staged-candidate'].set(x.j[5],'foreign');
+   if(fault==='history')x.registry.data['completion-witness'].clear();
+   if(fault==='anchor')x.registry.data['vault-anchor'].clear();
+   if(fault==='receipt')x.db.data['source-receipt'].clear();
+   if(fault==='cursor')x.db.data['source-cursor'].clear();
+   if(fault==='prior')patch.priorPhysicalRaw=null;
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>retireSubsequentNoStage(x,patch).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon no-stage retirement binds prior bytes and positive absence with repeated gates',async()=>{
+ const x=await subsequentNoStageArchiveFixture({changed:false});try{
+  const before=data(x),w=writes(x);let g=0,m=0,d=0,c=0,v=0,final=0,next;
+  const r=retireSubsequentNoStage(x,{
+   readGenerationFixture:async()=>{g++;return x.generationRaw;},
+   readMarkerFixture:async()=>{m++;return x.markerRaw;},
+   readDispatchFixture:async()=>{d++;return x.dispatchRaw;},
+   readRecoveryFixture:async()=>{c++;return x.copy;},
+   verifyRecoveryFixture:async q=>{v++;return x.args.verifyRecoveryFixture(q);},
+   authorizeFixture:async q=>{if(q.action==='retire-subsequent-source-abandon-no-stage'){
+    final++;assert.deepEqual([g,m,d,c,v],[2,2,2,2,2]);assert.equal(q.positiveNoStage,true);assert.equal(q.stagePresent,false);
+    assert.equal(q.priorRegistryRaw,x.args.priorRegistryRaw);assert.equal(q.priorPhysicalRaw,x.args.priorPhysicalRaw);assert.equal(q.priorCursorRaw,x.args.priorCursorRaw);
+    assert.equal(q.deleteIntentProgress,undefined);assert.equal(q.deletedProgress,undefined);
+    assert.equal(q.archiveRaw,x.args.terminalIntent);assert.equal(q.archiveDigest,hash(q.archiveRaw));
+    assert.equal(q.progress,x.approved.approvedProgressRaw);next=q.nextRetiredProgress;
+    assert.deepEqual(JSON.parse(next)[7],[]);assert.deepEqual(data(x),before);
+   }return q;}});
+  const out=await r.run();assert.equal(out.progress,next);assert.deepEqual([g,m,d,c,v,final],[6,6,6,6,6,1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+ }finally{await x.close();}
+});
+test('subsequent source abandon no-stage retirement blocks authority, history and physical races before CAS',async()=>{
+ for(const fault of ['generation','marker','dispatch','copy','active','history','receipt','archive','owner','deny']){
+  const x=await subsequentNoStageArchiveFixture({changed:true});try{
+   const w=writes(x);let changed=false,final=0;
+   const r=retireSubsequentNoStage(x,{
+    readGenerationFixture:async()=>changed&&fault==='generation'?null:x.generationRaw,
+    readMarkerFixture:async()=>changed&&fault==='marker'?null:x.markerRaw,
+    readDispatchFixture:async()=>changed&&fault==='dispatch'?null:x.dispatchRaw,
+    readRecoveryFixture:async()=>changed&&fault==='copy'?null:x.copy,
+    authorizeFixture:async q=>{if(q.action==='retire-subsequent-source-abandon-no-stage'){
+     changed=true;final++;
+     if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+     if(fault==='history')x.registry.data['completion-witness'].clear();
+     if(fault==='receipt')x.db.data['source-receipt'].clear();
+     if(fault==='archive')x.registry.data['abandon-archive'].set(U(999),'foreign');
+     if(fault==='owner')x.coordinator.revoke(x.args.handle);
+     if(fault==='deny')return {...q};
+    }return q;}});
+   await assert.rejects(r.run());await assert.rejects(r.run());assert.equal(final,1);
+   assert.deepEqual(writes(x),w);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),x.approved.approvedProgressRaw);
+   assert.equal(x.registry.data['unresolved-index'].size,1);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon no-stage retirement rolls back each registry write without retry',async()=>{
+ for(const [store,method] of [['abandon-progress','put'],['abandon-archive','add'],['source-intent','delete'],['unresolved-index','delete']]){
+  const x=await subsequentNoStageArchiveFixture({changed:false});try{
+   const before=data(x),w=writes(x);let next;
+   x.registry.rejectWrite=(n,m)=>n===store&&m===method;
+   const r=retireSubsequentNoStage(x,{authorizeFixture:async q=>{if(q.action==='retire-subsequent-source-abandon-no-stage')next=q.nextRetiredProgress;return q;}});
+   await assert.rejects(r.run());x.registry.rejectWrite=null;assert(next);
+   await assert.rejects(retiredSubsequentNoStage(x,next).inspect());
+   await assert.rejects(r.run());await assert.rejects(retireSubsequentNoStage(x).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon no-stage retirement late owner loss requires exact independent readback',async()=>{
+ const x=await subsequentNoStageArchiveFixture({changed:true});try{
+  const w=writes(x),before=data(x);let next;
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(retireSubsequentNoStage(x,{authorizeFixture:async q=>{
+   if(q.action==='retire-subsequent-source-abandon-no-stage')next=q.nextRetiredProgress;return q;
+  }}).run());x.registry.afterWrite=null;
+  assert(next);assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),next);
+  assert.equal(x.registry.data['abandon-archive'].get(x.j[3]),x.args.terminalIntent);assert.deepEqual(x.db.data,before[1]);
+  await x.close();const fresh=await x.coordinator.acquire(x.args.profile);
+  try{
+   const session={handle:fresh,epoch:x.coordinator.inspect(fresh).epoch};
+   assert.equal((await retiredSubsequentNoStage(x,next,session).inspect()).status,'subsequent-source-abandon-no-stage-retired-readback');
+   await assert.rejects(retireSubsequentNoStage(x,session).run());assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  }finally{await x.coordinator.close(fresh);}
+ }finally{x.registry.afterWrite=null;await x.close();}
+});
+test('subsequent source abandon no-stage retired readback rejects historical aliases, altered archive and old admission',async()=>{
+ const x=await subsequentNoStageArchiveFixture({changed:false});try{
+  const q=await retireSubsequentNoStage(x).run(),w=writes(x);
+  await assert.rejects(async()=>retiredSubsequentNoStage(x,edit(q.progress,a=>a[4]=U(999))).inspect());
+  await assert.rejects(async()=>retiredSubsequentAbandon(x,q.progress).inspect());
+  const old=JSON.parse([...x.registry.data['completion-progress'].values()][0])[4],alias=edit(q.progress,a=>a[4]=old);
+  x.registry.data['abandon-progress'].set(x.j[3],alias);
+  await assert.rejects(async()=>retiredSubsequentNoStage(x,alias).inspect());
+  x.registry.data['abandon-progress'].set(x.j[3],q.progress);
+  await assert.rejects(async()=>createSubsequentSourceAdmission(x.args));
+  const inspection=await createSubsequentSourceAdmission({...x.args,subsequentAbandonInspection:true,subsequentAbandonArchiveInspection:true});
+  await assert.rejects(inspection.run());
+  x.registry.data['abandon-archive'].set(x.j[3],edit(x.args.terminalIntent,a=>a[4]=U(999)));
+  await assert.rejects(retiredSubsequentNoStage(x,q.progress).inspect());assert.deepEqual(writes(x),w);
  }finally{await x.close();}
 });

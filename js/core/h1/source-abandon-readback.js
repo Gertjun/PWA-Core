@@ -44,10 +44,12 @@ export function createSubsequentSourceAbandonDeletedAck(args){return createReadb
 export function createSubsequentSourceAbandonDeletedReadback(args){return createReadback(args,'subsequent-deleted');}
 export function createSubsequentSourceAbandonRetirement(args){return createReadback(args,'subsequent-retire');}
 export function createSubsequentSourceAbandonRetiredReadback(args){return createReadback(args,'subsequent-retired');}
+export function createSubsequentSourceAbandonNoStageRetirement(args){return createReadback(args,'subsequent-retire-no-stage');}
+export function createSubsequentSourceAbandonNoStageRetiredReadback(args){return createReadback(args,'subsequent-retired-no-stage');}
 function createReadback(args,mode){
- const subsequent=['subsequent-retained','subsequent-delete-intent','subsequent-remove-stage','subsequent-ack-deleted','subsequent-deleted','subsequent-retire','subsequent-retired'].includes(mode);
- const noStage=mode==='retire-no-stage'||mode==='retired-no-stage';
- const retiring=mode==='retire'||mode==='retire-no-stage'||mode==='subsequent-retire',retired=mode==='retired'||mode==='retired-no-stage'||mode==='subsequent-retired',archival=retiring||retired;
+ const subsequent=['subsequent-retained','subsequent-delete-intent','subsequent-remove-stage','subsequent-ack-deleted','subsequent-deleted','subsequent-retire','subsequent-retired','subsequent-retire-no-stage','subsequent-retired-no-stage'].includes(mode);
+ const noStage=['retire-no-stage','retired-no-stage','subsequent-retire-no-stage','subsequent-retired-no-stage'].includes(mode);
+ const retiring=['retire','retire-no-stage','subsequent-retire','subsequent-retire-no-stage'].includes(mode),retired=['retired','retired-no-stage','subsequent-retired','subsequent-retired-no-stage'].includes(mode),archival=retiring||retired;
  if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
  // This is a preprovisioned synthetic inventory only. All other paths
  // retain their exact prior inventory and deny admission here.
@@ -240,7 +242,7 @@ function createReadback(args,mode){
    const t=structuredClone(retirementBase);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
    nextRetiredRaw=JSON.stringify(t);validRetired(nextRetiredRaw);
   }
-  const request=Object.freeze({action:retiring?(subsequent?'retire-subsequent-source-abandon':noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(subsequent?'readback-subsequent-source-abandon-retired':noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?(subsequent?'ack-subsequent-source-abandon-stage-deleted':'ack-first-source-abandon-stage-deleted'):deleted?(subsequent?'readback-subsequent-source-abandon-deleted':'readback-first-source-abandon-deleted'):removing?(subsequent?'remove-subsequent-source-abandon-stage':'remove-first-source-abandon-stage'):deleteIntent?(subsequent?'readback-subsequent-source-abandon-delete-intent':'readback-first-source-abandon-delete-intent'):subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  const request=Object.freeze({action:retiring?(subsequent?(noStage?'retire-subsequent-source-abandon-no-stage':'retire-subsequent-source-abandon'):noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(subsequent?(noStage?'readback-subsequent-source-abandon-retired-no-stage':'readback-subsequent-source-abandon-retired'):noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?(subsequent?'ack-subsequent-source-abandon-stage-deleted':'ack-first-source-abandon-stage-deleted'):deleted?(subsequent?'readback-subsequent-source-abandon-deleted':'readback-first-source-abandon-deleted'):removing?(subsequent?'remove-subsequent-source-abandon-stage':'remove-first-source-abandon-stage'):deleteIntent?(subsequent?'readback-subsequent-source-abandon-delete-intent':'readback-first-source-abandon-delete-intent'):subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    ...(subsequent?{priorRegistryRaw:common.priorRegistryRaw,priorPhysicalRaw:common.priorPhysicalRaw,priorCursorRaw}:{}),
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
@@ -277,9 +279,9 @@ function createReadback(args,mode){
    await read(nextRetiredRaw);
    expected=archived(nextRetiredRaw);
    if(!eq(await check(),before))fail();live();
-   return Object.freeze({status:subsequent?'subsequent-source-abandon-retired':noStage?'source-abandon-no-stage-retired':'source-abandon-retired',witnessDigest,progress:nextRetiredRaw});
+   return Object.freeze({status:subsequent?(noStage?'subsequent-source-abandon-no-stage-retired':'subsequent-source-abandon-retired'):noStage?'source-abandon-no-stage-retired':'source-abandon-retired',witnessDigest,progress:nextRetiredRaw});
   }
-  if(retired)return Object.freeze({status:subsequent?'subsequent-source-abandon-retired-readback':noStage?'source-abandon-no-stage-retired-readback':'source-abandon-retired-readback',witnessDigest});
+  if(retired)return Object.freeze({status:subsequent?(noStage?'subsequent-source-abandon-no-stage-retired-readback':'subsequent-source-abandon-retired-readback'):noStage?'source-abandon-no-stage-retired-readback':'source-abandon-retired-readback',witnessDigest});
   if(deleted)return Object.freeze({status:subsequent?'subsequent-source-abandon-deleted-readback':'source-abandon-deleted-readback',witnessDigest});
   if(subsequent)return Object.freeze({status:deleteIntent?(before.fact===1?'subsequent-source-abandon-delete-intent-stage-retained':'subsequent-source-abandon-delete-intent-stage-absent'):'subsequent-source-abandon-readback-retained',witnessDigest});
   // Readback only; absence is observed, not a durable deletion ACK.
