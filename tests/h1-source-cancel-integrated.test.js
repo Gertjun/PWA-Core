@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
+import {createSingleArchivedSourceHistoryReader} from '../js/core/h1/source-abandon-history.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -2246,6 +2247,142 @@ test('fresh source admission committed readback does not expose a continuation o
   await assert.rejects(async()=>createSubsequentSourceAbandonRetiredReadback({...x.freshArgs.abandoned}).inspect());
   await assert.rejects(async()=>admitAfterAbandon(x,{approvedAdmissionRaw:raw}).run());
   await assert.rejects(async()=>createSubsequentSourceAdmission(x.freshArgs));
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+
+async function singleArchiveHistoryFixture({subsequent=false,noStage=false,changed=true,at='staged',marker=null}={}){
+ const x=subsequent?(noStage?await subsequentNoStageArchiveFixture({changed,marker}):await subsequentArchiveFixture({at,marker})):
+  (noStage?await noStageArchiveFixture({changed,marker}):await archiveFixture({at,marker}));
+ try{
+  let retiredRaw;
+  const retire=subsequent?(noStage?retireSubsequentNoStage:retireSubsequentAbandon):(noStage?retireNoStage:retireAbandon);
+  await retire(x,{authorizeFixture:async q=>{if(q.nextRetiredProgress!==undefined)retiredRaw=q.nextRetiredProgress;return q;}}).run();
+  assert(retiredRaw);
+  return {...x,historyArgs:{...x.args,...x.approved,approvedRetiredRaw:retiredRaw}};
+ }catch(e){await x.close();throw e;}
+}
+const archiveHistory=(x,patch={})=>createSingleArchivedSourceHistoryReader({...x.historyArgs,...patch});
+test('single archived source history verifies exact initial and subsequent no-stage changed/no-change without writes',async()=>{
+ for(const subsequent of [false,true])for(const changed of [false,true]){
+  const x=await singleArchiveHistoryFixture({subsequent,noStage:true,changed});try{
+   const before=data(x),w=writes(x),r=archiveHistory(x),q=await r.inspect();
+   assert.deepEqual(Object.keys(r),['inspect']);assert(Object.isFrozen(q));assert(Object.isFrozen(q.excludedAllocatedIds));
+   assert.equal(q.status,'single-archived-source-history-verified');assert.equal(q.intentId,x.j[3]);
+   assert.equal(q.terminalDigest,hash(x.args.terminalIntent));assert.equal(q.witnessDigest,hash(x.approved.approvedWitnessRaw));
+   assert.equal(q.retiredRevision,JSON.parse(x.historyArgs.approvedRetiredRaw)[4]);assert.equal(q.stageDisposition,'never-staged');
+   assert.equal(q.priorCursorDigest,x.j[17]);
+   assert.deepEqual(q.excludedAllocatedIds,[...new Set(q.excludedAllocatedIds)].sort());
+   for(const v of [x.j[3],x.j[4],x.j[5],x.j[18],JSON.parse(x.approved.approvedProgressRaw)[4],q.retiredRevision])assert(q.excludedAllocatedIds.includes(v));
+   if(changed)for(const v of x.j.slice(22,24))assert(q.excludedAllocatedIds.includes(v));
+   if(subsequent)for(const v of JSON.parse(x.args.priorCursorRaw).slice(8,11))assert(q.excludedAllocatedIds.includes(v));
+   await assert.rejects(r.inspect());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('single archived source history verifies retained-stage variants and includes every allocated revision',async()=>{
+ for(const subsequent of [false,true])for(const at of ['staged','stage-ahead']){
+  const x=await singleArchiveHistoryFixture({subsequent,at,marker:'synthetic-existing-marker'});try{
+   const before=data(x),w=writes(x),q=await archiveHistory(x).inspect();
+   assert.equal(q.stageDisposition,'deleted');
+   for(const v of [x.j[3],x.j[4],x.j[5],x.j[18],x.j[22],x.j[23],JSON.parse(x.args.terminalIntent)[4],
+    ...['approvedProgressRaw','approvedDeleteIntentRaw','approvedDeletedRaw','approvedRetiredRaw'].map(k=>JSON.parse(x.historyArgs[k])[4])])assert(q.excludedAllocatedIds.includes(v));
+   if(subsequent){
+    const h=JSON.parse(x.args.priorRegistryRaw);
+    for(const [,raw] of h['completion-witness']){
+     const v=JSON.parse(raw);for(const id of [v[6],v[8],v[11],...v[12].flatMap(d=>[d[2],d[3],d[4],d[12]])])assert(q.excludedAllocatedIds.includes(id));
+    }
+   }
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('single archived source history rejects missing or foreign inventory and unresolved reservations',async()=>{
+ for(const fault of ['archive','witness','progress','foreign','journal','intent','index','history','anchor']){
+  const x=await singleArchiveHistoryFixture({subsequent:true,noStage:true});try{
+   if(fault==='archive')x.registry.data['abandon-archive'].clear();
+   if(fault==='witness')x.registry.data['abandon-witness'].clear();
+   if(fault==='progress')x.registry.data['abandon-progress'].clear();
+   if(fault==='foreign')x.registry.data['abandon-archive'].set(U(999),'foreign');
+   if(fault==='journal')x.registry.data['journal'].set(U(999),'foreign');
+   if(fault==='intent')x.registry.data['source-intent'].set(U(999),'foreign');
+   if(fault==='index')x.registry.data['unresolved-index'].set(x.j[10],'foreign');
+   if(fault==='history')x.registry.data['completion-witness'].clear();
+   if(fault==='anchor')x.registry.data['vault-anchor'].clear();
+   const before=data(x),w=writes(x);await assert.rejects(archiveHistory(x).inspect());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('single archived source history rejects forged matching archive/progress approval and missing independent deletion evidence',async()=>{
+ const x=await singleArchiveHistoryFixture({subsequent:true});try{
+  const w=writes(x),raw=x.historyArgs.approvedRetiredRaw;
+  await assert.rejects(async()=>archiveHistory(x,{approvedDeletedRaw:undefined}).inspect());
+  const alias=JSON.parse([...x.registry.data['completion-progress'].values()][0])[4];
+  const forged=edit(raw,a=>a[4]=alias);x.registry.data['abandon-progress'].set(x.j[3],forged);
+  const before=data(x);await assert.rejects(archiveHistory(x,{approvedRetiredRaw:forged}).inspect());assert.deepEqual(data(x),before);
+  x.registry.data['abandon-progress'].set(x.j[3],raw);
+  const terminal=edit(x.args.terminalIntent,a=>a[26]='committing');
+  x.registry.data['abandon-archive'].set(x.j[3],terminal);
+  await assert.rejects(archiveHistory(x,{terminalIntent:terminal}).inspect());
+  assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('single archived source history rejects changed physical baseline, marker, retained receipts and cursor',async()=>{
+ for(const fault of ['active','stage','receipt','cursor','marker','copy']){
+  const x=await singleArchiveHistoryFixture({subsequent:true,noStage:true});try{
+   const patch={};
+   if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+   if(fault==='stage')x.db.data['staged-candidate'].set(x.j[5],'foreign');
+   if(fault==='receipt')x.db.data['source-receipt'].clear();
+   if(fault==='cursor')x.db.data['source-cursor'].clear();
+   if(fault==='marker')patch.readMarkerFixture=async()=>null;
+   if(fault==='copy')patch.readRecoveryFixture=async()=>null;
+   const before=data(x),w=writes(x);
+   await assert.rejects(archiveHistory(x,patch).inspect());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('single archived source history binds full inventory digest and repeats actual retirement checks after permission',async()=>{
+ const x=await singleArchiveHistoryFixture({subsequent:true});try{
+  const before=data(x),w=writes(x);let checks=0,final=0,projection;
+  const r=archiveHistory(x,{authorizeFixture:async q=>{
+   if(q.action==='readback-subsequent-source-abandon-retired')checks++;
+   if(q.action==='inspect-single-archived-source-history'){
+    final++;assert.equal(checks,1);projection=q.projection;assert.equal(projection.registryDigest,hash(q.registry));
+    const rows=JSON.parse(q.registry);assert.deepEqual(Object.keys(rows),archiveStores);
+    assert.deepEqual(rows['abandon-archive'],[[x.j[3],x.args.terminalIntent]]);
+    assert.deepEqual(data(x),before);
+   }return q;
+  }});
+  assert.deepEqual(await r.inspect(),projection);assert.deepEqual([checks,final],[2,1]);
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('single archived source history rejects races after permission and substituted permission',async()=>{
+ for(const fault of ['archive','receipt','marker','owner','deny']){
+  const x=await singleArchiveHistoryFixture({subsequent:true,noStage:true});try{
+   const w=writes(x);let changed=false,final=0;
+   const r=archiveHistory(x,{readMarkerFixture:async()=>changed&&fault==='marker'?null:x.markerRaw,
+    authorizeFixture:async q=>{if(q.action==='inspect-single-archived-source-history'){
+     changed=true;final++;
+     if(fault==='archive')x.registry.data['abandon-archive'].clear();
+     if(fault==='receipt')x.db.data['source-receipt'].clear();
+     if(fault==='owner')x.coordinator.revoke(x.args.handle);
+     if(fault==='deny')return {...q};
+    }return q;}});
+   await assert.rejects(r.inspect());await assert.rejects(r.inspect());assert.equal(final,1);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('single archived source history does not enable old admission, progress or writes and requires explicit fixture',async()=>{
+ const x=await singleArchiveHistoryFixture({subsequent:true});try{
+  const before=data(x),w=writes(x);
+  const r=archiveHistory(x);await r.inspect();assert.deepEqual(Object.keys(r),['inspect']);
+  await assert.rejects(async()=>archiveHistory(x,{archiveFixture:false}).inspect());
+  await assert.rejects(async()=>archiveHistory(x,{subsequentAbandonInspection:true}).inspect());
+  await assert.rejects(async()=>createSubsequentSourceAdmission(x.args));
+  await assert.rejects(async()=>createSubsequentSourceIntentRegistry(x.args));
   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
  }finally{await x.close();}
 });
