@@ -35,6 +35,7 @@ export async function createSourcePriorObservationReader(args){return createSour
 export async function createSourceRetirementAccess(args){return createSourcePhysical(args,'retirement');}
 // Internal fixture-only primitive; caller rechecks exact durable delete intent.
 export async function createSourceAbandonStageAccess(args){return createSourcePhysical(args,'abandon-stage');}
+export async function createSubsequentSourceAbandonStageAccess(args){return createSourcePhysical(args,'abandon-stage',true);}
 export async function createSubsequentSourceRetirementAccess(args){return createSourcePhysical(args,'retirement',true);}
 async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoch,preparedIntent,
  priorCursorRaw,positiveInitialCursorAbsence,expectedBinding,baseline,candidate,authorizeFixture,retainedSourceReceiptsRaw},readOnly,subsequent=false){
@@ -137,7 +138,8 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
   return JSON.stringify({observedRaw,retainedSourceReceipts:retained});
  };
  if(readOnly==='abandon-stage'){
-  if(!changed||subsequent||priorCursorRaw!==null||positiveInitialCursorAbsence!==true||typeof authorizeFixture!=='function')fail();
+  if(!changed||(!subsequent&&(priorCursorRaw!==null||positiveInitialCursorAbsence!==true))||
+   (subsequent&&(typeof priorCursorRaw!=='string'||positiveInitialCursorAbsence!==false))||typeof authorizeFixture!=='function')fail();
   let used=false;
   async function read(){
    const rows=await transaction('readonly',scan),matches=[0,1].filter(f=>equal(rows,expected(f)));
@@ -147,7 +149,8 @@ async function createSourcePhysical({db,profile,profiles,coordinator,handle,epoc
   return Object.freeze({async remove(before){
    if(used)fail();used=true;
    if(!before||before.fact!==1||!equal(await read(),before))fail();
-   const q=Object.freeze({action:'remove-abandoned-source-stage-physical',intentId:intent,operationId:op,epoch,observations:before.observedRaw});
+   const q=Object.freeze({action:subsequent?'remove-abandoned-subsequent-source-stage-physical':'remove-abandoned-source-stage-physical',intentId:intent,operationId:op,epoch,
+    ...(subsequent?{priorCursorRaw,retainedSourceReceiptsRaw}:{}),observations:before.observedRaw});
    if(await authorizeFixture(q)!==q)fail();coordinator.assertCurrent(handle,epoch);
    await transaction('readwrite',async s=>{
     assertFact(await scan(s),1);coordinator.assertCurrent(handle,epoch);

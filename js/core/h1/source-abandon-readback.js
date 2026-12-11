@@ -5,7 +5,7 @@ import {requireVerifiedProfile,registryName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
-import {createSourceObservationReader,createSubsequentSourceObservationReader,createSourceAbandonStageAccess} from './source-vault-transaction.js';
+import {createSourceObservationReader,createSubsequentSourceObservationReader,createSourceAbandonStageAccess,createSubsequentSourceAbandonStageAccess} from './source-vault-transaction.js';
 import {createLocalSourceCancelAuthorityReadback} from './source-cancel-authority.js';
 import {createSourceCancelRecoveryEvidence} from './source-cancel-recovery-evidence.js';
 const baseStores=['abandon-progress','abandon-witness','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
@@ -39,8 +39,9 @@ export function createFirstSourceAbandonNoStageRetirement(args){return createRea
 export function createFirstSourceAbandonNoStageRetiredReadback(args){return createReadback(args,'retired-no-stage');}
 export function createSubsequentSourceAbandonReadback(args){return createReadback(args,'subsequent-retained');}
 export function createSubsequentSourceAbandonDeleteIntentReadback(args){return createReadback(args,'subsequent-delete-intent');}
+export function createSubsequentSourceAbandonStageRemoval(args){return createReadback(args,'subsequent-remove-stage');}
 function createReadback(args,mode){
- const subsequent=mode==='subsequent-retained'||mode==='subsequent-delete-intent';
+ const subsequent=['subsequent-retained','subsequent-delete-intent','subsequent-remove-stage'].includes(mode);
  const noStage=mode==='retire-no-stage'||mode==='retired-no-stage';
  const retiring=mode==='retire'||mode==='retire-no-stage',retired=mode==='retired'||mode==='retired-no-stage',archival=retiring||retired;
  if(archival?args.archiveFixture!==true:args.archiveFixture!==undefined)fail();
@@ -61,7 +62,7 @@ function createReadback(args,mode){
  const empty=Object.fromEntries(stores.map(n=>[n,[]]));
  const plan=createAdmissionValidator(common.profiles).check(Object.fromEntries(baseStores.map(n=>[n,[]])),'source-intent',preparedIntent,p),intentId=plan.intentId;
  const j=parse(preparedIntent,27),a=parse(terminalIntent,27),progress=parse(approvedProgressRaw,8);
- const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained'&&!noStage&&mode!=='subsequent-retained',removing=mode==='remove-stage';
+ const originalWitness=parse(approvedWitnessRaw,11),deleteIntent=mode!=='retained'&&!noStage&&mode!=='subsequent-retained',removing=mode==='remove-stage'||mode==='subsequent-remove-stage';
  const acknowledging=mode==='ack-deleted',deleted=mode==='deleted'||(archival&&!noStage);
  const approvedDeleteIntentRaw=args.approvedDeleteIntentRaw,approvedDeletedRaw=args.approvedDeletedRaw;
  const next=deleteIntent?parse(approvedDeleteIntentRaw,8):null;
@@ -234,7 +235,7 @@ function createReadback(args,mode){
    const t=structuredClone(retirementBase);t[4]=globalThis.crypto.randomUUID();t[6]='retired';
    nextRetiredRaw=JSON.stringify(t);validRetired(nextRetiredRaw);
   }
-  const request=Object.freeze({action:retiring?(noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?'remove-first-source-abandon-stage':deleteIntent?(subsequent?'readback-subsequent-source-abandon-delete-intent':'readback-first-source-abandon-delete-intent'):subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
+  const request=Object.freeze({action:retiring?(noStage?'retire-first-source-abandon-no-stage':'retire-first-source-abandon'):retired?(noStage?'readback-first-source-abandon-retired-no-stage':'readback-first-source-abandon-retired'):acknowledging?'ack-first-source-abandon-stage-deleted':deleted?'readback-first-source-abandon-deleted':removing?(subsequent?'remove-subsequent-source-abandon-stage':'remove-first-source-abandon-stage'):deleteIntent?(subsequent?'readback-subsequent-source-abandon-delete-intent':'readback-first-source-abandon-delete-intent'):subsequent?'readback-subsequent-source-abandon':'readback-first-source-abandon',epoch,intentId,terminalIntent,
    ...(subsequent?{priorRegistryRaw:common.priorRegistryRaw,priorPhysicalRaw:common.priorPhysicalRaw,priorCursorRaw}:{}),
    generationAnchorDigest,recoveryCopyId:common.recoveryCopyId,registry:JSON.stringify(expected),
    observations:before.observedRaw,witness:approvedWitnessRaw,progress:approvedProgressRaw,witnessDigest,
@@ -246,15 +247,16 @@ function createReadback(args,mode){
   if(await approve(request)!==request)fail();
   if(!eq(await check(),before))fail();live();
   if(removing){
-   const access=await createSourceAbandonStageAccess({...common,db:vaultDb,async authorizeFixture(q){
+   const access=await (subsequent?createSubsequentSourceAbandonStageAccess:createSourceAbandonStageAccess)({...common,db:vaultDb,retainedSourceReceiptsRaw,async authorizeFixture(q){
     live();
-    if(q.action!=='remove-abandoned-source-stage-physical'||q.intentId!==intentId||q.observations!==before.observedRaw||
+    if(q.action!==(subsequent?'remove-abandoned-subsequent-source-stage-physical':'remove-abandoned-source-stage-physical')||q.intentId!==intentId||q.operationId!==j[5]||q.epoch!==epoch||q.observations!==before.observedRaw||
+     (subsequent&&(q.priorCursorRaw!==priorCursorRaw||q.retainedSourceReceiptsRaw!==retainedSourceReceiptsRaw))||
      !eq(await read(),expected))fail();
     live();return q;
    }});
    const after=await access.remove(before);
    if(after.fact!==0||!eq(await check(),after))fail();live();
-   return Object.freeze({status:'source-abandon-stage-removed-unacknowledged',witnessDigest});
+   return Object.freeze({status:subsequent?'subsequent-source-abandon-stage-removed-unacknowledged':'source-abandon-stage-removed-unacknowledged',witnessDigest});
   }
   if(acknowledging){
    // Only the exact progress revision changes. Physical absence and all
