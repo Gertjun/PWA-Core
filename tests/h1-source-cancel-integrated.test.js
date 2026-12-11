@@ -5,7 +5,7 @@ import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceC
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader,createArchivedSourceHistoryAllocationReader} from '../js/core/h1/source-abandon-history.js';
-import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback,createVerifiedArchiveSourceStage,createVerifiedArchiveStageAcknowledgement,createVerifiedArchiveStageAcknowledgementReadback,createVerifiedArchiveSourceCommitting,createVerifiedArchiveSourceCommittingReadback,createVerifiedArchiveSourcePromotion,createVerifiedArchiveSourcePromotionReadback,createVerifiedArchiveSourceCommitAcknowledgement,createVerifiedArchiveSourceCommitAcknowledgementReadback,createVerifiedArchiveSourceFinalization,createVerifiedArchiveSourceFinalizationReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
+import {createSourceAdmissionAfterInitialAbandon,createSourceAdmissionAfterInitialAbandonReadback,createSourceAdmissionAfterVerifiedArchive,createSourceAdmissionAfterVerifiedArchiveReadback,createVerifiedArchiveSourceStage,createVerifiedArchiveStageAcknowledgement,createVerifiedArchiveStageAcknowledgementReadback,createVerifiedArchiveSourceCommitting,createVerifiedArchiveSourceCommittingReadback,createVerifiedArchiveSourcePromotion,createVerifiedArchiveSourcePromotionReadback,createVerifiedArchiveSourceCommitAcknowledgement,createVerifiedArchiveSourceCommitAcknowledgementReadback,createVerifiedArchiveSourceFinalization,createVerifiedArchiveSourceFinalizationReadback,createVerifiedArchiveSourceRetirement,createVerifiedArchiveSourceRetirementReadback} from '../js/core/h1/source-admission-after-initial-abandon.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -3757,4 +3757,89 @@ test('verified archive finalization rereads the exact committed evidence after o
    assert.deepEqual([x.merged.writes,x.later.db.writes],[writes[0]+1,writes[1]]);
   }finally{if(owner)await x.finalizationArgs.coordinator.close(owner);else await x.close();}
  }
+});
+
+function archiveRetirementArgs(x,trail,removed,patch={}){
+ return {...x.finalizationArgs,retirementFixture:true,approvedFinalizationRaw:x.approvedFinalizationRaw,
+  retirementTrailRaw:JSON.stringify(trail),retirementRemovedRaw:JSON.stringify(removed),...patch};
+}
+const archiveRetire=async(x,trail,removed,action,patch={})=>createVerifiedArchiveSourceRetirement(
+ archiveRetirementArgs(x,trail,removed,{retirementAction:action,
+  ...(action==='remove-artifact'?{}:{nextProgressRevision:U(nextVerifiedArchivePreview++)}),...patch})).run();
+const archiveRetirementRead=async(x,trail,removed,patch={})=>createVerifiedArchiveSourceRetirementReadback(
+ archiveRetirementArgs(x,trail,removed,patch)).inspect();
+
+test('archive retirement has separate durable intents, exact physical removal and atomic release for both outcomes',async()=>{
+ for(const changed of [true,false]){
+  const x=await verifiedArchiveFinalizationFixture(changed);try{
+   await finalizeArchive(x).run();
+   const original=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   let trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress],removed=[!changed,!changed];
+   const actions=changed?['record-delete-intent','remove-artifact','acknowledge-deletion',
+    'record-delete-intent','remove-artifact','acknowledge-deletion','retire']:['retire'];
+   for(const action of actions){
+    const read=await archiveRetirementRead(x,trail,removed);assert.equal(read.nextAction,action);
+    const step=await archiveRetire(x,trail,removed,action);
+    trail=JSON.parse(step.retirementTrailRaw);removed=[...step.removed];
+    assert.equal(step.status,action==='retire'?'retired':action);
+   }
+   assert.equal((await archiveRetirementRead(x,trail,removed)).nextAction,null);
+   original['completion-progress'].set(x.j[3],trail.at(-1));
+   original['source-intent'].clear();original['unresolved-index'].clear();
+   vault['staged-candidate'].clear();vault.receipt.clear();
+   assert.deepEqual(x.merged.data,original);assert.deepEqual(x.later.db.data,vault);
+   assert.equal(trail.length,changed?6:2);
+  }finally{await x.close();}
+ }
+});
+
+test('archive retirement rejects missing retained artifact, altered archive, stale progress and unauthorized deletion',async()=>{
+ for(const fault of ['missing','archive','trail','action']){
+  const x=await verifiedArchiveFinalizationFixture();try{
+   await finalizeArchive(x).run();
+   const trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress];
+   if(fault==='missing')x.later.db.data['staged-candidate'].clear();
+   if(fault==='archive')x.merged.data['abandon-archive'].clear();
+   if(fault==='trail')trail[0]=edit(trail[0],p=>{p[4]=U(nextVerifiedArchivePreview++);});
+   const before=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   await assert.rejects(archiveRetire(x,trail,[false,false],fault==='action'?'remove-artifact':'record-delete-intent'));
+   assert.deepEqual(x.merged.data,before);assert.deepEqual(x.later.db.data,vault);
+  }finally{await x.close();}
+ }
+});
+
+test('archive retirement rolls back registry release and physical removal failures',async()=>{
+ for(const target of ['completion-progress','source-intent','unresolved-index','staged-candidate']){
+  const x=await verifiedArchiveFinalizationFixture(target==='staged-candidate');try{
+   await finalizeArchive(x).run();
+   let trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress],removed=[target!=='staged-candidate',target!=='staged-candidate'];
+   const physical=target==='staged-candidate';
+   if(physical){const step=await archiveRetire(x,trail,removed,'record-delete-intent');trail=JSON.parse(step.retirementTrailRaw);}
+   const before=structuredClone(x.merged.data),vault=structuredClone(x.later.db.data);
+   (physical?x.later.db:x.merged).rejectWrite=store=>store===target;
+   await assert.rejects(archiveRetire(x,trail,removed,physical?'remove-artifact':'retire'));
+   assert.deepEqual(x.merged.data,before);assert.deepEqual(x.later.db.data,vault);
+   assert.equal((await archiveRetirementRead(x,trail,removed)).nextAction,physical?'remove-artifact':'retire');
+  }finally{await x.close();}
+ }
+});
+
+test('archive retirement resolves a lost physical acknowledgement only by exact readback under a new owner',async()=>{
+ const x=await verifiedArchiveFinalizationFixture();let owner;try{
+  await finalizeArchive(x).run();
+  let trail=[JSON.parse(x.approvedFinalizationRaw).completion.progress];
+  const start=await archiveRetire(x,trail,[false,false],'record-delete-intent');trail=JSON.parse(start.retirementTrailRaw);
+  const {coordinator,handle,profile}=x.finalizationArgs;
+  x.later.db.afterWrite=()=>coordinator.revoke(handle);
+  await assert.rejects(archiveRetire(x,trail,[false,false],'remove-artifact'));
+  x.later.db.afterWrite=null;await x.close();
+  owner=await coordinator.acquire(profile);
+  const session={handle:owner,epoch:coordinator.inspect(owner).epoch};
+  await assert.rejects(archiveRetirementRead(x,trail,[false,false],session));
+  const result=await archiveRetirementRead(x,trail,[true,false],session);
+  assert.equal(result.nextAction,'acknowledge-deletion');
+  await assert.rejects(archiveRetire(x,trail,[true,false],'remove-artifact',session));
+  const ack=await archiveRetire(x,trail,[true,false],'acknowledge-deletion',session);
+  assert.equal(ack.status,'acknowledge-deletion');
+ }finally{if(owner)await x.finalizationArgs.coordinator.close(owner);else await x.close();}
 });

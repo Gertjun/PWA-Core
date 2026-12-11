@@ -2,6 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G3.6 (synthetische kandidaat): afzonderlijke delete-intent, fysieke verwijdering, terugleesbevestiging en atomaire vrijgave met volledig archiefbehoud; exacte CI nog te registreren.
 - H1 G3.4–G3.5 (synthetische kandidaat): afzonderlijke registerbevestiging en atomair afsluitbewijs voor een geverifieerde bronverwerking. Het archief, de fysieke gegevens, de intent en de index blijven behouden voor retirement.
 
 - H1 G3.2–G3.3 (synthetische kandidaat): afzonderlijke overgang naar verwerking en fysieke verwerking van goedgekeurde bronplannen met geverifieerd archief. Gewijzigde plannen hergebruiken de eigen klaargezette bytes. Ongewijzigde plannen schrijven alleen bronbewijs en cursor.

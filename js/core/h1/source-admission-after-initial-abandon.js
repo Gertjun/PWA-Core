@@ -16,6 +16,7 @@ import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {
   createSourcePriorObservationReader,
   createSubsequentSourcePreparedPromotion,
+  createSubsequentSourceRetirementAccess,
   createSubsequentSourceVaultTransaction
 } from './source-vault-transaction.js';
 
@@ -50,7 +51,7 @@ async function digest(value) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function writeRegistry(db, owner, live, before, plan, preparedIntent, {nextIntent, completion} = {}) {
+async function writeRegistry(db, owner, live, before, plan, preparedIntent, {nextIntent, completion, retirementProgress, retire = false} = {}) {
   live();
   if (db.name !== registryName || db.version !== 1 || raw(Array.from(db.objectStoreNames)) !== raw(stores)) fail();
   const tx = db.transaction(stores, 'readwrite', {durability: 'strict'});
@@ -78,7 +79,12 @@ async function writeRegistry(db, owner, live, before, plan, preparedIntent, {nex
       if (expected.some(([key, value]) => indexed.get(raw(key)) !== value)) fail();
     }));
     live();
-    if (completion) {
+    if (retirementProgress !== undefined) {
+      const writes = [request(handles['completion-progress'].put(retirementProgress, plan.intentId))];
+      if (retire) writes.push(request(handles['source-intent'].delete(plan.intentId)),
+        ...plan.rows.map(([key]) => request(handles['unresolved-index'].delete(key))));
+      await Promise.all(writes);
+    } else if (completion) {
       const intent = JSON.parse(preparedIntent);
       await Promise.all([
         request(handles['completion-witness'].add(completion.witness, plan.intentId)),
@@ -165,11 +171,54 @@ export function createVerifiedArchiveSourceFinalizationReadback(args) {
   return createAdmission(args, true, true, 'finalization-readback');
 }
 
+export function createVerifiedArchiveSourceRetirement(args) {
+  return createAdmission(args, true, true, 'retire');
+}
+
+export function createVerifiedArchiveSourceRetirementReadback(args) {
+  return createAdmission(args, true, true, 'retirement-readback');
+}
+
+// Exact captured registry progress trail. Physical removal is a separately
+// observed intermediate fact and does not change the progress revision.
+function verifyRetirementTrail(trail, removed, initial, changed, validId) {
+  const max = changed ? 6 : 2;
+  if (!Array.isArray(trail) || trail.length < 1 || trail.length > max || trail[0] !== initial ||
+      !Array.isArray(removed) || removed.length !== 2 || removed.some(v => typeof v !== 'boolean')) fail();
+  const projection = JSON.parse(initial), used = new Set([projection[4]]);
+  for (let i = 1; i < trail.length; i++) {
+    const next = JSON.parse(trail[i]);
+    if (!validId(next[4]) || used.has(next[4])) fail();
+    used.add(next[4]);
+    projection[4] = next[4];
+    if (i === max - 1) projection[6] = 'retired';
+    else {
+      projection[6] = 'retiring';
+      projection[7][0][2][Math.floor((i - 1) / 2)][3] = i % 2 ? 'delete-intent' : 'deleted';
+    }
+    if (raw(projection) !== trail[i]) fail();
+  }
+  const i = trail.length - 1;
+  if (!changed) {
+    if (!removed.every(Boolean)) fail();
+    return i === 0 ? 'retire' : null;
+  }
+  if (i === 0 && raw(removed) === '[false,false]') return 'record-delete-intent';
+  if (i === 1 && !removed[1]) return removed[0] ? 'acknowledge-deletion' : 'remove-artifact';
+  if (i === 2 && raw(removed) === '[true,false]') return 'record-delete-intent';
+  if (i === 3 && removed[0]) return removed[1] ? 'acknowledge-deletion' : 'remove-artifact';
+  if (i === 4 && removed.every(Boolean)) return 'retire';
+  if (i === 5 && removed.every(Boolean)) return null;
+  fail();
+}
+
 function createAdmission(args, readback, subsequent = false, transition) {
   const promotionReadback = transition === 'promotion-readback';
   const promoting = transition === 'promote' || promotionReadback;
   const confirmationReadback = transition === 'commit-acknowledgement-readback';
-  const finalizationReadback = transition === 'finalization-readback';
+  const retirementReadback = transition === 'retirement-readback';
+  const retiring = transition === 'retire' || retirementReadback;
+  const finalizationReadback = transition === 'finalization-readback' || retiring;
   const finalizing = transition === 'finalize' || finalizationReadback;
   const confirming = transition === 'commit-acknowledgement' || confirmationReadback || finalizing;
   const committing = transition === 'committing' || transition === 'committing-readback' || promoting || confirming;
@@ -180,7 +229,8 @@ function createAdmission(args, readback, subsequent = false, transition) {
     expectedRpId, expectedOrigin, readGenerationFixture, readMarkerFixture, readPreviewFixture,
     verifySourceFixture, authorizeFixture, approvedCapturesRaw, priorCursorRaw, stagedIntentRevision,
     approvedStageAckRaw, committingIntentRevision, approvedCommittingRaw, approvedPromotionRaw,
-    acknowledgedIntentRevision, approvedCommitAckRaw, finalizationRevisions, approvedFinalizationRaw} = args;
+    acknowledgedIntentRevision, approvedCommitAckRaw, finalizationRevisions, approvedFinalizationRaw,
+    retirementTrailRaw, retirementRemovedRaw, retirementAction, nextProgressRevision} = args;
   const p = requireVerifiedProfile(profile);
   const owner = coordinator.inspect(handle);
   function live() {
@@ -260,6 +310,16 @@ function createAdmission(args, readback, subsequent = false, transition) {
   } else if (finalizationRevisions !== undefined) fail();
   if (needsStageRevision ? !validRevision(stagedIntentRevision) : stagedIntentRevision !== undefined) fail();
   if ((needsStageProof || staging === 'readback') ? typeof approvedStageAckRaw !== 'string' : approvedStageAckRaw !== undefined) fail();
+  if (retiring ? args.retirementFixture !== true || typeof retirementTrailRaw !== 'string' || typeof retirementRemovedRaw !== 'string' ||
+      (retirementReadback ? retirementAction !== undefined || nextProgressRevision !== undefined : typeof retirementAction !== 'string') :
+      [args.retirementFixture, retirementTrailRaw, retirementRemovedRaw, retirementAction, nextProgressRevision].some(v => v !== undefined)) fail();
+  let retirementState, trail, removed;
+  if (retiring) {
+    trail = JSON.parse(retirementTrailRaw); removed = JSON.parse(retirementRemovedRaw);
+    if (raw(trail) !== retirementTrailRaw || raw(removed) !== retirementRemovedRaw || !Array.isArray(trail)) fail();
+    const capture = JSON.parse(approvedCommitAckRaw);
+    retirementState = Object.freeze({progress: trail.at(-1), removed: Object.freeze(removed), promotionObservation: capture.promotedObservation});
+  }
   const inspectHistory = subsequent ? createArchivedSourceHistoryAllocationReader : createInitialArchivedSourceHistoryReader;
   let used = false;
   async function run() {
@@ -280,7 +340,7 @@ function createAdmission(args, readback, subsequent = false, transition) {
     const sourceRequest = Object.freeze({action: subsequent ? 'verify-subsequent-archive-admission-source' : 'verify-initial-archive-admission-source', epoch, previewRaw,
       binding, candidateDigest: intent[24], outcome: intent[25]});
 
-    async function check({committed, currentIntent, predecessorIntent, promoted = false, committingIntent, finalized = false}) {
+    async function check({committed, currentIntent, predecessorIntent, promoted = false, committingIntent, finalized = false, retirement = retirementState}) {
       live();
       const generation = await createLocalSourceCancelAuthorityReadback({
         profile: p, coordinator, handle, epoch, anchorRaw: generationAnchorRaw, priorHeadRaw,
@@ -311,7 +371,7 @@ function createAdmission(args, readback, subsequent = false, transition) {
       const readCommitting = promoted ? createArchivedSourcePromotedHistoryReader : createArchivedSourceCommittingHistoryReader;
       let reader;
       if (finalizing) {
-        reader = createArchivedSourceFinalizationHistoryReader(historyArgs, transitionState, predecessorIntent, committingIntent, revisions, finalized);
+        reader = createArchivedSourceFinalizationHistoryReader(historyArgs, transitionState, predecessorIntent, committingIntent, revisions, finalized, retirement);
       } else if (committingIntent !== undefined) {
         reader = createArchivedSourceAcknowledgedHistoryReader(historyArgs, transitionState, predecessorIntent, committingIntent);
       } else if (predecessorIntent !== undefined) {
@@ -325,7 +385,8 @@ function createAdmission(args, readback, subsequent = false, transition) {
       if ([...allocated, stagedIntentRevision, committingIntentRevision, acknowledgedIntentRevision].some(id => history.excludedAllocatedIds.includes(id))) fail();
       live();
       return {physicalRaw: historyRequest.physicalRaw, stageObservation: historyRequest.stageObservation,
-        promotionObservation: historyRequest.promotionObservation, completionProjection: historyRequest.completionProjection};
+        promotionObservation: historyRequest.promotionObservation, completionProjection: historyRequest.completionProjection,
+        ...(retiring ? {committedRegistry: historyRequest.committedRegistry, excludedAllocatedIds: history.excludedAllocatedIds} : {})};
     }
 
     const admissionEvidence = physicalRaw => raw({preparedIntent, previewRaw, approvedRegistryRaw, approvedArchivesRaw, physicalRaw,
@@ -347,9 +408,9 @@ function createAdmission(args, readback, subsequent = false, transition) {
       const committingIntent = raw(next);
       const committingReadback = transition === 'committing-readback';
 
-      async function verifyCommitting({committed, promoted = false, acknowledgedIntent, finalized = false}) {
+      async function verifyCommitting({committed, promoted = false, acknowledgedIntent, finalized = false, retirement = retirementState}) {
         const proof = acknowledgedIntent !== undefined
-          ? await check({committed: true, currentIntent: acknowledgedIntent, predecessorIntent, promoted: true, committingIntent, finalized})
+          ? await check({committed: true, currentIntent: acknowledgedIntent, predecessorIntent, promoted: true, committingIntent, finalized, retirement})
           : committed
             ? await check({committed: true, currentIntent: committingIntent, predecessorIntent, promoted})
             : await check({committed: true, currentIntent: changed ? predecessorIntent : undefined});
@@ -391,6 +452,52 @@ function createAdmission(args, readback, subsequent = false, transition) {
             if (finalizationRaw !== approvedFinalizationRaw) fail();
           } else {
             consumeRegistryTransition(db, finalizationRaw);
+          }
+          if (retiring) {
+            const validId = value => validRevision(value) &&
+              ![stagedIntentRevision, committingIntentRevision, acknowledgedIntentRevision, ...Object.values(revisions)].includes(value) &&
+              !verified.excludedAllocatedIds.includes(value);
+            const action = verifyRetirementTrail(trail, removed, completion.progress, changed, validId);
+            const reread = retirement => verifyCommitting({committed: true, acknowledgedIntent, finalized: true, retirement});
+            const permission = Object.freeze({action: retirementReadback ? 'readback-source-retirement-after-verified-archive' :
+              'source-retirement-after-verified-archive', epoch, finalizationRaw, retirementTrailRaw, retirementRemovedRaw,
+              step: action, nextProgressRevision: nextProgressRevision ?? null, registry: verified.committedRegistry});
+            if (!retirementReadback && (!action || retirementAction !== action ||
+                (action === 'remove-artifact' ? nextProgressRevision !== undefined :
+                  !validId(nextProgressRevision) || trail.some(v => JSON.parse(v)[4] === nextProgressRevision)))) fail();
+            if (await authorizeFixture(permission) !== permission || raw(await reread(retirementState)) !== raw(verified)) fail();
+            if (retirementReadback) return Object.freeze({status: 'source-retirement-readback-after-verified-archive',
+              progress: trail.at(-1), removed: Object.freeze([...removed]), nextAction: action});
+            consumeRegistryTransition(db, raw([finalizationRaw, retirementTrailRaw, retirementRemovedRaw, action]));
+            let nextTrail = [...trail], nextRemoved = [...removed];
+            if (action === 'remove-artifact') {
+              const retainedSourceReceiptsRaw = raw(JSON.parse(verified.physicalRaw).retainedSourceReceipts);
+              const access = await createSubsequentSourceRetirementAccess({...physicalArgs, retainedSourceReceiptsRaw});
+              const beforeRemoval = await access.read(), i = removed[0] ? 1 : 0;
+              if (raw(beforeRemoval.removed) !== raw(removed) ||
+                  raw(await reread(retirementState)) !== raw(verified)) fail();
+              nextRemoved[i] = true;
+              const afterRemoval = await access.remove(i === 0 ? 'stage' : 'receipt', beforeRemoval);
+              if (raw(afterRemoval.removed) !== raw(nextRemoved)) fail();
+            } else {
+              const progress = JSON.parse(trail.at(-1));
+              progress[4] = nextProgressRevision;
+              if (action === 'retire') progress[6] = 'retired';
+              else {
+                progress[6] = 'retiring';
+                const i = removed[0] && (trail.length >= 3) ? 1 : 0;
+                progress[7][0][2][i][3] = action === 'record-delete-intent' ? 'delete-intent' : 'deleted';
+              }
+              nextTrail.push(raw(progress));
+              verifyRetirementTrail(nextTrail, nextRemoved, completion.progress, changed, validId);
+              await writeRegistry(db, owner, live, JSON.parse(verified.committedRegistry), plan, preparedIntent,
+                {retirementProgress: raw(progress), retire: action === 'retire'});
+            }
+            const nextState = Object.freeze({...retirementState, progress: nextTrail.at(-1), removed: nextRemoved});
+            const after = await reread(nextState);
+            if (after.physicalRaw !== verified.physicalRaw || raw(after.completionProjection) !== raw(completion)) fail();
+            return Object.freeze({status: action === 'retire' ? 'retired' : action, progress: nextTrail.at(-1),
+              removed: Object.freeze(nextRemoved), retirementTrailRaw: raw(nextTrail)});
           }
           const approval = Object.freeze({action: finalizationReadback
             ? 'readback-source-finalization-after-verified-archive' : 'finalize-source-after-verified-archive', epoch, finalizationRaw});
@@ -529,6 +636,6 @@ function createAdmission(args, readback, subsequent = false, transition) {
     return Object.freeze({status: 'source-prepared-after-' + mode + (readback ? '-readback' : ''),
       intentId: plan.intentId, intent: preparedIntent});
   }
-  return Object.freeze(transition === 'readback' || transition === 'committing-readback' || promotionReadback || confirmationReadback || finalizationReadback || (!transition && readback)
+  return Object.freeze(transition === 'readback' || transition === 'committing-readback' || promotionReadback || confirmationReadback || (finalizationReadback && !retiring) || retirementReadback || (!transition && readback)
     ? {inspect: run} : {run});
 }

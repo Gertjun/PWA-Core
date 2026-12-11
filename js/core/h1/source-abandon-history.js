@@ -7,7 +7,7 @@ import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceCompletionContext} from './source-completion-witness.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
 import {snapshotDigest} from './snapshot-codec.js';
-import {createSourcePriorObservationReader,createSubsequentSourceObservationReader} from './source-vault-transaction.js';
+import {createSourcePriorObservationReader,createSubsequentSourceObservationReader,createSubsequentSourceRetirementAccess} from './source-vault-transaction.js';
 import {projectCompletedSourceAllocations} from './source-completed-allocations.js';
 import {verifyMixedRetiredInventory} from './retired-history.js';
 import {createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetiredReadback,
@@ -197,9 +197,9 @@ export function createArchivedSourceAcknowledgedHistoryReader(args,stage,predece
  if(typeof predecessorIntent!=='string'||typeof committingIntent!=='string')fail();
  return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true,committingIntent);
 }
-export function createArchivedSourceFinalizationHistoryReader(args,stage,predecessorIntent,committingIntent,revisions,persisted){
+export function createArchivedSourceFinalizationHistoryReader(args,stage,predecessorIntent,committingIntent,revisions,persisted,retirement){
  if(typeof predecessorIntent!=='string'||typeof committingIntent!=='string'||typeof persisted!=='boolean')fail();
- const finalization=Object.freeze({revisions:Object.freeze({...revisions}),persisted});
+ const finalization=Object.freeze({revisions:Object.freeze({...revisions}),persisted,retirement:retirement===undefined?undefined:structuredClone(retirement)});
  return createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,true,committingIntent,finalization);
 }
 function createArchivedSourceTransitionHistoryReader(args,stage,predecessorIntent,promoted=false,committingIntent,finalization){
@@ -414,9 +414,27 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
      hasStage=record(preparedIntent,'h1-source-intent',27)[25]==='changed';
      if(predecessorIntent===undefined&&!hasStage)fail();
      if(!eq(stage.baseline,baseline)||priorCursorRaw!==latest.priorCursorRaw)fail();
-     const readStaged=await createSubsequentSourceObservationReader({...physicalArgs,baseline,candidate,
-      preparedIntent,expectedBinding,priorCursorRaw,positiveInitialCursorAbsence:false,
-      retainedSourceReceiptsRaw:key(historic.retainedSourceReceipts)});
+     const physicalPlan={...physicalArgs,baseline,candidate,preparedIntent,expectedBinding,priorCursorRaw,
+      positiveInitialCursorAbsence:false,retainedSourceReceiptsRaw:key(historic.retainedSourceReceipts)};
+     const retirement=finalization?.retirement;
+     let readStaged;
+     if(retirement!==undefined){
+      if(!finalization.persisted||!Array.isArray(retirement.removed)||retirement.removed.length!==2||
+       retirement.removed.some(v=>typeof v!=='boolean')||typeof retirement.progress!=='string')fail();
+      const access=await createSubsequentSourceRetirementAccess(physicalPlan);
+      const captured=canonical(retirement.promotionObservation);
+      // Original approved promotion is historical evidence, not a new
+      // physical observation. The entire current physical inventory must
+      // independently equal that capture with only proven absences.
+      const currentObservation={...captured,
+       ...(retirement.removed[0]?{stage:null,stagedSnapshot:null}:{}),
+       ...(retirement.removed[1]?{receipt:null}:{})};
+      readStaged=async()=>{
+       const actual=await access.read();
+       if(!eq(actual.removed,retirement.removed)||actual.observedRaw!==key(currentObservation))fail();
+       return {fact:2,observedRaw:retirement.promotionObservation};
+      };
+     }else readStaged=await createSubsequentSourceObservationReader(physicalPlan);
      const firstRead=await readStaged();
      if(firstRead.fact!==(promoted?2:hasStage?1:0))fail();
      const current=record(currentIntent,'h1-source-intent',27),staged=canonical(firstRead.observedRaw);
@@ -462,6 +480,13 @@ function createMetadataReader(args,acrossFrontiers,reconcile=false,initialOnly=f
        'completion-witness':ordered([...expectedActual['completion-witness'],[current[3],proof.witness]]),
        'completion-progress':ordered([...expectedActual['completion-progress'],[current[3],proof.progress]]),
        'scope-anchor':[[scope,proof.scopeAnchor]],'vault-anchor':[[vault,proof.vaultAnchor]]};
+      if(retirement!==undefined){
+       const g=record(retirement.progress,'h1-completion-progress',8);
+       finalized['completion-progress']=ordered([...expectedActual['completion-progress'],[current[3],retirement.progress]]);
+       if(g[6]==='retired'){
+        finalized['source-intent']=[];finalized['unresolved-index']=[];
+       }
+      }
       if(!eq(inventory,finalization.persisted?finalized:expectedActual)||!eq(await readStaged(),firstRead))fail();
       completionProjection=proof;
      }
