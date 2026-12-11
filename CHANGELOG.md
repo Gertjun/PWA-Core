@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 M-H1d.7f.1 (synthetische kandidaat): vervolgbronannulering met behoud van eerdere historie, cursor en ontvangstbewijzen; atomaire witness/progress-registratie, geen vrijgave of nieuwe admission. CI nog vereist.
+
 - H1 M-H1d.7e.5 (synthetische kandidaat): aparte positieve no-stage-archivering vanuit prepared, zonder fictieve verwijderintentie of ACK; exacte readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.
 
 - H1 M-H1d.7e.4 (synthetische kandidaat): atomaire archivering van oorspronkelijke bronintentie en vrijgave van exact bijbehorende reservering na bevestigde stageverwijdering; afzonderlijke readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.

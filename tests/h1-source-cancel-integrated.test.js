@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
-import {createFirstSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
+import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback} from '../js/core/h1/source-abandon-readback.js';
 import {createFirstSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
-import {createSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
+import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
+import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
 import {createFreshSourceWrite,createSubsequentSourceWrite} from '../js/core/h1/source-write.js';
 import {createFirstSourceFinalization} from '../js/core/h1/source-finalization.js';
 import {createFirstSourceRetirement} from '../js/core/h1/source-retirement.js';
@@ -1080,4 +1081,124 @@ test('source abandon no-stage retired readback rejects altered history and retai
   x.registry.data['abandon-archive'].set(x.j[3],edit(x.args.terminalIntent,a=>a[4]=U(999)));
   await assert.rejects(retiredNoStage(x,q.progress).inspect());assert.deepEqual(writes(x),w);
  }finally{await x.close();}
+});
+
+const subsequentAbandon=(x,patch={})=>createSubsequentSourceAbandonRegistration({...x.args,...patch});
+test('subsequent source abandon registers exact witness and prior cursor for prepared changed/no-change',async()=>{
+ for(const changed of [true,false]){
+  const x=await abandonFixture({subsequent:true,changed,marker:null});try{
+   const before=data(x),w=writes(x),j=x.j,r=subsequentAbandon(x),out=await r.run();
+   const recordDigest=hash(tuple('h1-prestate',j[10],'active',j[19],j[20],null,j[21],null));
+   const witness=tuple('h1-abandon-witness','source',j[6],j[7],j[8],j[3],j[4],hash(x.args.terminalIntent),
+    [[j[9],j[10],j[5],recordDigest,null,null,null,null,null,null,null,j[17],j[21]]]);
+   assert.equal(out.witnessDigest,hash(witness));assert.equal(x.registry.data['abandon-witness'].get(j[3]),witness);
+   assert.deepEqual(JSON.parse(x.registry.data['abandon-progress'].get(j[3])).slice(5),[hash(witness),'prepared',[]]);
+   assert.deepEqual(x.db.data,before[1]);
+   for(const n of abandonStores.filter(n=>!['abandon-progress','abandon-witness'].includes(n)))assert.deepEqual(x.registry.data[n],before[0][n]);
+   assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   await assert.rejects(r.run());await assert.rejects(subsequentAbandon(x).run());
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon retains exact owned stage, prior anchors and receipts',async()=>{
+ for(const at of ['staged','stage-ahead']){
+  const x=await abandonFixture({subsequent:true,at});try{
+   const before=data(x),w=writes(x),j=x.j,out=await subsequentAbandon(x).run();
+   const witness=JSON.parse(x.registry.data['abandon-witness'].get(j[3]));
+   const stageDigest=hash(tuple('h1-stage',j[3],j[9],j[5],j[22],j[19],j[23],j[20],j[24]));
+   assert.equal(witness[10][0][5],stageDigest);assert.equal(witness[10][0][11],j[17]);
+   assert.deepEqual(JSON.parse(x.registry.data['abandon-progress'].get(j[3])).slice(5),[out.witnessDigest,'prepared',[[j[10],j[5],stageDigest,'retained']]]);
+   assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+   for(const n of ['completion-progress','completion-witness','scope-anchor','vault-anchor','unresolved-index','source-intent'])assert.deepEqual(x.registry.data[n],before[0][n]);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon rejects missing or altered prior history, cursor or actual retained receipt',async()=>{
+ for(const fault of ['prior','anchor','witness','progress','cursor','receipt','index']){
+  const x=await abandonFixture({subsequent:true});try{
+   const patch={};
+   if(fault==='prior')patch.priorRegistryRaw=null;
+   if(fault==='anchor')x.registry.data['vault-anchor'].clear();
+   if(fault==='witness')x.registry.data['completion-witness'].clear();
+   if(fault==='progress')x.registry.data['completion-progress'].clear();
+   if(fault==='cursor')x.db.data['source-cursor'].clear();
+   if(fault==='receipt')x.db.data['source-receipt'].clear();
+   if(fault==='index')x.registry.data['unresolved-index'].clear();
+   const before=data(x),w=writes(x);
+   await assert.rejects(async()=>subsequentAbandon(x,patch).run());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon inspection inventory never admits or acknowledges',async()=>{
+ const x=await abandonFixture({subsequent:true,at:'stage-ahead'});try{
+  const w=writes(x),before=data(x),args={...x.args,subsequentAbandonInspection:true};
+  const r=await createSubsequentSourceIntentRegistry(args);
+  assert.equal((await r.inspect(x.args.terminalIntent)).fact,1);
+  await assert.rejects(r.admit());await assert.rejects(r.acknowledge(x.args.terminalIntent));
+  const a=await createSubsequentSourceAdmission(args);await assert.rejects(a.run());
+  await assert.rejects(async()=>createSubsequentSourceIntentRegistry(x.args));
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('subsequent source abandon exact permission binds prior history and repeats evidence',async()=>{
+ const x=await abandonFixture({subsequent:true,at:'staged'});try{
+  const before=data(x),w=writes(x);let g=0,m=0,d=0,c=0,v=0,final=0;
+  const r=subsequentAbandon(x,{
+   readGenerationFixture:async()=>{g++;return x.generationRaw;},
+   readMarkerFixture:async()=>{m++;return x.markerRaw;},
+   readDispatchFixture:async()=>{d++;return x.dispatchRaw;},
+   readRecoveryFixture:async()=>{c++;return x.copy;},
+   verifyRecoveryFixture:async q=>{v++;return x.args.verifyRecoveryFixture(q);},
+   authorizeFixture:async q=>{if(q.action==='register-subsequent-source-abandon'){
+    final++;assert.deepEqual([g,m,d,c,v],[2,2,2,2,2]);
+    assert.equal(q.priorRegistryRaw,x.args.priorRegistryRaw);assert.equal(q.priorPhysicalRaw,x.args.priorPhysicalRaw);
+    assert.equal(q.priorCursorRaw,x.args.priorCursorRaw);assert.equal(JSON.parse(q.witness)[10][0][11],hash(q.priorCursorRaw));
+    assert.deepEqual(data(x),before);
+   }return q;}});
+  await r.run();assert.deepEqual([g,m,d,c,v,final],[4,4,4,4,4,1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+ }finally{await x.close();}
+});
+test('subsequent source abandon denies permission races in historical and recovery evidence',async()=>{
+ for(const fault of ['history','receipt','marker','copy','owner','deny']){
+  const x=await abandonFixture({subsequent:true});try{
+   let changed=false,final=0;const w=writes(x);
+   const r=subsequentAbandon(x,{
+    readMarkerFixture:async()=>changed&&fault==='marker'?null:x.markerRaw,
+    readRecoveryFixture:async()=>changed&&fault==='copy'?null:x.copy,
+    authorizeFixture:async q=>{if(q.action==='register-subsequent-source-abandon'){
+     changed=true;final++;
+     if(fault==='history')x.registry.data['completion-witness'].clear();
+     if(fault==='receipt')x.db.data['source-receipt'].clear();
+     if(fault==='owner')x.coordinator.revoke(x.args.handle);
+     if(fault==='deny')return {...q};
+    }return q;}});
+   await assert.rejects(r.run());assert.equal(final,1);assert.deepEqual(writes(x),w);
+   assert.equal(x.registry.data['abandon-witness'].size,0);assert.equal(x.registry.data['unresolved-index'].size,1);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon rolls back both possible ADD faults without retry',async()=>{
+ for(const store of ['abandon-witness','abandon-progress']){
+  const x=await abandonFixture({subsequent:true,at:'staged'});try{
+   const before=data(x),w=writes(x);x.registry.rejectWrite=(n,m)=>n===store&&m==='add';
+   const r=subsequentAbandon(x);await assert.rejects(r.run());x.registry.rejectWrite=null;
+   await assert.rejects(r.run());await assert.rejects(subsequentAbandon(x).run());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('subsequent source abandon late owner loss keeps original intent, index and history, blocks retry',async()=>{
+ const x=await abandonFixture({subsequent:true,at:'staged'});try{
+  const before=data(x),w=writes(x);let approval;
+  x.registry.afterWrite=()=>x.coordinator.revoke(x.args.handle);
+  await assert.rejects(subsequentAbandon(x,{authorizeFixture:async q=>{if(q.action==='register-subsequent-source-abandon')approval=q;return q;}}).run());
+  x.registry.afterWrite=null;assert(approval);
+  assert.equal(x.registry.data['abandon-witness'].get(x.j[3]),approval.witness);
+  assert.equal(x.registry.data['abandon-progress'].get(x.j[3]),approval.progress);
+  assert.deepEqual(x.db.data,before[1]);assert.deepEqual(writes(x),[w[0]+1,w[1]]);
+  for(const n of abandonStores.filter(n=>!['abandon-progress','abandon-witness'].includes(n)))assert.deepEqual(x.registry.data[n],before[0][n]);
+  await x.close();const fresh=await x.coordinator.acquire(x.args.profile);
+  try{await assert.rejects(subsequentAbandon(x,{handle:fresh,epoch:x.coordinator.inspect(fresh).epoch}).run());}
+  finally{await x.coordinator.close(fresh);}
+ }finally{x.registry.afterWrite=null;await x.close();}
 });

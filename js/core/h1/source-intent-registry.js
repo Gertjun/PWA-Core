@@ -25,7 +25,10 @@ async function createRegistry(args,subsequent){
  const abandonInspection=args.abandonInspection===true;
  if(args.abandonInspection!==undefined&&typeof args.abandonInspection!=='boolean')fail();
  if(abandonInspection&&(!extended||subsequent))fail();
- const stores=abandonInspection?['abandon-progress','abandon-witness',...completionStores.slice(1)]:extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
+ const subsequentAbandonInspection=args.subsequentAbandonInspection===true;
+ if(args.subsequentAbandonInspection!==undefined&&typeof args.subsequentAbandonInspection!=='boolean')fail();
+ if(subsequentAbandonInspection&&(!subsequent||abandonInspection))fail();
+ const stores=abandonInspection||subsequentAbandonInspection?['abandon-progress','abandon-witness',...completionStores.slice(1)]:extended?completionStores:baseStores,empty=()=>Object.fromEntries(stores.map(n=>[n,[]]));
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  coordinator.assertCurrent(handle,epoch);
  if(owner.profile!==p||p.required.length!==1||typeof authorizeFixture!=='function')fail();
@@ -39,6 +42,7 @@ async function createRegistry(args,subsequent){
   const validator=await createSubsequentSourceAdmission({...args,profiles:catalog,expectedBinding:binding});
   await validator.verifyPrior(priorRegistryRaw,priorPhysicalRaw);
   prior=JSON.parse(priorRegistryRaw);
+  if(subsequentAbandonInspection)prior=Object.fromEntries(stores.map(n=>[n,n==='abandon-witness'?[]:prior[n]]));
   retainedSourceReceiptsRaw=JSON.stringify(JSON.parse(priorPhysicalRaw).retainedSourceReceipts);
   for(const [,raw] of prior['completion-witness']){
    const w=JSON.parse(raw);
@@ -123,7 +127,7 @@ async function createRegistry(args,subsequent){
    return Object.freeze({...result,observedRaw:physical.observedRaw,fact:physical.fact});
   });},
   async acknowledge(raw){return serial(async()=>{
-   if(abandonInspection||typeof raw!=='string')fail();consume(['ack',raw]);
+   if(abandonInspection||subsequentAbandonInspection||typeof raw!=='string')fail();consume(['ack',raw]);
    const {before,physical,result}=await proposal(raw);
    if(result.status!=='source-intent-only-proposal')return Object.freeze({status:result.status});
    await permit('source-intent-ack',raw,before,physical,result.nextIntent);

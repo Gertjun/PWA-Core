@@ -6,7 +6,7 @@ import {createAdmissionValidator} from './admission-index.js';
 import {createSourcePriorObservationReader} from './source-vault-transaction.js';
 import {snapshotDigest} from './snapshot-codec.js';
 import {verifyMixedRetiredInventory} from './retired-history.js';
-const stores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
+const baseStores=['abandon-progress','completion-progress','completion-witness','journal','scope-anchor','source-intent','unresolved-index','vault-anchor'];
 const key=x=>JSON.stringify(x),eq=(a,b)=>key(a)===key(b);
 const fail=()=>{throw new Error('H1-vervolgopname geblokkeerd; expliciete controle vereist.');};
 const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
@@ -35,6 +35,9 @@ async function hash(raw){
  return Array.from(new Uint8Array(h),b=>b.toString(16).padStart(2,'0')).join('');
 }
 export async function createSubsequentSourceAdmission(args){
+ const inspection=args.subsequentAbandonInspection===true;
+ if(args.subsequentAbandonInspection!==undefined&&typeof args.subsequentAbandonInspection!=='boolean')fail();
+ const stores=inspection?['abandon-progress','abandon-witness',...baseStores.slice(1)]:baseStores;
  const {db,vaultDb,profiles,profile,coordinator,handle,epoch,preparedIntent,priorCursorRaw,
   expectedScopeAnchor,expectedVaultAnchor,authorizeFixture}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
@@ -122,6 +125,7 @@ export async function createSubsequentSourceAdmission(args){
   if(key(prior)!==priorRegistryRaw||key(physical)!==priorPhysicalRaw)fail();
   await verify(prior,priorPhysicalRaw);
  },async run(){
+  if(inspection)fail();
   if(consumed||claims.has(intentId))fail();consumed=true;claims.add(intentId);
   try{
    let used=attempts.get(db);if(!used){used=new Set();attempts.set(db,used);}
