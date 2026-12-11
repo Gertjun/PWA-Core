@@ -1,7 +1,7 @@
 // A new browser realm with an independently held synthetic test-host capture.
 // Open existing DBs only. No seeds, migration, production authority or retries.
 import {createVerifiedArchiveSourceRetirement,createVerifiedArchiveSourceRetirementReadback} from '../../js/core/h1/source-admission-after-initial-abandon.js';
-import {archiveStores,makeProfile,nativeSession,inventory,raw,same,row,denied,report} from './native-fixtures.js';
+import {archiveStores,makeProfile,nativeSession,inventory,raw,same,row,U,denied,report} from './native-fixtures.js';
 
 await report(async record=>{
  const capture=globalThis.__h1PageLossCapture;
@@ -34,8 +34,16 @@ await report(async record=>{
   const inspect=patch=>createVerifiedArchiveSourceRetirementReadback(args(patch)).inspect();
   await denied(()=>inspect(previous),'stale pre-commit evidence rejected');
   await exact('stale evidence leaves all bytes unchanged');
-  const changed=JSON.parse(nextTrailRaw);
-  changed[0]=changed[0].replace('prepared','retired');
+  // Mutate an actual field of the canonical completion record. Its phase is
+  // not the abandon-progress phase "prepared"; string replacement is unsafe.
+  const changed=JSON.parse(nextTrailRaw),original=JSON.parse(changed[0]);
+  record(original[1]==='h1-completion-progress'&&changed[0]===JSON.parse(shared.approvedFinalizationRaw).completion.progress,
+   'original trail starts at approved completion progress');
+  const altered=structuredClone(original);
+  altered[4]=U(9800);
+  record(altered[4]!==original[4]&&changed.every(entry=>JSON.parse(entry)[4]!==altered[4]),
+   'negative proof uses a distinct synthetic revision');
+  changed[0]=raw(altered);
   record(raw(changed)!==nextTrailRaw,'altered original approval differs');
   await denied(()=>inspect({...next,retirementTrailRaw:raw(changed)}),'altered original approval rejected');
   await exact('altered approval leaves all bytes unchanged');

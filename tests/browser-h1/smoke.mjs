@@ -115,8 +115,19 @@ try{
   if(outcomes==='nc'){await fixture('archive-lifecycle','?outcome=no-change',seed);noChangeSeed=seed;}
  }
  assert.equal(results.length,10,'all original native fixture scenarios must run');
- for(const selected of ['stage','receipt','retire'])await pageLossFixture('changed',selected,changedSeed);
- await pageLossFixture('no-change','retire',noChangeSeed);
- assert.equal(results.length,14,'all native fixture scenarios must run');
- console.log('H1_NATIVE_RESULT '+JSON.stringify({status:'PASS',browser:browser.version(),scenarios:results}));
+ // Independent new cases have disposable contexts; a fixture failure must
+ // not hide the outcomes of the remaining cases. Any failure is still fatal.
+ const failures=[];
+ for(const [outcome,selected,seed] of [
+  ['changed','stage',changedSeed],['changed','receipt',changedSeed],
+  ['changed','retire',changedSeed],['no-change','retire',noChangeSeed]
+ ]){
+  try{await pageLossFixture(outcome,selected,seed);}
+  catch(error){
+   failures.push({fixture:'page-loss '+outcome+'/'+selected,status:'FAIL',error:String(error)});
+  }
+ }
+ assert.equal(results.length+failures.length,14,'all native fixture scenarios must run');
+ console.log('H1_NATIVE_RESULT '+JSON.stringify({status:failures.length?'FAIL':'PASS',browser:browser.version(),scenarios:results,failures}));
+ assert.equal(failures.length,0,'all native fixture scenarios must pass');
 }finally{await browser.close();}
