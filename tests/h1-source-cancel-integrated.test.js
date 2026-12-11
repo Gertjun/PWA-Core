@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {createIntegratedSourceCancelInspection,createIntegratedSubsequentSourceCancelInspection} from '../js/core/h1/source-cancel-integrated.js';
 import {createFirstSourceAbandonRegistration,createSubsequentSourceAbandonRegistration} from '../js/core/h1/source-abandon-registration.js';
 import {createFirstSourceAbandonReadback,createFirstSourceAbandonDeleteIntentReadback,createFirstSourceAbandonStageRemoval,createFirstSourceAbandonDeletedAck,createFirstSourceAbandonDeletedReadback,createFirstSourceAbandonRetirement,createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetirement,createFirstSourceAbandonNoStageRetiredReadback,createSubsequentSourceAbandonReadback,createSubsequentSourceAbandonDeleteIntentReadback,createSubsequentSourceAbandonStageRemoval,createSubsequentSourceAbandonDeletedAck,createSubsequentSourceAbandonDeletedReadback,createSubsequentSourceAbandonRetirement,createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetirement,createSubsequentSourceAbandonNoStageRetiredReadback,createSourceAdmissionAfterSubsequentAbandon,createSourceAdmissionAfterSubsequentAbandonReadback} from '../js/core/h1/source-abandon-readback.js';
-import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader} from '../js/core/h1/source-abandon-history.js';
+import {createSingleArchivedSourceHistoryReader,createArchivedSourceHistoryMetadataReader,createArchivedSourceHistoryAcrossFrontiersReader,createArchivedSourceHistoryReconciliationReader} from '../js/core/h1/source-abandon-history.js';
 import {createFirstSourceAbandonDeleteIntent,createSubsequentSourceAbandonDeleteIntent} from '../js/core/h1/source-abandon-delete-intent.js';
 import {createSourceIntentRegistry,createSubsequentSourceIntentRegistry} from '../js/core/h1/source-intent-registry.js';
 import {createSubsequentSourceAdmission} from '../js/core/h1/subsequent-source-admission.js';
@@ -2667,4 +2667,118 @@ test('archive frontiers require distinct historical frontiers and preserve origi
   await assert.rejects(acrossHistory(y).inspect());await multiHistory(y).inspect();
   assert.deepEqual(data(y),before);assert.deepEqual(writes(y),w);
  }finally{await y.close();}
+});
+
+const reconciledHistory=(x,frontierMode,patch={})=>createArchivedSourceHistoryReconciliationReader({...x.historyArgs,frontierMode,...patch});
+test('archive reconciliation verifies initial same-frontier full physical inventory and positive absence without writes',async()=>{
+ for(const firstNoStage of [true,false]){
+  const x=await multiArchiveHistoryFixture({firstNoStage,secondNoStage:!firstNoStage});try{
+   const before=data(x),w=writes(x),r=reconciledHistory(x,'same'),q=await r.inspect();
+   assert.deepEqual(Object.keys(r),['inspect']);assert.equal(q.status,'archived-source-history-reconciled');
+   assert.equal(q.entries.length,2);assert.equal(q.physical.activeRevision,x.j[19]);
+   assert.equal(q.physical.activeSnapshotDigest,x.j[21]);assert.equal(q.physical.cursorDigest,null);
+   assert.equal(q.physical.retainedReceiptCount,0);assert.equal(q.physical.unresolvedArtifactsAbsent,true);
+   assert(Object.isFrozen(q.physical));assert.equal(q.authority,undefined);
+   await assert.rejects(r.inspect());assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive reconciliation verifies subsequent same-frontier actual retained receipt and cursor',async()=>{
+ const x=await multiArchiveHistoryFixture({subsequent:true});try{
+  const before=data(x),w=writes(x),q=await reconciledHistory(x,'same').inspect();
+  assert.equal(q.physical.activeRevision,x.j[19]);assert.equal(q.physical.cursorDigest,x.j[17]);
+  assert.equal(q.physical.retainedReceiptCount,1);assert.equal(q.physical.physicalDigest,hash(x.args.priorPhysicalRaw));
+  assert.equal(q.registryDigest,hash(x.historyArgs.approvedRegistryRaw));assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive reconciliation across historical frontiers checks latest not earlier baseline',async()=>{
+ for(const firstNoStage of [true,false]){
+  const x=await acrossArchiveFrontiersFixture({firstNoStage,secondNoStage:!firstNoStage});try{
+   const before=data(x),w=writes(x),q=await reconciledHistory(x,'across').inspect();
+   assert.equal(q.completionCount,1);assert.equal(q.frontierCount,2);
+   assert.equal(q.physical.activeRevision,x.j[19]);assert.notEqual(q.physical.activeRevision,x.earlier.j[19]);
+   assert.equal(q.physical.activeSnapshotDigest,x.j[21]);assert.equal(q.physical.physicalDigest,hash(x.args.priorPhysicalRaw));
+   assert.equal(q.physical.cursorDigest,x.j[17]);assert.equal(q.physical.retainedReceiptCount,1);
+   assert.equal(q.entries.find(e=>e.intentId===x.earlier.j[3]).historicalCompletionCount,0);
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive reconciliation rejects physical drift, missing or foreign receipts and unresolved artifacts',async()=>{
+ for(const fault of ['active','revision','migration','state','cursor','missing-receipt','altered-receipt','foreign-receipt','stage','generic','extra-active']){
+  const x=await acrossArchiveFrontiersFixture();try{
+   const d=x.db.data,active=d['vault-record'].get('current');
+   if(fault==='active')active.snapshot.envelope='changed';
+   if(fault==='revision')active.revision=U(999);
+   if(fault==='migration')active.migrationId=U(999);
+   if(fault==='state')active.state='unknown';
+   if(fault==='cursor')d['source-cursor'].clear();
+   if(fault==='missing-receipt')d['source-receipt'].clear();
+   if(fault==='altered-receipt'){const k=[...d['source-receipt'].keys()][0];d['source-receipt'].set(k,'foreign');}
+   if(fault==='foreign-receipt')d['source-receipt'].set(U(999),'foreign');
+   if(fault==='stage')d['staged-candidate'].set(U(999),'foreign');
+   if(fault==='generic')d.receipt.set(U(999),'foreign');
+   if(fault==='extra-active')d['vault-record'].set('foreign',active);
+   const before=data(x),w=writes(x);
+   await assert.rejects(reconciledHistory(x,'across').inspect());
+   assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive reconciliation rejects missing historical captures, inventory or mismatched frontier mode',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const before=data(x),w=writes(x),raw=x.historyArgs.approvedArchivesRaw;
+  for(const mode of [undefined,'unknown','same'])await assert.rejects(async()=>reconciledHistory(x,mode).inspect());
+  for(const v of [edit(raw,a=>a.pop()),edit(raw,a=>a[1].priorPhysicalRaw=edit(a[1].priorPhysicalRaw,h=>h.retainedSourceReceipts=[])),
+   edit(raw,a=>a[1].priorPhysicalRaw=edit(a[1].priorPhysicalRaw,h=>h.observedRaw=edit(h.observedRaw,o=>o.migrationId=U(999))))])
+   await assert.rejects(async()=>reconciledHistory(x,'across',{approvedArchivesRaw:v}).inspect());
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive reconciliation binds actual physical bytes and complete independent history to explicit permission',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const before=data(x),w=writes(x);let final=0,projection;
+  const r=reconciledHistory(x,'across',{authorizeFixture:async q=>{
+   assert.equal(q.action,'reconcile-archived-source-history');final++;projection=q.projection;
+   assert.equal(q.frontierMode,'across');assert.equal(q.physicalRaw,x.args.priorPhysicalRaw);
+   assert.equal(q.registry,x.historyArgs.approvedRegistryRaw);assert.equal(q.approvedArchivesRaw,x.historyArgs.approvedArchivesRaw);
+   assert.equal(projection.physical.physicalDigest,hash(q.physicalRaw));assert.deepEqual(data(x),before);return q;
+  }});
+  assert.deepEqual(await r.inspect(),projection);assert.equal(final,1);
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
+});
+test('archive reconciliation rejects physical registry and owner races after permission',async()=>{
+ for(const fault of ['archive','history','active','cursor','receipt','stage','owner','deny']){
+  const x=await acrossArchiveFrontiersFixture();try{
+   const w=writes(x);let final=0;
+   const r=reconciledHistory(x,'across',{authorizeFixture:async q=>{
+    final++;
+    if(fault==='archive')x.registry.data['abandon-archive'].clear();
+    if(fault==='history')x.registry.data['completion-witness'].clear();
+    if(fault==='active')x.db.data['vault-record'].get('current').snapshot.envelope='changed';
+    if(fault==='cursor')x.db.data['source-cursor'].clear();
+    if(fault==='receipt')x.db.data['source-receipt'].clear();
+    if(fault==='stage')x.db.data['staged-candidate'].set(U(999),'foreign');
+    if(fault==='owner')x.coordinator.revoke(x.args.handle);
+    return fault==='deny'?{...q}:q;
+   }});
+   await assert.rejects(r.inspect());await assert.rejects(r.inspect());assert.equal(final,1);assert.deepEqual(writes(x),w);
+  }finally{await x.close();}
+ }
+});
+test('archive reconciliation does not confer admission or authority and preserves metadata-only boundaries',async()=>{
+ const x=await acrossArchiveFrontiersFixture();try{
+  const before=data(x),w=writes(x),q=await reconciledHistory(x,'across').inspect();
+  assert.equal(q.authority,undefined);assert.equal(q.admission,undefined);
+  await assert.rejects(async()=>createSubsequentSourceAdmission(x.args));
+  await assert.rejects(async()=>createSubsequentSourceIntentRegistry(x.args));
+  assert.deepEqual(data(x),before);assert.deepEqual(writes(x),w);
+  x.db.data['vault-record'].get('current').snapshot.envelope='unverified';
+  const drift=data(x);
+  assert.equal((await acrossHistory(x).inspect()).status,'archived-source-history-frontiers-verified');
+  await assert.rejects(reconciledHistory(x,'across').inspect());
+  await assert.rejects(async()=>acrossHistory(x,{frontierMode:'across'}).inspect());
+  assert.deepEqual(data(x),drift);assert.deepEqual(writes(x),w);
+ }finally{await x.close();}
 });

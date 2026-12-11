@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 G1.4 (synthetische kandidaat): afzonderlijke leesgerichte reconciliatie van archiefhistorie met volledige actuele kluisinventaris, positieve afwezigheid van open fysieke artefacten en afzonderlijke toestemming; geen toelating. CI vereist.
+
 - H1 G1.3 (synthetische kandidaat): gezamenlijke archiefmetadata over verschillende historische bronafsluitingen, exacte prefix- en identiteitscontrole; geen actuele kluisclaim of toelating. CI vereist.
 
 - H1 G1.2 correctie A: synthetische fixtures met dezelfde binding sequentieel openen en volledig sluiten; nieuwe eigenaar voor de gecombineerde metadata. Geen runtimewijziging of versoepeling van locks.

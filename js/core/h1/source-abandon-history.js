@@ -5,6 +5,7 @@ import {requireVerifiedProfile,registryName} from './profile.js';
 import {createSourceIntentInspector} from './source-intent-inspector.js';
 import {createSubsequentSourceAdmission} from './subsequent-source-admission.js';
 import {snapshotDigest} from './snapshot-codec.js';
+import {createSourcePriorObservationReader} from './source-vault-transaction.js';
 import {verifyMixedRetiredInventory} from './retired-history.js';
 import {createFirstSourceAbandonRetiredReadback,createFirstSourceAbandonNoStageRetiredReadback,
  createSubsequentSourceAbandonRetiredReadback,createSubsequentSourceAbandonNoStageRetiredReadback} from './source-abandon-readback.js';
@@ -163,7 +164,12 @@ function createHistoryInventoryReader(db,live,owner){
 // historical facts from today's vault, or confer mutation authority.
 export function createArchivedSourceHistoryMetadataReader(args){return createMetadataReader(args,false);}
 export function createArchivedSourceHistoryAcrossFrontiersReader(args){return createMetadataReader(args,true);}
-function createMetadataReader(args,acrossFrontiers){
+export function createArchivedSourceHistoryReconciliationReader(args){
+ if(!['same','across'].includes(args.frontierMode))fail();
+ return createMetadataReader(args,args.frontierMode==='across',true);
+}
+function createMetadataReader(args,acrossFrontiers,reconcile=false){
+ if(!reconcile&&args.frontierMode!==undefined)fail();
  const {db,vaultDb,profile,profiles,coordinator,handle,epoch,authorizeFixture,approvedRegistryRaw,approvedArchivesRaw}=args;
  const p=requireVerifiedProfile(profile),owner=coordinator.inspect(handle);
  const live=()=>{coordinator.assertCurrent(handle,epoch);if(coordinator.inspect(handle).profile!==p)fail();};
@@ -255,6 +261,9 @@ function createMetadataReader(args,acrossFrontiers){
      }else frontiers.set(count,c);
     }
     if(frontiers.size<2||!frontiers.has(chain.length))fail();
+    // Current reconciliation requires captured cursor allocation evidence at
+    // every completed frontier, not merely the latest source receipt.
+    if(reconcile&&chain.some((_,i)=>!frontiers.has(i+1)))fail();
    }
    const excluded=new Set(globalHistoricalIds),seen=new Set(),entries=[];
    for(const captured of captures){
@@ -302,15 +311,48 @@ function createMetadataReader(args,acrossFrontiers){
    }
    if(!eq([...seen].sort(),actual['abandon-archive'].map(([k])=>k)))fail();
    entries.sort((a,b)=>a.intentId<b.intentId?-1:a.intentId>b.intentId?1:0);
+   let physicalRaw,physicalProjection;
+   if(reconcile){
+    const latest=acrossFrontiers?frontiers.get(chain.length):captures[0];
+    const j=record(latest.preparedIntent,'h1-source-intent',27),initial=latest.priorCursorRaw===null;
+    const baseline=latest.baseline;
+    // The independently captured prestate must itself describe the exact
+    // fully retired physical inventory. The current reader checks *all*
+    // actual stores, including positive absence of stage/generic receipt.
+    const expectedPhysical=initial?key({observedRaw:key({activeRevision:baseline.revision,migrationId:baseline.migrationId,
+     activeSnapshot:baseline.snapshot,stage:null,stagedSnapshot:null,receipt:null,sourceReceipt:null,cursor:null}),
+     retainedSourceReceipts:[]}):latest.priorPhysicalRaw;
+    const historic=canonical(expectedPhysical),observed=canonical(historic.observedRaw);
+    if(!eq(Object.keys(historic),['observedRaw','retainedSourceReceipts'])||
+     !eq(Object.keys(observed),['activeRevision','migrationId','activeSnapshot','stage','stagedSnapshot','receipt','sourceReceipt','cursor'])||
+     observed.activeRevision!==baseline.revision||observed.migrationId!==baseline.migrationId||
+     !eq(observed.activeSnapshot,baseline.snapshot)||observed.cursor!==latest.priorCursorRaw||
+     [observed.stage,observed.stagedSnapshot,observed.receipt,observed.sourceReceipt].some(v=>v!==null)||
+     !Array.isArray(historic.retainedSourceReceipts)||
+     historic.retainedSourceReceipts.length!==current['completion-witness'].filter(([,v])=>JSON.parse(v)[7]==='source-import').length)fail();
+    // Same-frontier subsequent fixtures also need identical captured
+    // physical baselines, not just equal source-cursor metadata.
+    if(!acrossFrontiers&&captures.some(c=>!eq(c.baseline,baseline)||c.priorPhysicalRaw!==latest.priorPhysicalRaw))fail();
+    const readPhysical=await createSourcePriorObservationReader({...latest,profile:p,profiles:catalog,
+     coordinator,handle,epoch,db:vaultDb,authorizeFixture});
+    physicalRaw=await readPhysical();if(physicalRaw!==expectedPhysical)fail();
+    if(!eq(await read(),actual)||await readPhysical()!==physicalRaw)fail();
+    physicalProjection=Object.freeze({activeRevision:observed.activeRevision,activeSnapshotDigest:j[21],
+     cursorDigest:j[17],retainedReceiptCount:historic.retainedSourceReceipts.length,
+     physicalDigest:await hash(physicalRaw),unresolvedArtifactsAbsent:true});
+   }
    if(!eq(await read(),actual))fail();live();
-   return Object.freeze({status:acrossFrontiers?'archived-source-history-frontiers-verified':'archived-source-history-metadata-verified',registryDigest:await hash(key(actual)),
+   const projection=Object.freeze({status:reconcile?'archived-source-history-reconciled':
+    acrossFrontiers?'archived-source-history-frontiers-verified':'archived-source-history-metadata-verified',registryDigest:await hash(key(actual)),
     entries:Object.freeze(entries),excludedAllocatedIds:Object.freeze([...excluded].sort()),
-    ...(acrossFrontiers?{completionCount:chain.length,frontierCount:frontiers.size}:{})});
+    ...(acrossFrontiers?{completionCount:chain.length,frontierCount:frontiers.size}:{}),
+    ...(reconcile?{physical:physicalProjection}:{})});
+   return {projection,physicalRaw};
   }
-  const projection=await check();
-  const q=Object.freeze({action:acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
-   approvedArchivesRaw,projection});
+  const before=await check(),projection=before.projection;
+  const q=Object.freeze({action:reconcile?'reconcile-archived-source-history':acrossFrontiers?'inspect-archived-source-history-frontiers':'inspect-archived-source-history-metadata',epoch,registry:approvedRegistryRaw,
+   approvedArchivesRaw,projection,...(reconcile?{frontierMode:args.frontierMode,physicalRaw:before.physicalRaw}:{})});
   if(await authorizeFixture(q)!==q)fail();live();
-  if(!eq(await check(),projection))fail();live();return projection;
+  if(!eq(await check(),before))fail();live();return projection;
  }});
 }
