@@ -1,7 +1,7 @@
 // MIX-1.2a: isolated original group-admission transition evidence.
 // A read-only verifier of synthetic host captures, NOT a mutator, authority,
 // native settlement proof, general history verifier or recovery resolver.
-import {mixHash,verifyMixAllocationPrefix,MIX_PREFIX_BOUNDS} from './mix-evidence-prefix.js';
+import {mixHash,verifyMixAllocationPrefix,createMixAllocationReplay,MIX_PREFIX_BOUNDS} from './mix-evidence-prefix.js';
 import {createProfileCatalog} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
 import {snapshotDigest} from './snapshot-codec.js';
@@ -30,7 +30,7 @@ const epochValid=x=>Number.isSafeInteger(x)&&x>0;
 // MUST be privately retained original host captures, not another writer copy.
 // Prefix remains a separate proof; no historical hashes are recalculated to
 // remove or disguise transition events.
-export async function verifyMixTransitionEvidence(candidate,trusted,prefix){
+export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false}={}){
  if(candidate!==trusted)fail();
  const full=shape(parse(candidate)),initial=shape(parse(prefix));
  const allocationProof=await verifyMixAllocationPrefix(initial,initial);
@@ -50,14 +50,22 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix){
  const profiles=genesis[0].map(p=>catalog.resolve(p)),admission=createAdmissionValidator(profiles);
  const originalPhysical=new Map(genesis[3]),allocated=new Map(allocationProof.allocations.map(r=>[r[0],r.slice(1)]));
  const attempts=new Map(initial.events.slice(1).map(s=>{const e=parse(s);return [e[12],e];}));
+ const tracker=createMixAllocationReplay(profiles,allocationProof.excludedIds.filter(v=>!allocated.has(v)));
+ for(const a of attempts.values())tracker.accept(a,[a[3],a[4]-1,a[5],a[4]]);
  const completed=new Set(),results=[];
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  for(let seq=n;seq<full.events.length;seq++){
   const s=full.events[seq],e=array(parse(s),14),kind=e[6],attempt=e[12],payload=e[13],a=attempts.get(attempt);
-  if(!same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,full.frontier[0],seq,previous])||
-   !a||a[11]!=='plan'||e[11]!=='admission'||!same(e.slice(7,11),a.slice(7,11))||
-   completed.has(attempt)||outstanding)fail();
+  if(!same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,full.frontier[0],seq,previous])||outstanding)fail();
   const h=await mixHash(s);
+  if(kind==='allocate'){
+   if(!interleaved||active||attempts.has(attempt))fail();
+   tracker.accept(e,[full.frontier[0],seq-1,previous,seq]);
+   attempts.set(attempt,e);
+   for(const [v,cls,slot] of e[13][0])allocated.set(v,[e[9],attempt,cls,slot]);
+   previous=h;continue;
+  }
+  if(!a||a[11]!=='plan'||e[11]!=='admission'||!same(e.slice(7,11),a.slice(7,11))||completed.has(attempt))fail();
   if(kind==='prepare'){
    if(active)fail();
    // Only original group admission from the verified genesis physical
@@ -137,5 +145,6 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix){
  // A dispatched attempt without any observation is also unresolved.
  if(active?.phase==='dispatched')outstanding=active.attempt;
  return Object.freeze({status:outstanding?'mix-transition-outstanding':active?'mix-transition-incomplete':'mix-transition-evidence-verified',
-  eventCount:full.events.length,registryDigest:registryHash,outstanding,results:Object.freeze(results)});
+  eventCount:full.events.length,registryDigest:registryHash,outstanding,results:Object.freeze(results),
+  ...(interleaved?{allocationProof:tracker.proof()}:{})});
 }

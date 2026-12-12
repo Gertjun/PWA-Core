@@ -29,6 +29,50 @@ const perVault=new Set(['operation','stage-revision','commit-revision','cursor-r
 const whole=new Set(['intent','prepared-revision','journal-revision','source-intent-revision','scope-anchor-revision','completion-progress-revision','abandon-progress-revision']);
 function scopeOf(p){return [p.scopeId,p.profileId,p.roleId];}
 function vaultsOf(p){return p.required.map(ref=>p.domains.find(d=>d.domainRef===ref).vaultId);}
+// Internal synthetic evidence replay state. The caller must independently verify
+// genesis and the complete original event chain; this is not write authority.
+// Accept only exact original allocation events at their actual frontier.
+export function createMixAllocationReplay(profiles,excludedIds){
+ const excluded=new Set(excludedIds),allocated=new Map(),intentScopes=new Map(),attempts=new Set(),sessions=new Map();
+ return Object.freeze({
+  accept(e,expectedPrior){
+   array(e,14);array(expectedPrior,4);
+   if(e[6]!=='allocate'||!['plan','inspect'].includes(e[11])||
+    !same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,expectedPrior[0],expectedPrior[1]+1,expectedPrior[2]])||
+    expectedPrior[3]!==e[4])fail();
+   const p=profiles.find(p=>same(scopeOf(p),e[7]));
+   if(!p||!same(vaultsOf(p),e[10]))fail();
+   const owner=id(e[8]),intent=id(e[9]),attempt=id(e[12]),scope=raw(e[7]);
+   if(sessions.has(owner)&&sessions.get(owner)!==scope||attempts.has(attempt))fail();
+   sessions.set(owner,scope);attempts.add(attempt);
+   const [list,prior]=array(e[13],2);
+   if(!same(prior,expectedPrior)||!array(list).length)fail();
+   const slots=new Set(),ids=new Set();let definesIntent=false;
+   for(const [v,cls,slot] of list.map(x=>array(x,3))){
+    id(v);const [domain,ordinal]=array(slot,2);
+    if(!Number.isSafeInteger(ordinal)||ordinal<0)fail();
+    const validDomain=Number.isSafeInteger(domain)&&domain>=0&&domain<e[10].length;
+    if(perVault.has(cls)?!validDomain:whole.has(cls)?domain!==null:cls==='temporary-inspect'?(domain!==null&&!validDomain):true)fail();
+    if(e[11]==='inspect'&&cls!=='temporary-inspect')fail();
+    const semantic=raw([cls,slot]);
+    if(slots.has(semantic)||ids.has(v)||excluded.has(v)||allocated.has(v))fail();
+    slots.add(semantic);ids.add(v);
+    if(cls==='intent'){
+     if(v!==intent||intentScopes.has(intent)||definesIntent||ordinal!==0)fail();
+     definesIntent=true;
+    }else if(v===intent)fail();
+   }
+   if(definesIntent){intentScopes.set(intent,scope);if(intentScopes.size>MIX_PREFIX_BOUNDS.intents)fail();}
+   else if(intentScopes.get(intent)!==scope)fail();
+   for(const [v,cls,slot] of list)allocated.set(v,[intent,attempt,cls,slot]);
+  },
+  proof(){
+   return Object.freeze({intentCount:intentScopes.size,
+    excludedIds:Object.freeze([...new Set([...excluded,...allocated.keys()])].sort()),
+    allocations:Object.freeze([...allocated].map(([v,[intent,attempt,cls,slot]])=>Object.freeze([v,intent,attempt,cls,Object.freeze([...slot])])) )});
+  }
+ });
+}
 function checkCapture(c){
  keys(c,['frontier','events','objects']);
  array(c.frontier,4);id(c.frontier[0]);digest(c.frontier[2]);
@@ -60,8 +104,8 @@ export async function verifyMixAllocationPrefix(candidate,trusted){
  for(const [h,s] of objects){parse(s);if(await mixHash(s)!==h)fail();store.set(h,s);}
  const usedObjects=new Set();
  const read=h=>{digest(h);if(!store.has(h))fail();usedObjects.add(h);return parse(store.get(h));};
- const runId=frontier[0],allocated=new Map(),fixed=new Set(),intentScopes=new Map(),attempts=new Set(),sessions=new Map();
- let previous=null,catalog,profiles,genesisRevisions=new Set();
+ const runId=frontier[0],fixed=new Set();
+ let previous=null,catalog,profiles,tracker,genesisRevisions=new Set();
  function fixedReference(v){fixed.add(id(v));}
  function genesisId(v){
   id(v);if(fixed.has(v)||genesisRevisions.has(v))fail();genesisRevisions.add(v);
@@ -107,38 +151,14 @@ export async function verifyMixAllocationPrefix(candidate,trusted){
     }
     genesisId(b.revision);genesisId(b.migrationId);
    }
+   tracker=createMixAllocationReplay(profiles,[...fixed,...genesisRevisions]);
   }else{
    if(e[6]!=='allocate'||!['plan','inspect'].includes(e[11]))fail();
-   const p=profiles.find(p=>same(scopeOf(p),e[7]));
-   if(!p||!same(vaultsOf(p),e[10]))fail();
-   const owner=id(e[8]),intent=id(e[9]),attempt=id(e[12]),scope=raw(e[7]);
-   if(sessions.has(owner)&&sessions.get(owner)!==scope||attempts.has(attempt))fail();
-   sessions.set(owner,scope);attempts.add(attempt);
-   const [list,prior]=array(e[13],2);
-   if(!same(prior,[runId,seq-1,previous,seq])||!array(list).length)fail();
-   const slots=new Set(),ids=new Set();let definesIntent=false;
-   for(const [v,cls,slot] of list.map(x=>array(x,3))){
-    id(v);const [domain,ordinal]=array(slot,2);
-    if(!Number.isSafeInteger(ordinal)||ordinal<0)fail();
-    const validDomain=Number.isSafeInteger(domain)&&domain>=0&&domain<e[10].length;
-    if(perVault.has(cls)?!validDomain:whole.has(cls)?domain!==null:cls==='temporary-inspect'?(domain!==null&&!validDomain):true)fail();
-    if(e[11]==='inspect'&&cls!=='temporary-inspect')fail();
-    const semantic=raw([cls,slot]);
-    if(slots.has(semantic)||ids.has(v)||fixed.has(v)||genesisRevisions.has(v)||allocated.has(v))fail();
-    slots.add(semantic);ids.add(v);
-    if(cls==='intent'){
-     if(v!==intent||intentScopes.has(intent)||definesIntent||ordinal!==0)fail();
-     definesIntent=true;
-    }else if(v===intent)fail();
-   }
-   if(definesIntent){intentScopes.set(intent,scope);if(intentScopes.size>MIX_PREFIX_BOUNDS.intents)fail();}
-   else if(intentScopes.get(intent)!==scope)fail();
-   for(const [v,cls,slot] of list)allocated.set(v,[intent,attempt,cls,slot]);
+   tracker.accept(e,[runId,seq-1,previous,seq]);
   }
   previous=await mixHash(s);
  }
  if(previous!==frontier[2]||usedObjects.size!==store.size)fail();
  return Object.freeze({status:'mix-allocation-prefix-verified',eventCount:events.length,bytes,
-  intentCount:intentScopes.size,excludedIds:Object.freeze([...new Set([...fixed,...genesisRevisions,...allocated.keys()])].sort()),
-  allocations:Object.freeze([...allocated].map(([v,[intent,attempt,cls,slot]])=>Object.freeze([v,intent,attempt,cls,Object.freeze([...slot])])) )});
+  ...tracker.proof()});
 }

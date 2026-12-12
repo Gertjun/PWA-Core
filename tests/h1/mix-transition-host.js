@@ -5,7 +5,7 @@ import {mixHash} from '../../js/core/h1/mix-evidence-prefix.js';
 import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
 const raw=JSON.stringify,clone=x=>JSON.parse(raw(x));
 const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
-export async function createMixTransitionHost(inputs){
+export async function createMixTransitionHost(inputs,{interleaved=false}={}){
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
  let prefix=null,original=null,busy=false;
  const capture=()=>original??raw(allocation.snapshot());
@@ -13,23 +13,27 @@ export async function createMixTransitionHost(inputs){
   bindOwner(profile,sessionId,epoch=1){
    if(prefix||busy||!Number.isSafeInteger(epoch)||epoch<=0)fail();
    const owner=allocation.bindOwner(profile,sessionId);
-   owners.set(owner,{sessionId,epoch});return owner;
+   owners.set(owner,{sessionId,epoch,scope:[profile.scopeId,profile.profileId,profile.roleId],vaults:profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)});return owner;
   },
-  async reserve(owner,intentId,allocations){
-   if(prefix||busy||!owners.has(owner))fail();busy=true;
-   try{await allocation.reserve(owner,intentId,allocations);
-    return JSON.parse(allocation.snapshot().events.at(-1))[12];
+  async reserve(owner,intentId,allocations,step='plan'){
+   const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
+   try{
+    if(!prefix){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
+    const c=JSON.parse(original),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
+    const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
+    c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
+    const next=raw(c);await verifyMixTransitionEvidence(next,next,prefix,{interleaved});original=next;return attempt;
    }finally{busy=false;}
   },
   snapshot:capture,
   prefix:()=>prefix??capture(),
-  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture());},
+  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved});},
   async append(owner,attempt,kind,payload,values=[]){
    const o=owners.get(owner);
    if(!o||busy)fail();busy=true;
    try{
     const before=capture(),p=prefix??before,c=JSON.parse(before);
-    const a=JSON.parse(p).events.map(JSON.parse).find(e=>e[6]==='allocate'&&e[12]===attempt);
+    const a=c.events.map(JSON.parse).find(e=>e[6]==='allocate'&&e[12]===attempt);
     if(!a||a[8]!==o.sessionId)fail();
     const body=clone(payload);
     if(kind==='prepare'&&body[16]!==o.epoch||kind==='approve'&&body[1]!==o.epoch)fail();
@@ -42,7 +46,7 @@ export async function createMixTransitionHost(inputs){
     const e=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],kind,...a.slice(7,11),'admission',attempt,body]);
     c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
-    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p);
+    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved});
     prefix=p;original=next;return checked;
    }finally{busy=false;}
   }

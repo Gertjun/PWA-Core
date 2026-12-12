@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 MIX-1.2b — oorspronkelijke allocaties tussen afgehandelde synthetische groepsopnamepogingen; volledige keten en globale ID-uitsluiting blijven behouden; bij actieve/onzekere poging geen nieuwe allocatie. Exacte CI vereist.
+
 - H1 MIX-1.2a — synthetisch overgangsbewijs voor één/twee-kluis groepsopname; exacte voorbereiding, vooraf goedgekeurde delta, eenmalige dispatch en gemodelleerde uitkomst; onzekere uitkomst blokkeert vervolg. Nieuwe CI vereist, geen native MIX-acceptatie.
 
 - H1 MIX-1.1 (uitsluitend synthetische kandidaat): afzonderlijke leesgerichte oorspronkelijke genesis-/allocatiebewijs-prefix met onafhankelijke Node-fixture, volledige oorspronkelijke bytes en high-water, globale uitsluiting van gereserveerde/tijdelijke IDs. Geen mutatiebevoegdheid, distributie of schema; exacte CI open.
