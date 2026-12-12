@@ -512,6 +512,34 @@ try {
   assert.equal(race.expected,'Received while mutator awaits');assert.equal(race.final,'Received while mutator awaits / fresh');
   await guarded.context().close();
   console.log('PASS: revision-bound shell rejects stale async mutator after sync, no writes or automatic retry, fresh mutation succeeds');
+  stage='D33 startup boundary before legacy import';
+  // Run the real public shell entry with an explicit unsupported/invalid selection.
+  // The legacy module and app module must never even be requested.
+  for(const [selection,expected] of [['indexedDB','De IndexedDB-schil is nog niet beschikbaar.'],['invalid','Ongeldige kluisopslagconfiguratie.'],[null,'Ongeldige kluisopslagconfiguratie.']]){
+    const ctx=await browser.newContext({serviceWorkers:'block'}),requests=[];
+    try{
+      await ctx.addInitScript(()=>{
+        globalThis.startupEffects=[];
+        for(const [proto,names] of [[Storage.prototype,['getItem','setItem','removeItem','clear']],[IDBFactory.prototype,['open','deleteDatabase']]])for(const name of names){
+          const original=proto[name];proto[name]=function(...args){globalThis.startupEffects.push(name);return original.apply(this,args);};
+        }
+        const original=LockManager.prototype.request;LockManager.prototype.request=function(...args){globalThis.startupEffects.push('lock');return original.apply(this,args);};
+      });
+      await ctx.route('**/*',async route=>{
+        const u=new URL(route.request().url());if(u.origin!==origin)return route.abort();requests.push(u.pathname);
+        if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><main id="screen-app" hidden></main><script type="module" src="/js/main.js"></script>'});
+        if(u.pathname==='/js/config.js')return route.fulfill({contentType:'text/javascript',body:'export const APP='+JSON.stringify({...config,vaultStorageBackend:selection})});
+        if(u.pathname==='/js/main.js')return route.fulfill({contentType:'text/javascript',body:"import { start } from './core/shell.js'; const a=start(),b=start(); globalThis.sameStart=a===b; a.then(()=>globalThis.entryResult='unexpected success',e=>globalThis.entryResult=e.message);"});
+        if(u.pathname==='/js/core/shell.js')return route.fulfill({contentType:'text/javascript',body:await readFile('js/core/shell.js','utf8')});
+        return route.fulfill({status:404,body:''});
+      });
+      const page=await ctx.newPage();await page.goto(origin);await page.waitForFunction(()=>typeof globalThis.entryResult==='string');
+      const result=await page.evaluate(()=>({message:globalThis.entryResult,sameStart:globalThis.sameStart,effects:globalThis.startupEffects,hidden:document.querySelector('#screen-app').hidden}));
+      assert.deepEqual(result,{message:expected,sameStart:true,effects:[],hidden:true});
+      assert.deepEqual(requests.filter(p=>p.startsWith('/js/')).sort(),['/js/config.js','/js/core/shell.js','/js/main.js']);
+    }finally{await ctx.close();}
+  }
+  console.log('PASS: D33 startup rejects unavailable/invalid route before legacy import, storage or lock; no fallback');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');

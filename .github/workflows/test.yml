@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Historical compatibility probes use exact immutable Git blobs.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -31,6 +33,9 @@ jobs:
           for file in js/core/*.js; do node --experimental-default-type=module --check "$file"; done
           node --experimental-default-type=module --check tests/acceptance/js/acceptance.js
           node --experimental-default-type=module --check tests/acceptance/js/config.js
+          node --check tests/browser-indexeddb/smoke.mjs
+          node --check tests/browser-indexeddb/offline.mjs
+          node --check tests/browser-indexeddb/update.mjs
       - name: Controleer manifest en allowlist
         run: node tools/manifest.mjs verify
       - name: Valideer distributiegereed releasemanifest
@@ -44,9 +49,23 @@ jobs:
           fi
       - name: Voer generieke tests uit
         run: node --experimental-default-type=module --test tests/*.test.js
+      - name: D33 historische Core-markercompatibiliteit (risicokarakterisering)
+        run: node --experimental-default-type=module tests/historical-vault-marker.mjs
       - name: Voer synthetische browsertest voor koppelen uit
         run: |
           mkdir -p "$RUNNER_TEMP/pwa-browser"
           cp tests/browser-deps/package*.json "$RUNNER_TEMP/pwa-browser/"
           npm ci --prefix "$RUNNER_TEMP/pwa-browser" --ignore-scripts --no-audit --no-fund
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-pairing/smoke.mjs
+
+      - name: D33 transactionele IndexedDB-opslagproeven
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/smoke.mjs
+
+      - name: D33 offline cold start via service worker
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/offline.mjs
+
+      - name: D33 expliciete service-workerhandoff
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/update.mjs
+
+      - name: H1 geïsoleerde native browserproeven
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-h1/smoke.mjs

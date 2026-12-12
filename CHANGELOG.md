@@ -1,6 +1,199 @@
 # Changelog – PWA-Core
 
-## 1.11.0 – D32 definitieve releasekandidaat (niet gepubliceerd)
+## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+
+- H1 MIX-1.2c — afgebakend oorspronkelijk bewijs voor eerste fysieke group-stage na bewezen opname; één exacte ADD, actieve snapshot en register onveranderd, expliciete eenmalige poging en uitkomst. Exacte CI vereist.
+
+- H1 MIX-1.2b — oorspronkelijke allocaties tussen afgehandelde synthetische groepsopnamepogingen; volledige keten en globale ID-uitsluiting blijven behouden; bij actieve/onzekere poging geen nieuwe allocatie. Exacte CI vereist.
+
+- H1 MIX-1.2a — synthetisch overgangsbewijs voor één/twee-kluis groepsopname; exacte voorbereiding, vooraf goedgekeurde delta, eenmalige dispatch en gemodelleerde uitkomst; onzekere uitkomst blokkeert vervolg. Nieuwe CI vereist, geen native MIX-acceptatie.
+
+- H1 MIX-1.1 (uitsluitend synthetische kandidaat): afzonderlijke leesgerichte oorspronkelijke genesis-/allocatiebewijs-prefix met onafhankelijke Node-fixture, volledige oorspronkelijke bytes en high-water, globale uitsluiting van gereserveerde/tijdelijke IDs. Geen mutatiebevoegdheid, distributie of schema; exacte CI open.
+
+- H1 G3.6 (synthetische kandidaat): afzonderlijke delete-intent, fysieke verwijdering, terugleesbevestiging en atomaire vrijgave met volledig archiefbehoud. Volledige progress-trail ook in de archieflezer geverifieerd; exacte verwachte opvolgtoestand vooraf vastgelegd voor readback na sessieverlies. Exacte CI nog te registreren.
+- H1 G3.4–G3.5 (synthetische kandidaat): afzonderlijke registerbevestiging en atomair afsluitbewijs voor een geverifieerde bronverwerking. Het archief, de fysieke gegevens, de intent en de index blijven behouden voor retirement.
+
+- H1 G3.2–G3.3 (synthetische kandidaat): afzonderlijke overgang naar verwerking en fysieke verwerking van goedgekeurde bronplannen met geverifieerd archief. Gewijzigde plannen hergebruiken de eigen klaargezette bytes. Ongewijzigde plannen schrijven alleen bronbewijs en cursor.
+
+- H1 G3.1 (synthetische kandidaat): zet een goedgekeurd gewijzigd bronplan klaar bij een geverifieerd archief, met afzonderlijke bevestiging en terugleescontrole na sessieverlies. De actieve kluis, bestaande receipts en archiefbytes blijven behouden.
+
+- H1 G2.3 (synthetische kandidaat): vervolgopname van een nieuw bronplan na geverifieerde afsluitingen en annuleringen, inclusief een tussenliggende afsluiting zonder annulering. Alle oorspronkelijke afsluitbewijzen en apart readbackbewijs blijven vereist.
+
+- H1 G2.2 (synthetische kandidaat): leescontrole op alle oorspronkelijke allocaties van een reeks bronafsluitingen, inclusief tijdens uitvoering en opruiming, en op afwezigheid van gedeelde identiteiten met bewaarde annuleringen.
+
+- H1 G2.1 (synthetische kandidaat): atomair registreren van een nieuw bronplan met bijbehorende kluisindex vóór enige bronafsluiting, na verificatie van alle bewaarde initiële annuleringen. Afzonderlijke readback bij een onzekere uitkomst.
+
+- H1 G1.4 (synthetische kandidaat): afzonderlijke leesgerichte reconciliatie van archiefhistorie met volledige actuele kluisinventaris, positieve afwezigheid van open fysieke artefacten en afzonderlijke toestemming; geen toelating. CI vereist.
+
+- H1 G1.3 (synthetische kandidaat): gezamenlijke archiefmetadata over verschillende historische bronafsluitingen, exacte prefix- en identiteitscontrole; geen actuele kluisclaim of toelating. CI vereist.
+
+- H1 G1.2 correctie A: synthetische fixtures met dezelfde binding sequentieel openen en volledig sluiten; nieuwe eigenaar voor de gecombineerde metadata. Geen runtimewijziging of versoepeling van locks.
+
+- H1 G1.2 (synthetische kandidaat): gezamenlijke leesgerichte metadata-validatie van meerdere gearchiveerde bronannuleringen op één historische uitgangssituatie; globale identiteitscontrole, geen toelating. CI vereist.
+
+- H1 G1.1 (synthetische kandidaat): afzonderlijke leesgerichte historievalidator voor één gearchiveerde bronannulering; herbereken bewijs en uitgesloten identiteiten, behoud volledige registerinventaris. CI vereist.
+
+- H1 M-H1d.7f.9 (synthetische kandidaat): afzonderlijke uitsluitend leesgerichte controle van exact geregistreerde nieuwe bronoperatie na vervolgannulering; geen retry of vervolgmutatie. CI nog vereist.
+
+- H1 M-H1d.7f.8 (synthetische kandidaat): afzonderlijk geautoriseerde nieuwe prepared bronoperatie na exact bewezen vervolgannulering; behoud archief, historie en kluis, geen promotie. CI nog vereist.
+
+- H1 M-H1d.7f.7 (synthetische kandidaat): archiveer uitsluitend positief bewezen no-stage vervolgannulering, atomaire vrijgave van eigen index met behoud historie en afzonderlijke readback. CI nog vereist.
+
+- H1 M-H1d.7f.6 (synthetische kandidaat): archiveer exacte beëindigde vervolgannulering na deleted ACK, atomaire vrijgave van uitsluitend eigen index, behoud historie en afzonderlijke readback. CI nog vereist.
+
+- H1 M-H1d.7f.5 (synthetische kandidaat): bevestig bewezen afwezigheid van tijdelijke opslag van vervolgannulering via exacte progress-CAS en afzonderlijke readback, behoud historie en reserveringen. CI nog vereist.
+
+- H1 M-H1d.7f.4 (synthetische kandidaat): verwijder uitsluitend exacte eigen tijdelijke opslag van vervolgannulering na geregistreerde verwijderintentie, behoud alle historie/cursor en registreer nog geen ACK. CI nog vereist.
+
+- H1 M-H1d.7f.3 (synthetische kandidaat): vervolgannulering met atomaire registratie van verwijderintentie en afzonderlijke readback, behoud historie en kluis; geen fysieke verwijdering of ACK. CI nog vereist.
+
+- H1 M-H1d.7f.2 (synthetische kandidaat): afzonderlijke leesgerichte controle van geregistreerde vervolgannulering, exacte historie/cursor/ontvangstbewijzen en verse herstelautoriteit; geen mutatie. CI nog vereist.
+
+- H1 M-H1d.7f.1 correctie A: geef de exacte inventaris expliciet door aan de scanner bij read en CAS; herstel regressie `stores is not defined`, ongewijzigde veiligheidsgrenzen en tests. CI opnieuw vereist.
+
+- H1 M-H1d.7f.1 (synthetische kandidaat): vervolgbronannulering met behoud van eerdere historie, cursor en ontvangstbewijzen; atomaire witness/progress-registratie, geen vrijgave of nieuwe admission. CI nog vereist.
+
+- H1 M-H1d.7e.5 (synthetische kandidaat): aparte positieve no-stage-archivering vanuit prepared, zonder fictieve verwijderintentie of ACK; exacte readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.
+
+- H1 M-H1d.7e.4 (synthetische kandidaat): atomaire archivering van oorspronkelijke bronintentie en vrijgave van exact bijbehorende reservering na bevestigde stageverwijdering; afzonderlijke readback, geen fysieke mutatie of nieuwe admission. CI nog vereist.
+
+- H1 M-H1d.7e.3 (synthetische kandidaat): afzonderlijke deleted-bevestiging met volledige registry-CAS, positieve afwezigheid en hercontrole; uitsluitend progresswijziging, geen indexvrijgave/archivering. Afzonderlijke exacte readback na onzekere uitkomst; CI nog vereist.
+
+- M-H1d.7e.2: exacte synthetische delete-intent-readback en gecontroleerde verwijdering van uitsluitend de eigen tijdelijke stage, met behoud van intentie/index/bewijs; acht tests geschreven, exacte CI vereist. Geen definitieve opruimack, migratie of productiewijziging.
+- M-H1d.7e.1: afzonderlijke transactionele verwijderintentie voor exact behouden synthetische stage; alleen voortgangs-CAS na herverificatie, acht tests geschreven, exacte CI vereist. Geen fysieke verwijdering, migratie of productiewijziging.
+- M-H1d.7d.2: afzonderlijke leesgerichte verificatie van geregistreerde initiële bronannulering na onzeker transactieresultaat, exacte bewijsreconstructie en herverificatie; acht tests geschreven, exacte CI vereist. Geen retry, opslagverwijdering of productiewijziging.
+- M-H1d.7d.1: atomaire synthetische bronannuleringsregistratie (eerste bronbewerking), onveranderlijk bewijs en voortgang onder exacte CAS, intentie/index/stage behouden; acht tests geschreven, exacte CI vereist. Geen opslagverwijdering, migratie of distributiewijziging.
+- M-H1d.7c.3: geïntegreerde synthetische generatie-, herstelbron-, marker- en fysieke opslagcontrole onder dezelfde eigenaar en intentie, met herverificatie na expliciete toestemming; acht tests geschreven, exacte CI vereist. Geen duurzame annulering of productiewijziging.
+- M-H1d.7c.2: afzonderlijke synthetische marker- en herstelbronverificatie, exacte snapshotdigest en geauthenticeerde fixturecopy, positieve dispatch-/publicatieafwezigheid en herlezing; negen tests geschreven, exacte CI vereist. Geen annulering of productiewijziging.
+- M-H1d.7c.1 testcorrectie: eerdere CI 479/484 door dubbele synthetische sessievergrendeling; expliciete overlapweigering en gegarandeerde vrijgave vóór opvolgende test. Geen runtime- of criteriumwijziging; nieuwe CI vereist.
+- M-H1d.7c.1: geïsoleerde lokale generatie-/authority-readback als uitsluitend structurele synthetische voorwaarde voor bronannulering; acht tests geschreven, exacte CI vereist. Geen authenticatie, marker-/herstelbronbewijs, annulering, schema- of distributiewijziging.
+- H1: leesgerichte bronannuleringscontrole met positieve synthetische autoriteits- en markerbevestiging; geen opslagverwijdering of vrijgave.
+- H1: afzonderlijke bronherstelpreview en eenmalige expliciete bevestiging van bewezen intentvoortgang; annulering van preview zonder opslagverwijdering.
+- H1: gecontroleerde opruiming van vervolgbrontransacties met behoud van eerdere bewijzen en synthetische tests voor vijf volledige importcycli; geen productieactivering.
+- H1: onveranderlijk vervolgbronafsluitbewijs gekoppeld aan bestaande historische ankers, atomaire registratie met behoud van eerdere bewijzen; geen productieactivering.
+- H1: transactionele vervolgbronverwerking tot duurzame bevestiging, met behoud van alle eerdere bronbewijzen; geen productieactivering.
+- H1: afzonderlijke vervolgbronopname na volledige controle van bestaande bronbewijzen, cursor en kluisankers; nog geen fysieke vervolgschrijfactie.
+- H1: expliciet leesgerichte gemengde historieverificatie voor bronimports en gewone kluistransacties; bestaande schrijfgrenzen blijven ongewijzigd.
+- H1: gecontroleerde bronretirement met duurzame verwijderintentie en behoud van bronbewijs, cursor, actieve kluis en historie; geen productieactivering.
+- H1: onveranderlijk bronafsluitbewijs en atomaire eerste bronafsluiting in een vooraf ingericht synthetisch register; geen productieactivering.
+- H1: duurzame bron-intentregistratie en gecontroleerde voortgang tot bevestigd resultaat in het synthetische model; uitsluitend bewezen herstelbevestiging, geen automatische herhaling.
+- H1: geïsoleerde transactionele bronopslag met atomaire bronbewijzen en cursor; bij ongewijzigd resultaat geen actieve kluiswijziging. Nog geen productieactivering.
+- H1: uitsluitend leesgerichte bron-intentcontrole voor gewijzigde en ongewijzigde importresultaten; geen bronimport, gegevensschrijfactie of productieactivering.
+- H1: herstelpreview en eenmalige journaalbevestiging voor vervolgtransacties met exacte historische bewijzen; geen automatische schrijfhervatting of productieactivering.
+- H1: atomaire vervolgafsluiting en geordende opruiming met behoud van eerdere bewijzen, afzonderlijke scope-/kluisankers en geïsoleerde herhaalbare groepscyclus; geen productieactivering.
+- H1: geïsoleerde single-/multi-vault vervolgschrijfcyclus tot terminale journaalstatus, met ongewijzigde historische bewijzen; nog geen definitieve afsluiting of vrijgave.
+- H1: geïsoleerde opname van een vervolgbewerking met controle van historie, actuele kluisrevisies en snapshots; geen overschrijving van bestaande bewijzen, nog geen volledige vervolgbewerkingscyclus.
+- H1: uitsluitend leesgerichte verificatie van afgesloten groepshistorie en afzonderlijke scope-/kluisankers, inclusief overlappende profielen; nog geen toelating van vervolgbewerkingen of actuele gegevensverificatie.
+- H1: geïsoleerde geordende eerste groepsopruiming met duurzame verwijderintentie, exacte artefactcontrole en atomaire indexvrijgave; actieve kluis en blijvende historie behouden, geen productieactivering.
+- H1: eerste geïsoleerde groepsafsluiting met atomaire registratie van bewijs, voortgang en ankers; bestaande tijdelijke artefacten blijven behouden, geen echte authenticatie of groepsvrijgave.
+- H1: geïsoleerde projectie van onveranderlijk transactiebewijs, afzonderlijke scope-/kluisankers en exacte tijdelijke artefactlijst; nog geen duurzame afsluiting, opruiming of authenticatie.
+- H1: geïsoleerde herstelpreview met eenmalige revisie- en sessiegebonden bevestiging van uitsluitend aantoonbare journaalstappen; geen herhaling van kluiswrites of authentieke herstelautorisatie.
+- H1: verse geïsoleerde two-vault group-write, beide kluizen eerst opgenomen en gestaged, geordende promotie met afzonderlijk transactiebewijs en blokkade bij gedeeltelijke uitvoering; geen cross-DB-atomiciteit, authentieke herstelautorisatie of groepsvrijgave.
+- H1: verse geïsoleerde single-vault group-write met duurzame opname vóór opslag, exacte fysieke/journaalcontrole per stap en weigering van herhaalde schrijfpogingen; geen echte authenticatie, productie-integratie of groepsvrijgave.
+- H1: geïsoleerde fysieke readback van kluisrecords, stages en receipts gekoppeld aan journaalbevestiging voor één/twee kluizen; nieuwe native fixture voorbereid, geen productie-integratie of groepsvrijgave.
+- H1: geïsoleerde journaalbevestiging met exact CAS op de synthetische registry, hercontrole fysieke kluisindex en behoud van alle onvoltooide bewerkingen; geen groepsvrijgave, distributie of actieve runtime. Native H1-proeven blijven open.
+- H1: uitsluitend geïsoleerde niet-gedistribueerde synthetische profiel-, owner-, admission-, overgangs-, snapshot- en herstelcomponenten, inclusief eerste atomaire single-vault stage/commit-kandidaat; geen actieve runtime, schema, distributie of release gewijzigd. Werkelijke H1 IndexedDB/native/authority-poorten open.
+- D33: experimentele read-copy-optimalisatie onderzocht en ingetrokken vóór vrijgave wegens gemeten stress-RSS-regressie; oorspronkelijke opslagvalidatie exact hersteld, aanvullende isolatie-/invalid-record-/schrijfgrensproeven en gecontroleerde benchmark behouden.
+- D33: page-template behoudt app-eigen instellingenclasses, data-title en relatieve menuvolgorde; afzonderlijke apparaatinstellingen blijven vooraan. Onondersteunde markup blijft expliciet geweigerd.
+- D33: herstel bestaande appnaam-hint voor wachtwoordmanagers in normale unlock- en wachtwoordwijzigingsformulieren; uitsluitend presentatie, geen authenticatieparameter of nieuw herstelcontract.
+- D33: offline entry hergebruikt uitsluitend de exact passende actieve controlling service worker; geen register/updatefetch of fallback vanuit de app.
+- D33: sessiegebonden passkey-onboarding met expliciete nieuwe/bestaande keuze, app-eigen bestaande dismissvoorkeur en bestaande beveiligingsactie; geen automatische registratie.
+- D33: wachtwoord tonen/verbergen en gedeelde sterkte-indicator, reset bij afwijzing/afscherming; één best-effort persistent-storageverzoek na geauthenticeerde reveal.
+- D33: entry draagt initiële focus-/backgroundgrens over aan deelhost, gebruikt bestaande privacy-cover; ongeldige config/extra markup weigert vóór opstart.
+- D33: afgebakende Template-entrykandidaat voor synthetische verificatie met echte worker, appconfig en page-settings; publieke shell-selectie blijft geblokkeerd.
+- D33: geaccepteerd lifecycle-syncbeleid; nieuwe gecontroleerde foreground-sync bij werkelijke terugkeer en dirty/verouderde status, geen netwerkstart na afscherming/lock.
+- D33: verouderd afmeldoffer weigert zonder valse externe-conflictclassificatie; dubbele achtergrond-events kunnen een onderbroken automatische passkeypoging niet opnieuw activeren.
+- D33: revision-bound gekoppelde-apparatenbeheer via bestaande Core-verwijderadministratie; statische bestemmingsdefaults vullen uitsluitend lege configuratievelden vooraf in.
+- D33: interne optionele passkey-opstartbinding, één automatische poging bij eerste geverifieerde start of terugkeer, geen poging na handmatige lock/focus alleen, wachtwoordfallback en privacy-intrekking.
+- D33: gedeelde syncdetailsdialoog met afzonderlijke laatst bevestigde sync en app-mutatiemoment, metadata-only headerstatus, queue- en privacygrenzen; geen render-time IDB-herlezing.
+- D33: nog niet gestarte deelhost biedt geen inspectiecontrol; koppellink direct uit URL zonder opslaginspectie, privacy trekt pre-start aanbod in. Worker-gate kan niet via statusknop/hashchange/resume worden omzeild.
+- D33: deelhost kan de vertrouwde bestaande app-header klonen per actuele sessie, met echte base.css/createNav-layout, afzonderlijke settingscontent en ingetrokken controls.
+- D33: centrale Over deze app-pagina en expliciete read-only updatecontrole via de geverifieerde workerbinding; geen automatische activatie of late viewbevestiging.
+- D33: expliciet geaccepteerde retryStorage-compatibiliteit in actuele gezonde context; pending herstel alleen via vertrouwde shell, geen extra write of oude contextcapability.
+- D33: een actuele recoveryknop is gebonden aan de eigen DOM, sessie en duurzame revisie; verouderde controls en dubbele retry geweigerd.
+- D33: actuele appweergave na bevestigde lokale mutatie onafhankelijk van autosync, en settings:open vóór normale en app-context centrale instellingen; ingetrokken context blijft geweigerd.
+- D33: eenmalige, opnieuw wachtwoord-geauthenticeerde herstelinterface na afgewezen lokale payload; privacy-intrekking en behoud van oorspronkelijke opslag.
+- D33: afzonderlijke vergrendelde herstelprimitief voor wachtwoord-geauthenticeerde, ontsleutelbare maar app-ongeldige actieve IndexedDB-kluizen; uitsluitend exacte versleutelde envelop, geen sessie of write; UI nog niet aangesloten.
+
+- D33: expliciete lokale appmigratie vóór eerste reveal, behoud van vooraf vastgelegde verwijderhistorie en één gevalideerde kandidaatcommit; nieuwere schema's blokkeren.
+
+- D33: expliciete conflictherstelinterface met afzonderlijke versleutelde kopieën, gebruikersbevestiging en nieuwe authenticatie.
+
+- D33: afzonderlijke, expliciete conflictvrijgave op sessieniveau na voorbereiding van beide versleutelde herstelversies; nog geen UI-route.
+
+- D33: expliciete deelhost-lifecycle voor geconfigureerde opstart-/reconnectsync, offline abort en intrekking van stale reconnects; geen netwerk bij vergrendelde sessie.
+
+- D33: geverifieerde initiële worker-opstart via expliciete startVerified, fail-closed bij ontbrekende of afwijkende actieve versie; normale entry nog niet aangesloten.
+
+- D33: generiek instellingenmenu in de deelhost, optionele app-eigen instellingenpagina's en sessiegebonden groepspaneel met bestaande centrale routes.
+
+- D33: aanvullende sync vernieuwt actuele appweergave bij gewijzigde payloadrevisie, ook na een latere bestandsleesfout; metadata-only veroorzaakt geen hertekening.
+
+- D33: sessiegebonden app-context syncConfigured en readSyncFile na bevestigde kluissynchronisatie; ingetrokken context krijgt geen late resultaten.
+
+- D33: expliciete onversleutelde export van bevestigde app-data, met privacywaarschuwing en revisiecontrole; geen apparaatinstellingen.
+
+- D33: expliciete vervangingsinterface in de deelhost, met herstelkopieoptie en verplichte herauthenticatie; gescheiden van D29/D30.
+
+- D33: afzonderlijke transactionele vervangingskandidaat met herencryptie van apparaatinstellingen en veilige credentialvolgorde; nog geen UI-route.
+
+- D33: expliciete, revisiegebonden D29-samenvoeging zonder D30-opt-in; D30-preview blijft verplicht waar ingesteld, geen vervangingsroute.
+
+- D33: gelijktijdige zichtbare heropenverzoeken delen één revisiecontrole; privacy-intrekking blijft van kracht.
+
+- D33: normale versleutelde back-up in deelhost leest uitsluitend de bevestigde envelop; herstelpreview opt-in en pending-recovery blijven gescheiden.
+
+- D33: een onverwachte controllerwissel trekt de oude IndexedDB-host in zonder automatische reload of pending-discard; herstel blijft beschikbaar.
+
+- D33: afzonderlijke IndexedDB-updatebinding biedt expliciete service-workerupdate na bevestigde kluissluiting, status en controllergebonden versiecontrole; normale app-entry nog niet aangesloten.
+
+- D33: geïsoleerde updatecoördinator bindt een expliciete overdracht aan dezelfde wachtende worker en controller; nog niet aangesloten op de reguliere service-workerroute.
+
+- D33: voorbereiding van een app-update vereist een vrijgegeven kluissessie en bevestigde opslag. Het huidige document blijft daarna vergrendeld.
+
+- D33: sessiegebonden appnavigatie, badges, meldingen, synchrone bevestiging en routes naar beveiliging, verbinding en herstelpreview in de deelhost.
+
+- D33: binnenkomende koppellinks worden bij de start uit de URL verwijderd. Een passende opstartkeuze kan de code invullen en wacht op expliciete bevestiging.
+
+- D33: optionele herstelpreview in de IndexedDB-deelhost met eenmalige, revisiegebonden samenvoegbevestiging. Annulering of afscherming trekt de preview in.
+
+- D33: expliciete QR/koppelcode-uitgifte en lokaal resetformulier met herstelkopie, eenmalige bevestiging en privacy-intrekking.
+
+- D33: wachtwoord- en passkeybeheer via afgeschermde eenmalige beveiligingsformulieren; nieuwe authenticatie na bevestigde wijziging.
+
+- D33: een nog niet aan de actuele sessie bevestigde apparaatbeleidsmutatie blokkeert reveal; bij onzeker resultaat nieuwe authenticatie vereist.
+
+- D33: afgeschermde revisiegebonden apparaatinstellingen voor idlelock en foreground auto-sync; patch zonder netwerk en behoud andere settings.
+
+- D33: begrensde opt-in foreground auto-sync na duurzame appmutatie; sessie-/contextgeneratie, quiescence en privacy/lock-intrekking, geen polling of automatische retry.
+
+- D33: sessiegebonden idlelock met duurzame apparaatinstelling, expliciete 0, zichtbaarheid-/deadlinecontrole vóór reveal en bestaande lock-intent.
+
+- D33: directe lock-intent ook bij lopende hosthandeling, gecontroleerde drain vóór sessievrijgave; formulierwaarden ingetrokken bij afscherming.
+
+- D33: expliciete verbindingsinstellingen in deelhost, repositorycontrole zonder bestandsschrijfactie, bevestigde disconnect en geen automatische synchronisatie.
+
+- D33: verbindingsbestemmingswijziging en intrekken van oude synchronisatiebevestiging in één duurzame IndexedDB-transactie, inclusief pending/retry.
+
+- D33: expliciete synchronisatie en revisiegebonden statuscontrole in DOM-deelhost; geen polling of automatische bevestiging na onzekere upload.
+
+- D33: DOM-host schermt pending/blocked opslagfouten af; expliciete retry en versleutelde herstelkopieën, zonder pending-discard of automatische hervatting.
+
+- D33: afzonderlijke DOM-opstart- en sessiehost koppelt expliciete kluisacties, privacygate en sessiegebonden appcontext; nog geen volledige publieke IndexedDB-route.
+
+- D33: afgebakende sessiegebonden appcontext voor D32 mutaties, D31 apparaatinstellingen en annuleerbare externe requests; nog niet aangesloten op de normale shell.
+
+- D33: eenmalige, toestand-/revisiegebonden startup-aanbiedingen voor expliciete create, migratie, hervatting, koppeling, unlock en resetherstel; geen automatische actie of nieuwe lock-eigenaar.
+
+- D33: publieke shell-entry kiest vóór import van de legacy-schil; legacy-code byte-identiek verplaatst. De opt-in IndexedDB-schil is nog niet beschikbaar en faalt gesloten, zonder fallback.
+
+- D33: gecontroleerde asynchrone synchronisatiestatus (`readSyncStatus`), uitsluitend bevestigde revisie, dirty en laatst bevestigde tijd. Geen raw sync metadata, geen automatische shellactivering.
+
+- D33: idempotente resetopruiming onder Web Lock, eenmalige bevestiging na versleutelde recovery en staging van een nieuwe generatie na expliciete create/pair.
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Expliciete passkey-ontgrendeling en guarded lokale enrollment/disable. Geauthenticeerde nieuwe-apparaatkoppeling v2/v3 met transactionele staging, expliciete hervatting en guarded codegeneratie. Geïsoleerde omkeerbare revisiegebonden reset-intentbarrière zonder enige gegevensverwijdering. De latere D33-deelhost en reset-tombstone zijn hierboven vermeld; geen volledige publieke IndexedDB-shell.
+- Correcte quotadiagnose in bestaande vault storage-status.
+
+## 1.11.0 – gepubliceerd op 4 december 2026
 
 - Optionele revisie- en sessiegebonden appmutatie via `APP.revisionBoundUpdates`, eenmalige `beginDataUpdate`, `commitDataUpdate`, `cancelDataUpdate`. Verouderde snapshot vóór dirty metadata/geheugen/opslag geweigerd; bestaande persist/retry en legacy API behouden.
 

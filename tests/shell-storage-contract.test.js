@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const source = await readFile(new URL('../js/core/shell.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../js/core/shell-legacy.js', import.meta.url), 'utf8');
 
 test('ctx.update geeft fouten door en de interne keten blijft herstelbaar', () => {
   assert.match(source, /updateChain\.catch\(\(\) => \{\}\)\.then\(\(\) => applyUpdate\(mutator, ownerSession\)\)/);
