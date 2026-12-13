@@ -1,3 +1,4 @@
+import {anchorsFor,pointer} from './mix-history.js';
 // Pure replay from a verified terminal group and the full retained inventories.
 // No inspection UUIDs, physical requests, or inferred successful observations.
 import {mixHash} from './mix-evidence-prefix.js';
@@ -8,7 +9,7 @@ const fail=()=>{throw new Error('H1 MIX-afsluitbewijs geweigerd.');};
 const check=(x,y)=>{if(raw(x)!==raw(y))fail();};
 const lookup=(store,key)=>store.find(r=>raw(r[0])===raw(key))?.[1]??null;
 
-export async function replayGroupCleanup({original,event,allocation,registryHash,physical,read,profiles}){
+export async function replayGroupCleanup({original,event,allocation,registryHash,physical,read,profiles,mixedHistory}){
  const [scope,owner,id,vaults,step,,payload]=event.slice(7);
  const [artifact,prepared,current,before,inventory,priorProgress,nextProgress,delta,refs,after,epoch,admission]=payload;
  if(!original||payload.length!==12||epoch!==original.epoch||admission!==original.attempt||
@@ -33,16 +34,17 @@ export async function replayGroupCleanup({original,event,allocation,registryHash
  let progress,ordinal=0;
  if(priorProgress===null){
   if(step!=='finalize'||artifact!==null||lookup(reg['completion-witness'],id)!==null||
-   lookup(reg['scope-anchor'],scope)!==null||vaults.some(v=>lookup(reg['vault-anchor'],v)!==null))fail();
+   !mixedHistory&&(lookup(reg['scope-anchor'],scope)!==null||vaults.some(v=>lookup(reg['vault-anchor'],v)!==null)))fail();
+  check(original.anchors,anchorsFor(reg,scope,vaults));
   const sr=reserve('scope-anchor-revision',null,0),rows=[];
   for(const [i,d] of j[10].entries()){
    const inv=read(physical[i][1]),stage=inv['staged-candidate'][0][1],receipt=inv.receipt[0][1];
    const meta=tuple('h1-stage',stage.intentId,stage.domainRef,stage.operationId,stage.stageRevision,
     stage.expectedRevision,stage.plannedCommitRevision,stage.migrationId,stage.snapshotDigest);
    rows.push([d[0],vaults[i],d[1],d[4],d[7],null,d[11],await mixHash(meta),await mixHash(receipt),
-    null,null,null,reserve('vault-anchor-revision',i,0)]);
+    null,null,pointer(original.anchors[1][i][1]),reserve('vault-anchor-revision',i,0)]);
   }
-  const witness=tuple('h1-completion-witness',...scope,id,'group-write',j[4],await mixHash(journal),null,sr,rows);
+  const witness=tuple('h1-completion-witness',...scope,id,'group-write',j[4],await mixHash(journal),pointer(original.anchors[0]),sr,rows);
   decodeWitness(witness,new Map(profiles.map(p=>[raw([p.scopeId,p.profileId,p.roleId]),p])));
   const digest=await mixHash(witness);
   cas('completion-witness',id,witness);

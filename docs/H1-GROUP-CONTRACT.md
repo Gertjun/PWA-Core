@@ -1048,3 +1048,51 @@ Explicit groupCleanup additionally permits first completion from positive genesi
 Finalize derives the witness from original terminal bytes and observed retained stage metadata and receipt. The allocation batch contains scope then ordered vault anchor revisions (ordinal zero) then completion progress revision zero. The delta adds witness, scope anchor, ordered vault anchors and finalized progress. For each artifact in stage then receipt order per domain, zero-based position t, record-delete-intent reserves progress ordinal 2t+1. A separate remove-artifact dispatch deletes exactly that one physical row, retaining progress and the original allocation references. Only observed absence permits acknowledge-deletion at ordinal 2t+2. Retire at ordinal 4N+1 changes progress to retired and removes the exact terminal journal and own index rows together. Other scopes, active records, witness, anchors, historical events and allocated IDs remain. No automatic retry.
 
 Eleven additional Node cases cover order, confirmation, strict defaults, disjoint rows, witness tampering, premature or wrong deletion, unknown outcomes and abort including retirement. This route verifies modeled observations only. It opens no database and grants no mutation authority. Subsequent admission with history, source transactions and abandon, full mixed graph/index and allocation union, native capture and settlement, owner/epoch/gate and read-only resolution remain open. Full MX-T01–09 NOT RUN, H1-R01 FAIL. Independent review, MIX-2/3, G5, D33 M5, physical and capacity checks and all formal gates remain open.
+
+## 94. MIX-1 — original source and mixed history evidence
+
+13 December 2026. [Independent G-MIX-GROUP R01–R06 PASS](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7670354189) on b2b8170958ebaac1914e757c3cdfd2dbe2ef2ce8, tree f5a71490ff571357cd464fb6478cf8e8c67610b4. [Baseline CI 49094197766/job 151017306515](https://github.com/Gertjun/PWA-Core/actions/runs/49094197766/job/151017306515) passed 769 Node tests, 27 existing native scenarios and 1614 checks, 28 checksums. [Handoff](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7670372819) and [cycle 02 reservation](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7670449534). The GO covers continued bounded synthetic implementation. Independent review of this increment remains required.
+
+### 94.1 Original observations and transition checks
+
+The explicit mixedHistory option extends the isolated replay of §§87–93. The Node controller uses interleaved allocations and keeps the existing group options explicit. A single verified genesis covers all ten registry stores and five physical stores per vault. The original host copy, frontier and every prior byte object remain mandatory. No terminal-only import. The existing strict paths and group-only defaults still reject unsupported evidence.
+
+The source prepare payload in the §85.1 event envelope has 19 positions, in order:
+
+1. Artifact [0, kind] for stage or artifact cleanup, otherwise null.
+2. Original prepared intent digest.
+3. Current intent digest or null on admission.
+4. Entire prior registry digest.
+5. Ordered owned physical inventory digests.
+6. Baseline snapshot object digest.
+7. Candidate snapshot object digest.
+8. Baseline marker observation digest.
+9. Independent binding digest for fields 6 through 16 of the prepared intent.
+10. Preview digest binding that selection, intent, operation, active revision, previous and candidate snapshot digests, outcome, exact prior cursor, positive initial absence flag and modeled approval.
+11. Original scope and ordered vault anchor bytes or positive absence.
+12. Exact unresolved index rows.
+13. Next intent digest or null on retirement.
+14. Ordered [store, key, old, new] delta with explicit null for absence. Witnesses, progress and anchors use the existing canonical tuples.
+15. Original allocation references followed by this step's new revisions.
+16. Entire successor registry digest for registry steps or ordered successor physical digests for a physical step.
+17. Synthetic epoch.
+18. Original admission attempt.
+19. Null except for abandon registration, which carries the exact preceding frontier, observed marker digest, independent recovery object digest and positive publication absence.
+
+The controller compares preview and marker observations with independently held test inputs. Snapshot object hashes and snapshot codec digests serve distinct purposes. Each decision, consumed dispatch and readback uses the §88 envelope. Source admission reserves intent, prepared revision, operation and cursor revision, followed only for changed data by stage and commit revisions. Source-intent revision ordinals start at one in transition order. Changed requires stage, registry stage ACK, enter-committing, promotion and a separate source ACK. No-change skips stage and its ACK and preserves the exact active record. The existing source inspector checks each intent CAS. Both promotions add a source receipt and advance the exact cursor. Changed also updates the active record and adds the generic receipt in the same modeled physical delta. Only a positively observed promotion permits ACK.
+
+Finalize binds the acknowledged intent, stage and generic receipt when applicable, source receipt, cursor and independent predecessors. Cleanup uses §93 progress ordering. No-change has no temporary artifacts. The final registry delta retains the witness, anchors, progress, all source receipts and the latest cursor and releases only the owned intent and index.
+
+### 94.2 Cancellation and preserved evidence
+
+Replay classifies the exact approved physical delta at dispatch. A commit dispatch remains forbidden for cancellation even after abort. Committing, unsupported events and outstanding dispatches block cancellation. Legal admission, stage and stage-ACK dispatches stay in the original prefix. Prepared without stage, prepared with stage ahead and staged retain their distinct terminal bytes. The controller reads the independent recovery fixture twice and checks its separate synthetic proof, marker and absence of publication through cleanup. Replay binds the copy identity, source binding, intent, operation, baseline revision, migration and full snapshot bytes, and recomputes the snapshot digest. This models recoverability of the original baseline. It does not retrieve a provider object or prove real durability or authentication.
+
+Registration uses the existing source abandon witness and prepared progress. With a stage, delete-intent, physical stage deletion and deleted ACK are separate. Retirement retains the immutable terminal intent in abandon-archive and the witness and retired progress. There is no completion node or anchor advance. Abandoned and unused reservations remain excluded.
+
+### 94.3 Mixed history and limitations
+
+Before mixed admission and at the final frontier, recompute membership of every live intent and both directions of the full index. Fold actual observed finalizations in original order. Each incoming scope pointer and each physical pointer must equal its own preceding head including revision, intent and witness digest. This ordering rejects a missing, later, forked or cyclic parent while allowing a scope to lag the physical head. Reconcile all final heads, live versus retired progress, archives, current active revision, migration and snapshot, retained source receipt bijection and last physical source cursor including legal live promotions. First source after group requires separately observed lineage absence and binding. Group steps preserve source stores. The global catalog excludes genesis, registered static identities, every original typed reservation and host identity collisions.
+
+The model is bounded to the verified fresh genesis and ordinary one/two-vault groups and single-vault source profiles. It requires a stable source generation, target, lineage and descriptor per physical source history. The controller serializes attempts. Nineteen additional Node cases exercise changed/no-change, cancellation, retained evidence, disjoint live reservations, overlapping profiles with differing domain references, divergent predecessors, tampering, failed readbacks, unknowns and ID reuse. The CI result for the exact candidate belongs in PR #83.
+
+No new IndexedDB transaction, genuine lock, live owner/epoch or step-gate proof, page-loss classification, native settlement, production authority, read-only resolver or capacity qualification. Full MX-T01–09 NOT RUN. H1-R01 FAIL. Independent review, MIX-2/3, G5, D33 M5, physical platforms and formal acceptance remain open.

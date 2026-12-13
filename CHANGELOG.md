@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 MIX-1 — optionele synthetische verificatie van gewijzigde en ongewijzigde brontransacties, annuleringsarchief, herstelkopie, volledige index, afzonderlijke scope- en kluisvoorgangers, receipts, cursors en globale ID-uitsluiting. Bestaande groepsroutes en distributie blijven behouden.
+
 - H1 MIX-1.2f/g — synthetische groepsketen met afzonderlijke commit- en domeinbevestigingen, tweede promotie, journaalafsluiting, afsluitbewijs, voortgang, gecontroleerde verwijdering en vrijgave. Bestaande standaardroutes en distributie blijven gelijk.
 
 - H1 MIX-1.2e — synthetisch bewijs van enter-committing, eerste-kluispromotie (actieve snapshot en receipt) en afzonderlijke commit-ACK; stage en index behouden. Exacte CI vereist.

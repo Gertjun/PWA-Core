@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 13 december 2026 — MIX-1 controleert nu ook gemodelleerde brontransacties, annulering met herstelkopie en gemengde historie over gedeelde kluizen. [§94](docs/H1-GROUP-CONTRACT.md#94-mix-1--original-source-and-mixed-history-evidence) beschrijft de bewijsgrens en 19 nieuwe Node-proeven. De [onafhankelijke GO](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7670354189) geldt voor het eerdere groepsbewijs. Exacte CI en vervolgbeoordeling via [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). Native MIX en formele acceptatie blijven open.
+
 - 13 december 2026 — MIX-1.2f/g voegt synthetische verificatie toe van geordende groepsbevestiging tot en met vrijgave van de eigen index. Zie [§93](docs/H1-GROUP-CONTRACT.md#93-mix-12f-and-mix-12g--ordered-group-completion-and-retirement-evidence). Basis MIX-1.2e [CI 49084618603](https://github.com/Gertjun/PWA-Core/actions/runs/49084618603) groen met 758 Node-tests, 27 native scenario’s en 28 checksums. Elf nieuwe Node-tests. Exacte kandidaat-CI en zelfstandige beoordeling via [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). Geen nieuw native MIX-bewijs of vrijgave.
 
 - 13 december 2026: MIX-1.2d exact [CI 49083580789/job 150983838434](https://github.com/Gertjun/PWA-Core/actions/runs/49083580789/job/150983838434) groen (752/752 Node, 27 native / 1614 controles, 28 checksums). MIX-1.2e — synthetisch bewijs van enter-committing, eerste-kluispromotie (actieve snapshot en receipt) en afzonderlijke commit-ACK; stage en index behouden. Exacte CI vereist. Zie [§92](docs/H1-GROUP-CONTRACT.md#92-mix-12e--first-domain-promotion-evidence). Geen volledige MIX-acceptatie of vrijgave.
