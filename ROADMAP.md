@@ -3,7 +3,7 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 12 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
+Bijgewerkt op 13 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
 
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #21. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
@@ -44,3 +44,4 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
   - MIX-1.2a: eerste geïsoleerde overgangsbewijs-kandidaat; exacte CI open. MIX-1.1 724/724 Node en 27 native/1614 controles groen. Nog open: overige stappen/source, interleaved allocations, volledige graaf/index, native onafhankelijke capture/settlement, read-only resolver, MIX-2/3 en G5. Geen nieuwe vrijgave.
   - MIX-1.2b: oorspronkelijke allocaties tussen afgehandelde opnamepogingen; MIX-1.2a exact 734/734 Node / 27 native groen. Nieuwe CI open; overige lifecycle/source, volledige graaf/index, native onafhankelijke capture/settlement, read-only resolver, MIX-2/3 en G5 open.
   - MIX-1.2c: eerste fysieke group-stage bewijs, MIX-1.2b exact 740/740 Node / 27 native groen. Nieuwe CI open; stage-ACK, overige lifecycle/source, volledige graaf/index, native onafhankelijke capture/settlement, read-only resolver, MIX-2/3 en G5 open.
+  - MIX-1.2d: stage-ACK en geordende tweede kluis, MIX-1.2c exact 746/746 Node / 27 native groen. Nieuwe CI open; enter-committing, promotion/ACK, afsluiting/retirement/source, volledige graaf/index, native onafhankelijke capture/settlement, read-only resolver, MIX-2/3 en G5 open.

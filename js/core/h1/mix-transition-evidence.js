@@ -31,7 +31,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 // MUST be privately retained original host captures, not another writer copy.
 // Prefix remains a separate proof; no historical hashes are recalculated to
 // remove or disguise transition events.
-export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false}={}){
+export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false}={}){
  if(candidate!==trusted)fail();
  const full=shape(parse(candidate)),initial=shape(parse(prefix));
  const allocationProof=await verifyMixAllocationPrefix(initial,initial);
@@ -53,7 +53,8 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  const attempts=new Map(initial.events.slice(1).map(s=>{const e=parse(s);return [e[12],e];}));
  const tracker=createMixAllocationReplay(profiles,allocationProof.excludedIds.filter(v=>!allocated.has(v)));
  for(const a of attempts.values())tracker.accept(a,[a[3],a[4]-1,a[5],a[4]]);
- const completed=new Set(),results=[],admitted=new Map(),stageAttempts=new Map(),stageStarted=new Set();
+ const completed=new Set(),results=[],admitted=new Map(),stageAttempts=new Map(),stageStarted=new Set(),stageObserved=new Set(),ackStarted=new Set();
+ const domainKey=(intent,domain)=>raw([intent,domain]);
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  for(let seq=n;seq<full.events.length;seq++){
   const s=full.events[seq],e=array(parse(s),14),kind=e[6],attempt=e[12],payload=e[13],a=attempts.get(attempt);
@@ -71,30 +72,57 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   if(e[11]==='stage'){
    if(!groupStage||typeof attempt!=='string'||attempt.length!==36||!uuid.test(attempt)||a)fail();
    if(kind==='prepare'){
-    if(active||stageAttempts.has(attempt)||stageStarted.has(e[9]))fail();
+    if(active||stageAttempts.has(attempt))fail();
     const [domain,journalHash,current,before,physical,baselines,candidates,marker,source,preview,anchors,index,next,delta,refs,after,epoch,admissionAttempt]=array(payload,18);
     const original=admitted.get(e[9]);
-    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||domain!==0||
-     journalHash!==original.journalHash||current!==journalHash||next!==journalHash||before!==registryHash||
+    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||!Number.isInteger(domain)||domain<0||domain>=e[10].length||(!groupStageAck&&domain!==0)||
+     stageStarted.has(domainKey(e[9],domain))||journalHash!==original.journalHash||current!==original.currentJournalHash||next!==current||before!==registryHash||
      !same(baselines,original.baselines)||!same(candidates,original.candidates)||!same(refs,original.refs)||
      marker!==null||source!==null||preview!==null||!same(anchors,original.anchors)||!same(index,original.index))fail();
-    const journal=read(journalHash),reg=read(before),j=parse(journal),d=j[10][0];
+    const journal=read(current),reg=read(before),j=parse(journal),d=j[10][domain];
+    if(j[9]!=='prepared'||!same(j[10].map(d=>d[13]),j[10].map((_,i)=>i<domain?1:0)))fail();
     if(!same(reg.journal.find(r=>r[0]===e[9]),[e[9],journal])||index.some(row=>!same(reg['unresolved-index'].find(r=>r[0]===row[0]),row)))fail();
     const expectedPhysical=e[10].map(v=>[v,originalPhysical.get(v)]);
     if(!same(physical,expectedPhysical))fail();
-    const target=e[10][0],inv=read(expectedPhysical[0][1]),record=inv['vault-record'][0][1],candidate=read(candidates[0][1]);
+    const target=e[10][domain],inv=read(expectedPhysical[domain][1]),record=inv['vault-record'][0][1],candidate=read(candidates[domain][1]);
     if(inv['staged-candidate'].length||inv.receipt.length||record.revision!==d[4]||record.migrationId!==d[5]||
-     !same(record.snapshot,read(baselines[0][1]))||await snapshotDigest(candidate)!==d[11])fail();
+     !same(record.snapshot,read(baselines[domain][1]))||await snapshotDigest(candidate)!==d[11])fail();
     const stage={version:1,intentId:e[9],domainRef:d[0],operationId:d[1],stageRevision:d[6],expectedRevision:d[4],plannedCommitRevision:d[7],migrationId:d[5],snapshotDigest:d[11],snapshot:candidate};
     const exactDelta=[['staged-candidate',d[1],null,stage]],successor={...inv,'staged-candidate':[[d[1],stage]]};
     array(after,physical.length);
-    if(!same(delta,exactDelta)||!same(after.slice(1),physical.slice(1))||!Array.isArray(after[0])||after[0].length!==2||after[0][0]!==target||
-     after[0][1]===physical[0][1]||!same(read(after[0][1]),successor))fail();
-    stageAttempts.set(attempt,e.slice(7,11));stageStarted.add(e[9]);
-    active={attempt,prepare:h,epoch,before,after:before,physical,afterPhysical:after,delta:exactDelta,journalHash,journal,db:physicalVaultName(target),priorJournal:journalHash,phase:'prepared',step:'stage'};
+    if(!same(delta,exactDelta)||after.some((row,i)=>i!==domain&&!same(row,physical[i]))||!Array.isArray(after[domain])||after[domain].length!==2||after[domain][0]!==target||
+     after[domain][1]===physical[domain][1]||!same(read(after[domain][1]),successor))fail();
+    stageAttempts.set(attempt,e.slice(7,11));stageStarted.add(domainKey(e[9],domain));
+    active={attempt,prepare:h,epoch,before,after:before,physical,afterPhysical:after,delta:exactDelta,journalHash:current,journal,db:physicalVaultName(target),priorJournal:current,phase:'prepared',step:'stage',domain};
     previous=h;continue;
    }
    if(!same(stageAttempts.get(attempt),e.slice(7,11)))fail();
+  }else if(e[11]==='stage-ack'){
+   if(!groupStage||!groupStageAck||!a||a[11]!=='plan'||!same(e.slice(7,11),a.slice(7,11)))fail();
+   if(kind==='prepare'){
+    if(active)fail();
+    const [domain,journalHash,current,before,physical,baselines,candidates,marker,source,preview,anchors,index,next,delta,refs,after,epoch,admissionAttempt]=array(payload,18);
+    const original=admitted.get(e[9]),key=domainKey(e[9],domain);
+    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||
+     !Number.isInteger(domain)||domain<0||domain>=e[10].length||!stageObserved.has(key)||ackStarted.has(key)||
+     journalHash!==original.journalHash||current!==original.currentJournalHash||before!==registryHash||
+     !same(baselines,original.baselines)||!same(candidates,original.candidates)||marker!==null||source!==null||preview!==null||
+     !same(anchors,original.anchors)||!same(index,original.index)||!same(physical,e[10].map(v=>[v,originalPhysical.get(v)])))fail();
+    const journal=read(current),reg=read(before),j=parse(journal),successor=read(next),nextTuple=parse(successor);
+    if(j[9]!=='prepared'||!same(j[10].map(d=>d[13]),j[10].map((_,i)=>i<domain?1:0))||
+     !same(reg.journal.find(r=>r[0]===e[9]),[e[9],journal])||index.some(row=>!same(reg['unresolved-index'].find(r=>r[0]===row[0]),row)))fail();
+    const revision=nextTuple[4];
+    if(!same(a[13][0],[[revision,'journal-revision',[null,domain+1]]])||!same(allocated.get(revision),[e[9],attempt,'journal-revision',[null,domain+1]])||
+     !same(refs,[...original.refs,revision]))fail();
+    j[4]=revision;j[10][domain][13]=1;
+    if(raw(j)!==successor)fail();
+    const exactDelta=[['journal',e[9],journal,successor]];
+    const nextRegistry={...reg,journal:reg.journal.map(([k,x])=>[k,k===e[9]?successor:x])};
+    if(!same(delta,exactDelta)||after===before||!same(read(after),nextRegistry))fail();
+    ackStarted.add(key);
+    active={attempt,prepare:h,epoch,before,after,physical,afterPhysical:physical,delta:exactDelta,journalHash:next,journal:successor,db:'registry',priorJournal:current,phase:'prepared',step:'stage-ack',domain};
+    previous=h;continue;
+   }
   }else if(!a||a[11]!=='plan'||e[11]!=='admission'||!same(e.slice(7,11),a.slice(7,11)))fail();
   if(kind==='prepare'){
    if(active)fail();
@@ -160,8 +188,12 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
        journal!==(committed?active.journalHash:active.priorJournal))fail();
       if(committed){
        registryHash=active.after;
-       if(active.step==='admission')admitted.set(e[9],active);
-       else for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+       if(active.step==='admission')admitted.set(e[9],{...active,currentJournalHash:active.journalHash});
+       else if(active.step==='stage'){
+        stageObserved.add(domainKey(e[9],active.domain));
+        for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+       }else if(active.step==='stage-ack')admitted.get(e[9]).currentJournalHash=active.journalHash;
+       else fail();
       }
      }else fail();
     }else fail();
