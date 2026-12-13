@@ -11,7 +11,7 @@ const empty=names=>Object.fromEntries(names.map(k=>[k,[]]));
 const get=(rows,key)=>rows.find(r=>raw(r[0])===raw(key))?.[1]??null;
 const pointer=s=>s?JSON.parse(s).slice(-3):null;
 export const options={interleaved:true,groupStage:true,groupStageAck:true,groupPromote:true,groupComplete:true,groupCleanup:true,mixedHistory:true};
-export async function fixture(){
+export async function fixture(third=U(802)){
  const A=makeDomain(10,20,'Personal'),B=makeDomain(11,21,'shared'),C=makeDomain(12,22,'third');
  const profiles=[profile({domains:[A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
  let reg=empty(MIX_REGISTRY_STORES),serial=1000;
@@ -27,7 +27,7 @@ export async function fixture(){
   readRecoveryCopy:({id})=>({raw:control.badCopy?'[]':copies.get(id),proof:'synthetic-proof-'+id}),
   verifyRecoveryCopy:q=>!control.badProof&&q.proof==='synthetic-proof-'+q.id&&q.raw===copies.get(q.id)?q:null
  },options);
- const owners=profiles.map((p,i)=>h.bindOwner(p,U(800+i),i+1));
+ const owners=profiles.map((p,i)=>h.bindOwner(p,i===2?third:U(800+i),i+1));
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
  function operation(which=0,changed=true){
   const p=profiles[which],owner=owners[which],epoch=which+1,source=which!==1;
@@ -203,5 +203,5 @@ export async function fixture(){
   }
   return {id,reserveId:value=>h.reserve(owner,id,[[value,'source-intent-revision',[null,9]]]),plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
- return {h,operation,control,reg:()=>reg,db};
+ return {h,profiles,operation,control,reg:()=>reg,db};
 }

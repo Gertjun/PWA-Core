@@ -18,8 +18,8 @@ function parse(s){
  const a=JSON.parse(s);if(raw(a)!==s)fail();return a;
 }
 function array(a,n){if(!Array.isArray(a)||(n!==undefined&&a.length!==n))fail();return a;}
-function shape(a){
- if(!a||!same(Object.keys(a),['frontier','events','objects']))fail();
+function shape(a,mixed){
+ if(!a||!same(Object.keys(a),['frontier','events','objects',...(mixed?['sessions','checks']:[])]))fail();
  array(a.frontier,4);array(a.events);array(a.objects);
  if(!a.events.length||a.events.length>MIX_PREFIX_BOUNDS.events||
   a.objects.length>MIX_PREFIX_BOUNDS.events||a.frontier[1]!==a.events.length-1||a.frontier[3]!==a.events.length)fail();
@@ -36,8 +36,10 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 // remove or disguise transition events.
 export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
  if(candidate!==trusted||typeof mixedHistory!=='boolean')fail();
- const full=shape(parse(candidate)),initial=shape(parse(prefix));
- const allocationProof=await verifyMixAllocationPrefix(initial,initial);
+ const full=shape(parse(candidate),mixedHistory),initial=shape(parse(prefix),mixedHistory);
+ const {sessions:bindings,checks,...base}=initial;
+ if(mixedHistory&&(!same(checks,[])||!same(bindings,full.sessions)||!Array.isArray(full.checks)))fail();
+ const allocationProof=await verifyMixAllocationPrefix(base,base);
  const n=initial.events.length;
  if(full.frontier[0]!==initial.frontier[0]||full.events.length<n||
   !same(full.events.slice(0,n),initial.events))fail();
@@ -60,13 +62,16 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  const finalized=[],abandoned=[],sourceStarted=new Set(),staticRoles=new Map();
  // Session and attempt identities must never alias operational, genesis or
  // static IDs, including denied/unused reservations and local-only attempts.
- const hostIds=new Set([full.frontier[0]]),sessions=new Set();
+ const hostIds=new Set([full.frontier[0]]),sessions=new Map();
+ if(mixedHistory)for(const row of array(bindings)){
+  const [id,key,epoch]=array(row,3);
+  if(typeof id!=='string'||id.length!==36||!uuid.test(id)||hostIds.has(id)||
+   !epochValid(epoch)||!profiles.some(p=>same(scope(p),key)))fail();
+  sessions.set(id,{key,epoch});hostIds.add(id);
+ }
  function hostIdentity(attempt,owner){
   if(!mixedHistory)return;
-  if(!sessions.has(owner)){
-   if(hostIds.has(owner))fail();
-   sessions.add(owner);hostIds.add(owner);
-  }
+  if(!sessions.has(owner))fail();
   if(hostIds.has(attempt))fail();
   hostIds.add(attempt);
  }
@@ -74,6 +79,25 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  const cleanupStarted=new Set();
  const cleanupSteps=['finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'];
  const domainKey=(intent,domain)=>raw([intent,domain]);
+ // Replay the independent host observations in event order, even after
+ // removal of the source intent. The event digest commits to the prior chain.
+ const registrations=new Map();
+ let checkIndex=0;
+ function checkSource(e,h){
+  const [kind,,owner,id,,step,attempt,payload]=e.slice(6);
+  const preparedSource=kind==='prepare'?payload:active.sourcePlan;
+  if(!['prepare','dispatch','observe'].includes(kind))return;
+  const marker=preparedSource[7],reads=[];
+  if(step.startsWith('abandon-')){
+   if(step==='abandon-register'&&kind==='prepare')registrations.set(id,preparedSource[18]);
+   const [frontier,registered,recovery,absence]=array(registrations.get(id),4);
+   if(registered!==marker||absence!=='positively-none')fail();
+   const copy=read(recovery);
+   for(const index of [0,1])reads.push([index,id,copy[2],owner,preparedSource[16],step,attempt,kind,
+    raw(frontier),preparedSource[2],recovery,'synthetic-proof-'+id,true,marker,absence]);
+  }
+  if(!same(full.checks[checkIndex++],[h,marker,'positively-none',reads]))fail();
+ }
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  const audit=()=>auditHistory({reg:read(registryHash),live:admitted,read,profiles,
   genesis,physical:originalPhysical,finalized,abandoned});
@@ -81,6 +105,11 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   const s=full.events[seq],e=array(parse(s),14),kind=e[6],attempt=e[12],payload=e[13],a=attempts.get(attempt);
   if(!same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,full.frontier[0],seq,previous])||outstanding)fail();
   const h=await mixHash(s);
+  if(mixedHistory){
+   const session=sessions.get(e[8]);
+   if(!session||!same(session.key,e[7])||
+    kind==='prepare'&&payload[payload.length===12?10:16]!==session.epoch)fail();
+  }
   if(kind==='allocate'){
    if(!interleaved||active||attempts.has(attempt))fail();
    if(stageAttempts.has(attempt))fail();
@@ -94,6 +123,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   if(mixedHistory&&kind==='prepare'&&e[11]==='admission')await audit();
   const source=kind==='prepare'?(e[11]==='admission'?payload.length===19:admitted.get(e[9])?.source):active?.source;
   if(source){
+   checkSource(e,h);
    if(!mixedHistory||typeof attempt!=='string'||attempt.length!==36||!uuid.test(attempt))fail();
    if(kind==='prepare'){
     const key=raw([e[9],e[11],payload[0]]);
@@ -103,7 +133,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
      staticIds:genesis[4],priorFrontier:[e[3],seq-1,previous,seq],staticRoles});
     sourceStarted.add(key);
     if(!a)stageAttempts.set(attempt,e.slice(7,11));
-    active={attempt,prepare:h,phase:'prepared',step:e[11],...result};
+    active={attempt,prepare:h,sourcePlan:payload,phase:'prepared',step:e[11],...result};
     previous=h;continue;
    }
    if(!same(e.slice(7,11),active.binding))fail();
@@ -323,7 +353,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   previous=h;
  }
  const proof=tracker.proof();
- if(mixedHistory&&proof.excludedIds.some(id=>hostIds.has(id)))fail();
+ if(mixedHistory&&(checkIndex!==full.checks.length||proof.excludedIds.some(id=>hostIds.has(id))))fail();
  const history=mixedHistory?await audit():null;
  if(full.frontier[2]!==previous||used.size!==objects.size)fail();
  // A dispatched attempt without any observation is also unresolved.

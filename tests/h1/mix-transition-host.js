@@ -1,7 +1,7 @@
 // Independent Node test controller, not an actual transaction observer.
 // Only the test harness owns this interface; no released writer uses it.
 import {createMixEvidenceHost} from './mix-evidence-host.js';
-import {mixHash,MIX_PREFIX_BOUNDS} from '../../js/core/h1/mix-evidence-prefix.js';
+import {mixHash,MIX_PREFIX_BOUNDS,verifyMixAllocationPrefix} from '../../js/core/h1/mix-evidence-prefix.js';
 import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
 const raw=JSON.stringify,clone=x=>JSON.parse(raw(x));
 const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
@@ -9,7 +9,15 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication}=inputs;
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
  let prefix=null,original=null,busy=false;
- const capture=()=>original??raw(allocation.snapshot());
+ const genesis=allocation.snapshot(),sessions=[],reserved=new Set([genesis.frontier[0]]);
+ if(mixedHistory){
+  const proof=await verifyMixAllocationPrefix(genesis,genesis);
+  for(const id of proof.excludedIds){
+   if(reserved.has(id))fail();
+   reserved.add(id);
+  }
+ }
+ const capture=()=>original??raw(mixedHistory?{...genesis,sessions,checks:[]}:allocation.snapshot());
  async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
    const o=owners.get(owner);if(!o||busy)fail();busy=true;
    try{
@@ -25,6 +33,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
      if(objects.has(h)&&objects.get(h)!==s)fail();objects.set(h,s);
     }
     const proposal=kind==='prepare'?body:a[6]==='prepare'?a[13]:null;
+    let observation=null;
     if(mixedHistory&&proposal?.length===19&&['prepare','dispatch','observe'].includes(kind)){
      // Independent controller observations must agree with the captured
      // proposal. A writer-supplied digest alone never establishes recovery.
@@ -33,26 +42,34 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       const preview=await readSourcePreview(id);
       if(raw(preview)!==objects.get(proposal[9])||raw(preview[0])!==objects.get(proposal[8]))fail();
      }
-     if(raw(await readSourceMarker(id))!==objects.get(proposal[7])||await readPublication(id)!=='positively-none')fail();
+     const observed=raw(await readSourceMarker(id)),absence=await readPublication(id);
+     if(observed!==objects.get(proposal[7])||absence!=='positively-none')fail();
+     const reads=[];
+     observation=[await mixHash(observed),absence,reads];
      if(step.startsWith('abandon-')){
       const registration=step==='abandon-register'?proposal:events.find(e=>e[9]===id&&e[6]==='prepare'&&e[11]==='abandon-register')?.[13];
       if(!registration)fail();
       const [frontier,marker,recovery,publication]=registration[18];
       if(step==='abandon-register'&&kind==='prepare'&&raw(frontier)!==raw(c.frontier)||marker!==proposal[7])fail();
-      const challenge=Object.freeze({id,terminal:value(proposal[2]),epoch:o.epoch});
-      const read=async()=>{
-       const copy=await readRecoveryCopy(challenge);
-       if(copy.raw!==objects.get(recovery)||typeof copy.proof!=='string'||!copy.proof.length||
-        await readPublication(id)!==publication||raw(await readSourceMarker(id))!==objects.get(marker))fail();
-       const q=Object.freeze({...challenge,raw:copy.raw,proof:copy.proof});
-       if(await verifyRecoveryCopy(q)!==q)fail();
-       return raw([q.raw,q.proof]);
-      };
-      if(await read()!==await read())fail();
+      const challenge=Object.freeze({id,terminal:value(proposal[2]),epoch:o.epoch,owner:o.sessionId,
+       op:value(recovery)[2],step,attempt,kind,frontier:raw(frontier)});
+      for(const index of [0,1]){
+       const {raw:bytes,proof}=await readRecoveryCopy(challenge);
+       if(bytes!==objects.get(recovery)||typeof proof!=='string'||!proof.length)fail();
+       const result=await readPublication(id),seen=raw(await readSourceMarker(id));
+       if(result!==publication||seen!==objects.get(marker))fail();
+       const q=Object.freeze({...challenge,raw:bytes,proof});
+       const verified=await verifyRecoveryCopy(q)===q;
+       if(!verified)fail();
+       reads.push([index,q.id,q.op,q.owner,q.epoch,q.step,q.attempt,q.kind,q.frontier,
+        await mixHash(raw(q.terminal)),await mixHash(bytes),proof,verified,await mixHash(seen),result]);
+      }
+      if(reads[0][11]!==reads[1][11])fail();
      }
     }
     const e=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],kind,...a.slice(7,11),step,attempt,body]);
     c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
+    if(observation)c.checks.push([c.frontier[2],...observation]);
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
     // Both possible readbacks already resolve to retained objects. Reserve
     // room for the larger link/outcome plus every owned digest before dispatch.
@@ -61,7 +78,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       'observe',...a.slice(7,11),step,attempt,[c.frontier[2],'complete',c.frontier[2],
        a[10].map(v=>[v,c.frontier[2]]),c.frontier[2]]]);
      if(c.events.length+1>MIX_PREFIX_BOUNDS.events||
-      new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4>MIX_PREFIX_BOUNDS.bytes)fail();
+      new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4+
+       (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
     }
     const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory});
     prefix=p;original=next;return checked;
@@ -70,8 +88,12 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  return Object.freeze({
   bindOwner(profile,sessionId,epoch=1){
    if(prefix||busy||!Number.isSafeInteger(epoch)||epoch<=0)fail();
+   if(mixedHistory&&(typeof sessionId!=='string'||sessionId.length!==36||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(sessionId)||reserved.has(sessionId)))fail();
    const owner=allocation.bindOwner(profile,sessionId);
-   owners.set(owner,{sessionId,epoch,scope:[profile.scopeId,profile.profileId,profile.roleId],vaults:profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)});return owner;
+   owners.set(owner,{sessionId,epoch,scope:[profile.scopeId,profile.profileId,profile.roleId],vaults:profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)});
+   if(mixedHistory)sessions.push([sessionId,owners.get(owner).scope,epoch]);
+   return owner;
   },
   async reserve(owner,intentId,allocations,step='plan'){
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;

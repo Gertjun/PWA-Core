@@ -2,6 +2,7 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 MIX-1 — synthetische replay controleert de oorspronkelijke kopieproof en beide waarnemingen tot en met vrijgave. Ook ongebruikte eigenaarsessies sluiten botsende allocaties uit. Vijf regressieproeven toegevoegd.
 - H1 MIX-1 — optionele synthetische verificatie van gewijzigde en ongewijzigde brontransacties, annuleringsarchief, herstelkopie, volledige index, afzonderlijke scope- en kluisvoorgangers, receipts, cursors en globale ID-uitsluiting. Bestaande groepsroutes en distributie blijven behouden.
 
 - H1 MIX-1.2f/g — synthetische groepsketen met afzonderlijke commit- en domeinbevestigingen, tweede promotie, journaalafsluiting, afsluitbewijs, voortgang, gecontroleerde verwijdering en vrijgave. Bestaande standaardroutes en distributie blijven gelijk.
