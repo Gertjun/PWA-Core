@@ -2,6 +2,8 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
+- H1 MIX-1.2e — synthetisch bewijs van enter-committing, eerste-kluispromotie (actieve snapshot en receipt) en afzonderlijke commit-ACK; stage en index behouden. Exacte CI vereist.
+
 - H1 MIX-1.2d — synthetisch bewijs van afzonderlijke stage-ACK met gereserveerde journaalrevisie, geordende tweede-kluisstage en tweede ACK; register-CAS en fysieke stage afzonderlijk. Exacte CI vereist.
 
 - H1 MIX-1.2c — afgebakend oorspronkelijk bewijs voor eerste fysieke group-stage na bewezen opname; één exacte ADD, actieve snapshot en register onveranderd, expliciete eenmalige poging en uitkomst. Exacte CI vereist.

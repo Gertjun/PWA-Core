@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 13 december 2026: MIX-1.2d exact [CI 49083580789/job 150983838434](https://github.com/Gertjun/PWA-Core/actions/runs/49083580789/job/150983838434) groen (752/752 Node, 27 native / 1614 controles, 28 checksums). MIX-1.2e — synthetisch bewijs van enter-committing, eerste-kluispromotie (actieve snapshot en receipt) en afzonderlijke commit-ACK; stage en index behouden. Exacte CI vereist. Zie [§92](docs/H1-GROUP-CONTRACT.md#92-mix-12e--first-domain-promotion-evidence). Geen volledige MIX-acceptatie of vrijgave.
+
 - 13 december 2026: MIX-1.2c exact [CI 48953932049/job 150567383274](https://github.com/Gertjun/PWA-Core/actions/runs/48953932049/job/150567383274) groen (746/746 Node, 27 native / 1614 controles, 28 checksums). MIX-1.2d — synthetisch bewijs van afzonderlijke stage-ACK met gereserveerde journaalrevisie, geordende tweede-kluisstage en tweede ACK; register-CAS en fysieke stage afzonderlijk. Exacte CI vereist. Zie [§91](docs/H1-GROUP-CONTRACT.md#91-mix-12d--ordered-stage-acknowledgement-evidence). Geen volledige MIX-acceptatie of vrijgave.
 
 - 12 december 2026: MIX-1.2b exact [CI 48949843711/job 150554198509](https://github.com/Gertjun/PWA-Core/actions/runs/48949843711/job/150554198509) groen (740/740 Node, 27 native / 1614 controles, 28 checksums). MIX-1.2c — afgebakend oorspronkelijk bewijs voor eerste fysieke group-stage na bewezen opname; één exacte ADD, actieve snapshot en register onveranderd, expliciete eenmalige poging en uitkomst. Exacte CI vereist. Zie [§90](docs/H1-GROUP-CONTRACT.md#90-mix-12c--original-first-domain-stage-evidence). Geen volledige MIX-acceptatie of vrijgave.
