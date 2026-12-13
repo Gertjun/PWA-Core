@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {fixture} from '../h1/mix-source-fixture.js';
+import {bindReader,readIds,readAuthority,verifyRead} from './mix-read.mjs';
 import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
 const raw=JSON.stringify,hash=x=>createHash('sha256').update(raw(x)).digest('hex');
@@ -9,8 +10,8 @@ const call=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 async function controller(ctx,origin){
- const sessions=new Map(),used=new Set(),log=[];
- let busy=false,pending,active,fault,halted=false;
+ const sessions=new Map(),used=new Set(),log=[],checks=[];
+ let busy=false,pending,active,fault,halted=false,groupGenesis;
  const f=await fixture(undefined,{step,commit}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
@@ -38,7 +39,9 @@ async function controller(ctx,origin){
   await lock(s);
   try{
    await call(s.handle,'open');
-   assert.deepEqual(await call(s.handle,'scan'),expected(i));
+   const initial=await call(s.handle,'scan');
+   assert.deepEqual(initial,expected(i));
+   if(i===1){groupGenesis=raw(initial);log.push(groupGenesis);}
    [s.session,,s.epoch]=snapshot().sessions[i];
    sessions.set(i,s);used.add(i);
   }finally{await unlock(s);}
@@ -115,7 +118,7 @@ async function controller(ctx,origin){
   assert.equal(tx.revoked,fault==='revoke');
   assert.equal(tx.requests,delta.length);
   log.push(raw([link,name,tx]));
-  if(fault==='loss'||fault==='withhold'||tx.revoked){
+  if(fault==='loss'||fault==='withhold'||fault==='reader-revoke'||tx.revoked){
    assert.equal(tx.outcome,tx.revoked?'abort':'complete');
    await s.page.close();sessions.delete(which);
    throw Error('owner lost');
@@ -135,10 +138,54 @@ async function controller(ctx,origin){
   fault=null;
   return {committed,proof};
  }
+ // A fresh group reader acquires both prefix locks only after the previous
+ // owner closes. The source realm never opens the second group vault.
+ async function groupScan(){
+  assert(!busy&&!pending&&!sessions.has(1)&&!sessions.has(0));
+  const reader=await acquire(1,null,true);
+  const binding=await bindReader(reader,f.profiles,1);
+  await lock(reader);
+  try{
+   await binding.check(reader,true);
+   await call(reader.handle,'open');
+   const image=await preflight(reader),others=await foreign(1);
+   await binding.check(reader,true);
+   const record=raw([frontier(),binding.profile,binding.locks,image,others]);
+   log.push(record);
+   return record;
+  }finally{
+   await unlock(reader);await call(reader.handle,'close');await reader.page.close();
+  }
+ }
+ async function sourceCycle(){
+  await drop(1);
+  const before=await groupScan();
+  await bind(0);
+  await f.operation().complete();
+  await drop(0);
+  const after=await groupScan();
+  const key=physical(vaults(1)[1]);
+  const [,profile,locks,initial,foreignBefore]=JSON.parse(before);
+  const [,current,held,final,foreignAfter]=JSON.parse(after);
+  assert.deepEqual([current,held],[profile,locks]);
+  assert.deepEqual(foreignAfter,foreignBefore);
+  assert.notDeepEqual(initial[physical(vaults(1)[0])],final[physical(vaults(1)[0])]);
+  const preserve=candidate=>assert.equal(raw(candidate[key]),raw(initial[key]),'second vault drift');
+  // The actual earlier inventory of the same vault must not pass for
+  // its post-group bytes. No additional write or reseed is involved.
+  assert.throws(()=>preserve(JSON.parse(groupGenesis)),/second vault drift/);
+  // Substitute a genuinely different native active row only in the candidate.
+  const drift=structuredClone(final);
+  drift[key]['vault-record']=final[physical(vaults(1)[0])]['vault-record'];
+  assert.throws(()=>preserve(drift),/second vault drift/);
+  preserve(final);
+  checks.push(['F1 group scans / drift rejected',hash(initial[key]),hash(final[key])]);
+ }
  // Terminal read-only evidence extension. Never feed an inferred mutation
  // observation back into the ordinary verifier or resume this fixture.
  async function resolve(){
-  assert(pending&&!pending.read&&!busy);
+  assert(pending&&!pending.started&&!busy);
+  pending.started=true;
   const {s,original,event,link,prior,successor}=pending;
   const dispatch=JSON.parse(snapshot().events.at(-1));
   assert.equal(dispatch[6],'dispatch');
@@ -152,9 +199,21 @@ async function controller(ctx,origin){
   assert.equal(frontier()[2],link);
   const observer=await acquire(i,null,true);
   assert(await observer.handle.evaluate(api=>!('write' in api)));
-  const session=randomUUID(),read=randomUUID();
-  for(const id of [session,read])assert(!original.includes(id));
-  assert.notEqual(session,read);
+  const binding=await bindReader(observer,f.profiles,i);
+  const proof=await verify();
+  const [session,read]=readIds(snapshot(),proof);
+  const {profile,locks}=binding;
+  assert.deepEqual([profile.scopeId,profile.profileId,profile.roleId],scope);
+  assert.deepEqual(vaults(i),vs);
+  assert.notEqual(observer.page,s.page);
+  // Only the original physical stage is eligible in these probes.
+  assert.equal(event[11],'stage');
+  assert.equal(event[13][3],hash(JSON.parse(prior).registry));
+  assert.deepEqual(event[13][4],digestSet(JSON.parse(prior),vs));
+  assert.deepEqual(event[13][15],digestSet(JSON.parse(successor),vs));
+  assert.deepEqual(JSON.parse(prior).registry,JSON.parse(successor).registry);
+  const otherExpected=[...f.db].filter(([v])=>!vs.includes(v));
+  const external=raw(otherExpected);
   let [,,previous,count]=frontier();
   const events=[],objects=new Map();
   function retain(value){
@@ -169,51 +228,136 @@ async function controller(ctx,origin){
   await lock(observer);
   try{
    await call(observer.handle,'open');
-   const prep=record('prepare',[attempt,link,frontier(),a,b]);
+   await binding.check(observer,true);
+   const prepare=record('prepare',[attempt,link,frontier(),a,b]);
+   const subject=Object.freeze({frontier:frontier(),scope,intent,vs,attempt,link,session,read,
+    prior,successor,profile,locks,prepare,foreign:external});
+   // The independent authority checks the exact proposed read prefix before
+   // allowing any scan. Only the linked approval may extend it under this gate.
+   const prepared=raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3],link,
+    'prepare',scope,session,intent,vs,'resolve-readback',read,[attempt,link,subject.frontier,a,b]]);
+   const authorized=raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3]+1,prepare,
+    'approve',scope,session,intent,vs,'resolve-readback',read,[prepare,attempt,link,session,'read-only','allow']]);
+   const authority=readAuthority(binding,subject,approved=>{
+    assert.equal(h.snapshot(),original);
+    assert.equal(pending.event,event);
+    assert.deepEqual(events,approved?[prepared,authorized]:[prepared]);
+    assert.equal(previous,hash(JSON.parse(events.at(-1))));
+    assert.equal(count,subject.frontier[3]+events.length);
+    return raw({...subject,frontier:frontier(),link:pending.link,prior:pending.prior,successor:pending.successor});
+   });
    await unlock(observer);
-   const approval=record('approve',[prep,attempt,link,session,'read-only','allow']);
+   const ticket=await authority.issue(observer);
+   await assert.rejects(authority.receive(observer,{...ticket}),/invalid approval/);
+   await assert.rejects(authority.receive(sessions.get(2),ticket),/foreign reader/);
+   await authority.receive(observer,ticket);
+   await assert.rejects(authority.receive(observer,ticket),/invalid approval/);
+   const approval=record('approve',[prepare,attempt,link,session,ticket.mode,ticket.decision]);
+   await authority.beforeLock(observer,ticket);
    await lock(observer);
-   assert.equal(h.snapshot(),original);
    assert.equal((await verify()).outstanding,attempt);
-   // All-store readonly completions on the new connection are the barrier.
-   if(fault==='withhold'){
-    // Fault injector withholds the settlement barrier and the inventory.
-    const obs=record('observe',[approval,attempt,link,session,'unproved',null,null,null]);
-    record('resolve',[obs,attempt,link,session,a,b,'blocked']);
-    pending.read=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
-    log.push(pending.read);
-    return 'blocked';
+   assert.equal(previous,approval);
+   if(fault==='reader-revoke'){
+    await call(observer.handle,'revoke');
+    await assert.rejects(authority.consume(observer,ticket),/niet meer geldig/);
+    assert.equal(original,h.snapshot());
+    assert.equal((await verify()).outstanding,attempt);
+    pending.denied=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
+    log.push(raw(subject),pending.denied);
+    checks.push(['F3 revoked before scan / outstanding',session,read]);
+    throw Error('revoked reader denied');
    }
-   const image=await call(observer.handle,'scan');
-   const other=await foreign(i);
-   assert.deepEqual(await call(observer.handle,'scan'),image);
-   await call(observer.handle,'check');
+   await authority.consume(observer,ticket);
+   await assert.rejects(authority.consume(observer,ticket),/invalid approval/);
+   let scan=null;
+   if(fault!=='withhold'){
+    const image=await call(observer.handle,'scan');
+    const other=await foreign(i);
+    assert.equal(raw(other),external);
+    assert.deepEqual(await call(observer.handle,'scan'),image);
+    scan=raw([image,other]);
+   }
+   await authority.finish(observer,ticket);
+   const [image,other]=scan?JSON.parse(scan):[];
    const result=raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
-   const observed=record('observe',[approval,attempt,link,session,'settled',retain(image.registry),
-    vs.map(v=>[v,retain(image[physical(v)])]),retain(other)]);
+   const observed=record('observe',[approval,attempt,link,session,...(scan?
+    ['settled',retain(image.registry),vs.map(v=>[v,retain(image[physical(v)])]),retain(other)]:
+    ['unproved',null,null,null])]);
    record('resolve',[observed,attempt,link,session,a,b,result]);
-   assert.equal(original,h.snapshot());
-   pending.read=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
-   log.push(pending.read);
+   const bytes=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
+   // Keep provenance and native inputs outside the submitted extension.
+   const audit=candidate=>{
+    authority.verify(ticket,subject);
+    assert.equal(original,h.snapshot());
+    return verifyRead(candidate,subject,scan);
+   };
+   const altered=JSON.parse(bytes);
+   let previousHash=link;
+   altered.events=altered.events.map(value=>{
+    const row=JSON.parse(value);row[8]=event[8];row[5]=previousHash;
+    previousHash=hash(row);return raw(row);
+   });
+   altered.frontier[2]=previousHash;
+   assert.throws(()=>audit(raw(altered)));
+   for(const change of [
+    c=>c.objects.pop(),
+    c=>c.frontier[3]--,
+    c=>c.events.pop(),
+    c=>{
+     const row=JSON.parse(c.events[3]);
+     row[13][6]=result==='prior'?'successor':'prior';
+     c.events[3]=raw(row);c.frontier[2]=hash(row);
+    }
+   ]){
+    const copy=JSON.parse(bytes);change(copy);
+    assert.throws(()=>audit(raw(copy)));
+   }
+   assert.equal(audit(bytes),result);
+   await binding.check(observer,true);
+   pending.audit=audit;pending.read=bytes;
+   log.push(raw(subject),scan,bytes);
+   checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
   }finally{await unlock(observer);}
  }
  function report(label){
+  if(pending?.read)pending.audit(pending.read);
+  const extension=JSON.parse(pending?.read??pending?.denied??'null');
   const events=snapshot().events.map(JSON.parse);
   const bytes=Buffer.byteLength(h.snapshot())+Buffer.byteLength(raw(log));
   assert(bytes<=limits.bytes);
-  console.log('H1_MIX_NATIVE '+raw({label,bytes,events:events.length+(pending?.read?4:0),
+  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,events:events.length+(extension?.events.length??0),
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
-   phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),resolution:pending?.read&&JSON.parse(pending.read).frontier}));
+   phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
- return {operation:f.operation,bind,drop,resolve,report,inject:value=>{fault=value;},
-  async rejectReuse(op,id){
+ return {operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+  async revision(op,id,ordinal,phase,alsoReject=[]){
+   const old=await verify();
+   assert(old.allocationProof.allocations.some(([v,intent,,kind])=>intent===op.id&&kind==='intent'&&v===intent));
+   const slot=[null,ordinal];
    await step(2,async()=>{
-    const original=h.snapshot();
-    await assert.rejects(op.reserveId(id));
-    assert.equal(h.snapshot(),original);
-    await preflight(active.s);
+    for(const usedId of [id,...alsoReject]){
+     assert(old.allocationProof.excludedIds.includes(usedId));
+     const original=h.snapshot();
+     await assert.rejects(op.reserveId(usedId,ordinal));
+     assert.equal(h.snapshot(),original);
+     assert.deepEqual(await preflight(active.s),active.before);
+    }
    });
+   // The actual next CAS must succeed with a fresh ID in the identical slot.
+   await op.run(phase);
+   const fresh=JSON.parse(op.current())[4];
+   const {allocationProof:proof}=await verify();
+   assert(!old.allocationProof.excludedIds.includes(fresh));
+   assert(proof.excludedIds.includes(fresh));
+   const rows=proof.allocations.filter(([v])=>v===fresh);
+   assert.equal(rows.length,1);
+   const allocations=snapshot().events.map(JSON.parse).filter(e=>e[6]==='allocate');
+   const issued=allocations.at(-1);
+   assert.deepEqual(issued[13][0],[[fresh,'source-intent-revision',slot]]);
+   assert.deepEqual(rows[0],[fresh,op.id,issued[12],'source-intent-revision',slot]);
+   checks.push(['F2 collision / fresh CAS',id,op.id,slot,fresh]);
+   return fresh;
   },
   async tamper(){
    const c=snapshot(),idx=c.events.findIndex(x=>JSON.parse(x)[11]==='stage-ack');
@@ -247,8 +391,7 @@ export async function runMix(context,origin){
   await group.finish();
   await h.tamper();
   await b.run('stage-ack');await b.run('enter-committing');await b.finish();
-  await h.drop(1);await h.bind(0);
-  await h.operation().complete();
+  await h.sourceCycle();
  });
  await scenario('T01/07/09 staged abandon, one-vault group, no-change',async h=>{
   const cancelled=h.operation(2);
@@ -257,9 +400,11 @@ export async function runMix(context,origin){
   const group=h.operation(2,true,false);
   await group.complete();
   const next=h.operation(2,false);
-  await h.rejectReuse(next,cancelled.id);
-  await h.rejectReuse(next,group.id);
-  await next.complete();
+  await next.run('admission');
+  const first=await h.revision(next,cancelled.id,1,'enter-committing');
+  await next.run('promote');
+  await h.revision(next,group.id,2,'source-ack',[first]);
+  await next.run('finalize');await next.run('retire');
  });
  await scenario('T06 second promotion rollback',async h=>{
   const a=h.operation(1);
@@ -269,14 +414,15 @@ export async function runMix(context,origin){
   assert.equal((await a.run('promote',1)).committed,false);
   await assert.rejects(a.run('promote',1),/blocked/);
  });
- for(const fault of ['revoke','loss','withhold']){
-  const result={loss:'successor',revoke:'prior',withhold:'blocked'}[fault];
+ for(const fault of ['revoke','loss','withhold','reader-revoke']){
+  const result={loss:'successor',revoke:'prior',withhold:'blocked','reader-revoke':'denied'}[fault];
   await scenario('T05/08 '+fault+' '+result,async h=>{
    const a=h.operation(1),b=h.operation(2);
    await b.run('admission');await a.run('admission');
    h.inject(fault);await assert.rejects(a.run('stage'),/owner lost/);
    await assert.rejects(b.run('stage'),/blocked/);
-   assert.equal(await h.resolve(),result);
+   if(result==='denied')await assert.rejects(h.resolve(),/revoked reader denied/);
+   else assert.equal(await h.resolve(),result);
    await assert.rejects(h.resolve());
    await assert.rejects(b.run('stage'),/blocked/);
   });

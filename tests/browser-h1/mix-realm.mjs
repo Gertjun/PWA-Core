@@ -1,6 +1,6 @@
 // Playwright retains the only JSHandle. No global command or page binding.
 export async function realm({profiles,index,seed,reader}){
- const {createProfileCatalog}=await import('/js/core/h1/profile.js');
+ const {createProfileCatalog,sessionLockNames}=await import('/js/core/h1/profile.js');
  const {createOwnerCoordinator}=await import('/js/core/h1/owner.js');
  const {MIX_PHYSICAL_STORES,MIX_REGISTRY_STORES}=await import('/js/core/h1/mix-evidence-prefix.js');
  const p=createProfileCatalog(profiles).resolve(profiles[index]);
@@ -115,6 +115,18 @@ export async function realm({profiles,index,seed,reader}){
   for(const db of connections.values())db.close();
   await manager.close(owner);
  }};
+ // A private JSHandle pins this realm's exact owner and epoch by closure.
+ // Neither the owner nor the epoch is serialized across Playwright.
+ if(reader){
+  const witness=Object.freeze({});
+  api.witness=()=>witness;
+  api.attest=credential=>{
+   check();
+   if(credential!==witness)throw Error('foreign witness');
+   return [p,sessionLockNames(p),!!gate];
+  };
+  api.revoke=()=>manager.revoke(owner);
+ }
  if(!reader)api.write=cmd=>{
   if(!gate||!connections.has(cmd.name))throw Error('outside gate');
   return transaction(cmd.name,cmd);

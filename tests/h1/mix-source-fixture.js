@@ -61,6 +61,7 @@ export async function fixture(third=U(802),native=null){
    if(!source)prepared=tuple('h1-journal',id,rev,'group-write',...scope,'prepared',ds);
    refs=alloc.map(r=>r[0]);
   }
+  const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
    if(!prepared)await initialize();
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
@@ -141,7 +142,10 @@ export async function fixture(third=U(802),native=null){
      }
     }
    }
-   const attempt=local?null:await h.reserve(owner,id,batch);
+   // Native negative probes and their positive CAS controls call the
+   // identical reservation primitive for this exact revision slot.
+   const revision=native&&batch.length===1&&batch[0][1]==='source-intent-revision';
+   const attempt=local?null:revision?await reserveId(batch[0][0],batch[0][2][1]):await h.reserve(owner,id,batch);
    if(step==='admission')origin=attempt;
    if(step==='abandon-register')cancel=[frontier(),hash(marker),hash(copy),'positively-none'];
    const values=[image];
@@ -207,7 +211,7 @@ export async function fixture(third=U(802),native=null){
    }
    return run('retire');
   }
-  return {id,reserveId:value=>h.reserve(owner,id,[[value,'source-intent-revision',[null,9]]]),plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
+  return {id,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
  return {h,profiles,operation,control,reg:()=>reg,db};
 }
