@@ -4,6 +4,7 @@
 import {mixHash,verifyMixAllocationPrefix,createMixAllocationReplay,MIX_PREFIX_BOUNDS} from './mix-evidence-prefix.js';
 import {createProfileCatalog,physicalVaultName} from './profile.js';
 import {createAdmissionValidator} from './admission-index.js';
+import {replayGroupCleanup} from './mix-group-cleanup.js';
 import {snapshotDigest} from './snapshot-codec.js';
 
 const raw=JSON.stringify,same=(a,b)=>raw(a)===raw(b);
@@ -31,7 +32,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 // MUST be privately retained original host captures, not another writer copy.
 // Prefix remains a separate proof; no historical hashes are recalculated to
 // remove or disguise transition events.
-export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false}={}){
+export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false}={}){
  if(candidate!==trusted)fail();
  const full=shape(parse(candidate)),initial=shape(parse(prefix));
  const allocationProof=await verifyMixAllocationPrefix(initial,initial);
@@ -54,6 +55,8 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  const tracker=createMixAllocationReplay(profiles,allocationProof.excludedIds.filter(v=>!allocated.has(v)));
  for(const a of attempts.values())tracker.accept(a,[a[3],a[4]-1,a[5],a[4]]);
  const completed=new Set(),results=[],admitted=new Map(),stageAttempts=new Map(),stageStarted=new Set(),stageObserved=new Set(),ackStarted=new Set(),promoteStarted=new Set(),promoteObserved=new Set(),commitStarted=new Set();
+ const cleanupStarted=new Set();
+ const cleanupSteps=['finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'];
  const domainKey=(intent,domain)=>raw([intent,domain]);
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  for(let seq=n;seq<full.events.length;seq++){
@@ -69,7 +72,25 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
    previous=h;continue;
   }
   if(completed.has(attempt))fail();
-  if(e[11]==='stage'){
+  if(cleanupSteps.includes(e[11])){
+   const step=e[11],remove=step==='remove-artifact';
+   if(!groupComplete||!groupCleanup)fail();
+   if(remove){
+    if(a||typeof attempt!=='string'||attempt.length!==36||!uuid.test(attempt))fail();
+   }else if(!a||a[11]!=='plan'||!same(a.slice(7,11),e.slice(7,11)))fail();
+   if(kind==='prepare'){
+    const key=raw([e[9],step,payload[0]]);
+    if(active||cleanupStarted.has(key)||stageAttempts.has(attempt))fail();
+    const original=admitted.get(e[9]),physical=e[10].map(v=>[v,originalPhysical.get(v)]);
+    const result=await replayGroupCleanup({original,event:e,allocation:a,registryHash,physical,read,profiles});
+    cleanupStarted.add(key);
+    if(remove)stageAttempts.set(attempt,e.slice(7,11));
+    active={attempt,prepare:h,epoch:original.epoch,before:registryHash,physical,priorJournal:original.currentJournalHash,
+     phase:'prepared',step,...result};
+    previous=h;continue;
+   }
+   if(remove&&!same(stageAttempts.get(attempt),e.slice(7,11)))fail();
+  }else if(e[11]==='stage'){
    if(!groupStage||typeof attempt!=='string'||attempt.length!==36||!uuid.test(attempt)||a)fail();
    if(kind==='prepare'){
     if(active||stageAttempts.has(attempt))fail();
@@ -100,30 +121,30 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   }else if(e[11]==='promote'){
    if(!groupStage||!groupStageAck||!groupPromote||typeof attempt!=='string'||attempt.length!==36||!uuid.test(attempt)||a)fail();
    if(kind==='prepare'){
-    if(active||stageAttempts.has(attempt)||promoteStarted.has(e[9]))fail();
+    if(active||stageAttempts.has(attempt)||promoteStarted.has(domainKey(e[9],payload[0])))fail();
     const [domain,journalHash,current,before,physical,baselines,candidates,marker,source,preview,anchors,index,next,delta,refs,after,epoch,admissionAttempt]=array(payload,18);
     const original=admitted.get(e[9]);
-    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||domain!==0||
+    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||!Number.isInteger(domain)||domain<0||domain>=e[10].length||(!groupComplete&&domain!==0)||
      journalHash!==original.journalHash||current!==original.currentJournalHash||next!==current||before!==registryHash||
      !same(baselines,original.baselines)||!same(candidates,original.candidates)||!same(refs,original.refs)||
      marker!==null||source!==null||preview!==null||!same(anchors,original.anchors)||!same(index,original.index)||
      !same(physical,e[10].map(v=>[v,originalPhysical.get(v)])))fail();
-    const journal=read(current),reg=read(before),j=parse(journal),d=j[10][0];
-    if(j[9]!=='committing'||j[10].some(d=>d[13]!==1)||!same(reg.journal.find(r=>r[0]===e[9]),[e[9],journal])||
+    const journal=read(current),reg=read(before),j=parse(journal),d=j[10][domain];
+    if(j[9]!=='committing'||j[10].some((d,i)=>d[13] !== (i<domain?3:1))||!same(reg.journal.find(r=>r[0]===e[9]),[e[9],journal])||
      index.some(row=>!same(reg['unresolved-index'].find(r=>r[0]===row[0]),row)))fail();
-    const target=e[10][0],inv=read(physical[0][1]),old=inv['vault-record'][0][1],candidate=read(candidates[0][1]);
+    const target=e[10][domain],inv=read(physical[domain][1]),old=inv['vault-record'][0][1],candidate=read(candidates[domain][1]);
     const stage={version:1,intentId:e[9],domainRef:d[0],operationId:d[1],stageRevision:d[6],expectedRevision:d[4],plannedCommitRevision:d[7],migrationId:d[5],snapshotDigest:d[11],snapshot:candidate};
-    if(!stageObserved.has(domainKey(e[9],0))||!same(inv['staged-candidate'],[[d[1],stage]])||inv.receipt.length||old.revision!==d[4]||old.migrationId!==d[5]||!same(old.snapshot,read(baselines[0][1]))||await snapshotDigest(candidate)!==d[11])fail();
+    if(!stageObserved.has(domainKey(e[9],domain))||!same(inv['staged-candidate'],[[d[1],stage]])||inv.receipt.length||old.revision!==d[4]||old.migrationId!==d[5]||!same(old.snapshot,read(baselines[domain][1]))||await snapshotDigest(candidate)!==d[11])fail();
     const promoted={...old,revision:d[7],snapshot:candidate},receipt=raw(['pwa-core','h1-receipt',1,e[9],d[0],d[1],'group-write',d[4],d[6],d[5],d[7],null,d[11]]);
     const exactDelta=[['vault-record','current',old,promoted],['receipt',d[1],null,receipt]],successor={...inv,'vault-record':[['current',promoted]],receipt:[[d[1],receipt]]};
     array(after,physical.length);
-    if(!same(delta,exactDelta)||!same(after.slice(1),physical.slice(1))||!Array.isArray(after[0])||after[0].length!==2||after[0][0]!==target||after[0][1]===physical[0][1]||!same(read(after[0][1]),successor))fail();
-    stageAttempts.set(attempt,e.slice(7,11));promoteStarted.add(e[9]);
-    active={attempt,prepare:h,epoch,before,after:before,physical,afterPhysical:after,delta:exactDelta,journalHash:current,journal,db:physicalVaultName(target),priorJournal:current,phase:'prepared',step:'promote',domain:0};
+    if(!same(delta,exactDelta)||after.some((row,i)=>i!==domain&&!same(row,physical[i]))||!Array.isArray(after[domain])||after[domain].length!==2||after[domain][0]!==target||after[domain][1]===physical[domain][1]||!same(read(after[domain][1]),successor))fail();
+    stageAttempts.set(attempt,e.slice(7,11));promoteStarted.add(domainKey(e[9],domain));
+    active={attempt,prepare:h,epoch,before,after:before,physical,afterPhysical:after,delta:exactDelta,journalHash:current,journal,db:physicalVaultName(target),priorJournal:current,phase:'prepared',step:'promote',domain};
     previous=h;continue;
    }
    if(!same(stageAttempts.get(attempt),e.slice(7,11)))fail();
-  }else if(['stage-ack','enter-committing','commit-ack'].includes(e[11])){
+  }else if(['stage-ack','enter-committing','commit-ack','domain-ack','complete'].includes(e[11])){
    if(!groupStage||!groupStageAck||(e[11]!=='stage-ack'&&!groupPromote)||!a||a[11]!=='plan'||!same(e.slice(7,11),a.slice(7,11)))fail();
    if(kind==='prepare'){
     if(active)fail();
@@ -132,24 +153,36 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
     if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||
      (step==='stage-ack'?(!Number.isInteger(domain)||domain<0||domain>=e[10].length||!stageObserved.has(key)||ackStarted.has(key)):
       step==='enter-committing'?(domain!==null||commitStarted.has(e[9])||!e[10].every((_,i)=>stageObserved.has(domainKey(e[9],i)))):
-      (domain!==0||!promoteObserved.has(e[9])||ackStarted.has('commit:'+key)))||
+      step==='complete'?(!groupComplete||domain!==null||ackStarted.has(step+key)):
+      (!Number.isInteger(domain)||!promoteObserved.has(key)||(!groupComplete&&(domain!==0||step==='domain-ack'))||ackStarted.has(step+key)))||
      journalHash!==original.journalHash||current!==original.currentJournalHash||before!==registryHash||
      !same(baselines,original.baselines)||!same(candidates,original.candidates)||marker!==null||source!==null||preview!==null||
      !same(anchors,original.anchors)||!same(index,original.index)||!same(physical,e[10].map(v=>[v,originalPhysical.get(v)])))fail();
     const journal=read(current),reg=read(before),j=parse(journal),successor=read(next),nextTuple=parse(successor);
-    if((step==='stage-ack'?(j[9]!=='prepared'||!same(j[10].map(d=>d[13]),j[10].map((_,i)=>i<domain?1:0))):
-      (j[9] !== (step==='enter-committing'?'prepared':'committing')||j[10].some(d=>d[13]!==1)))||
+    const nDomains=e[10].length;
+    const prepared=step==='stage-ack'||step==='enter-committing';
+    const expectedK=i=>{
+     if(prepared)return step==='enter-committing'||i<domain?1:0;
+     if(step==='complete'||i<domain)return 3;
+     return i===domain&&step==='domain-ack'?2:1;
+    };
+    if(j[9] !== (prepared?'prepared':'committing')||j[10].some((d,i)=>d[13]!==expectedK(i))||
      !same(reg.journal.find(r=>r[0]===e[9]),[e[9],journal])||index.some(row=>!same(reg['unresolved-index'].find(r=>r[0]===row[0]),row)))fail();
-    const revision=nextTuple[4],ordinal=step==='stage-ack'?domain+1:step==='enter-committing'?e[10].length+1:e[10].length+2;
+    const revision=nextTuple[4],ordinal=step==='stage-ack'?domain+1:step==='enter-committing'?nDomains+1:
+     step==='complete'?3*nDomains+2:nDomains+2+2*domain+(step==='domain-ack'?1:0);
     if(!same(a[13][0],[[revision,'journal-revision',[null,ordinal]]])||!same(allocated.get(revision),[e[9],attempt,'journal-revision',[null,ordinal]])||
      !same(refs,[...original.refs,revision]))fail();
     j[4]=revision;
-    if(step==='enter-committing')j[9]='committing';else j[10][domain][13]=step==='stage-ack'?1:2;
+    if(step==='enter-committing')j[9]='committing';else if(step==='complete')j[9]='complete';
+    else {
+     const d=j[10][domain];d[13]++;
+     if(step==='domain-ack')d[14]=d[7];
+    }
     if(raw(j)!==successor)fail();
     const exactDelta=[['journal',e[9],journal,successor]];
     const nextRegistry={...reg,journal:reg.journal.map(([k,x])=>[k,k===e[9]?successor:x])};
     if(!same(delta,exactDelta)||after===before||!same(read(after),nextRegistry))fail();
-    if(step==='enter-committing')commitStarted.add(e[9]);else ackStarted.add(step==='commit-ack'?'commit:'+key:key);
+    if(step==='enter-committing')commitStarted.add(e[9]);else ackStarted.add(step==='stage-ack'?key:step+key);
     active={attempt,prepare:h,epoch,before,after,physical,afterPhysical:physical,delta:exactDelta,journalHash:next,journal:successor,db:'registry',priorJournal:current,phase:'prepared',step,domain};
     previous=h;continue;
    }
@@ -223,9 +256,12 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
         stageObserved.add(domainKey(e[9],active.domain));
         for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
        }else if(active.step==='promote'){
-        promoteObserved.add(e[9]);for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
-       }else if(['stage-ack','enter-committing','commit-ack'].includes(active.step))admitted.get(e[9]).currentJournalHash=active.journalHash;
-       else fail();
+        promoteObserved.add(domainKey(e[9],active.domain));for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+       }else if(['stage-ack','enter-committing','commit-ack','domain-ack','complete'].includes(active.step))admitted.get(e[9]).currentJournalHash=active.journalHash;
+       else if(cleanupSteps.includes(active.step)){
+        for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+        if(active.step==='retire')admitted.delete(e[9]);
+       }else fail();
       }
      }else fail();
     }else fail();
