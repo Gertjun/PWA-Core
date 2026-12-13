@@ -28,9 +28,10 @@ export async function fixture(third=U(802),native=null){
   verifyRecoveryCopy:q=>!control.badProof&&q.proof==='synthetic-proof-'+q.id&&q.raw===copies.get(q.id)?q:null
  },options);
  const owners=profiles.map((p,i)=>h.bindOwner(p,i===2?third:U(800+i),i+1));
+ const recovery=native?.recovery?h.bindOwner(profiles[1],U(803),4):null;
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
  function operation(which=0,changed=true,source=which!==1){
-  const p=profiles[which],owner=owners[which],epoch=which+1;
+  const p=profiles[which];let owner=owners[which],epoch=which+1;
   const scope=[p.scopeId,p.profileId,p.roleId],domains=p.domains,vs=domains.map(d=>d.vaultId),v=vs[0];
   const id=fresh(),rev=fresh(),alloc=[[id,'intent',[null,0]],[rev,'prepared-revision',[null,0]]];
   const index=domains.map(d=>[d.vaultId,tuple('h1-unresolved-owner',d.vaultId,id,source?'source':'group',...scope,d.domainRef)]);
@@ -211,7 +212,11 @@ export async function fixture(third=U(802),native=null){
    }
    return run('retire');
   }
-  return {id,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
+  function recover(){
+   if(!recovery||which!==1||owner===recovery)throw Error('invalid recovery');
+   owner=recovery;epoch=4;
+  }
+  return {id,recover,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
- return {h,profiles,operation,control,reg:()=>reg,db};
+ return {h,recovery,profiles,operation,control,reg:()=>reg,db};
 }

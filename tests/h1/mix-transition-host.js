@@ -8,6 +8,11 @@ const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
 export async function createMixTransitionHost(inputs,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
  const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication}=inputs;
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
+ let retained=null;
+ function readProof(link,events){
+  if(!retained||link!==retained.link||raw(events)!==raw(JSON.parse(retained.bytes).events))fail();
+  return {result:retained.audit(retained.bytes),owner:retained.owner};
+ }
  let prefix=null,original=null,busy=false;
  const genesis=allocation.snapshot(),sessions=[],reserved=new Set([genesis.frontier[0]]);
  if(mixedHistory){
@@ -81,7 +86,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4+
        (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
     }
-    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory});
+    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     prefix=p;original=next;return checked;
    }finally{busy=false;}
  }
@@ -102,12 +107,33 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const p=prefix??capture(),c=JSON.parse(capture()),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
-    const next=raw(c);await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory});prefix=p;original=next;return attempt;
+    const next=raw(c);await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});prefix=p;original=next;return attempt;
    }finally{busy=false;}
+  },
+  async integrate(before,bytes,audit,nextOwner){
+   if(busy||retained||!mixedHistory||before!==capture()||!prefix)fail();
+   busy=true;
+   try{
+    const c=JSON.parse(before),extension=JSON.parse(bytes);
+    if(extension.events.length!==4||JSON.parse(c.events.at(-1))[6]!=='dispatch')fail();
+    retained={link:c.frontier[2],bytes,audit,owner:owners.get(nextOwner)?.sessionId};
+    c.events.push(...extension.events);
+    c.frontier=extension.frontier;
+    const objects=new Map(c.objects);
+    for(const [key,value] of extension.objects){
+     if(objects.has(key)&&objects.get(key)!==value)fail();
+     objects.set(key,value);
+    }
+    c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
+    const next=raw(c);
+    const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
+     groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    original=next;return proof;
+   }catch(error){retained=null;throw error;}finally{busy=false;}
   },
   snapshot:capture,
   prefix:()=>prefix??capture(),
-  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory});},
+  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
   async append(owner,attempt,kind,payload,values=[]){return record(owner,attempt,kind,payload,values,null);},
   async startSource(owner,attempt,step,payload,values=[]){
    if(!mixedHistory||!owners.has(owner)||busy||payload.length!==19)fail();

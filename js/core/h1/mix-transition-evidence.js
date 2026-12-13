@@ -34,7 +34,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 // MUST be privately retained original host captures, not another writer copy.
 // Prefix remains a separate proof; no historical hashes are recalculated to
 // remove or disguise transition events.
-export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
+export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false,readProof=null}={}){
  if(candidate!==trusted||typeof mixedHistory!=='boolean')fail();
  const full=shape(parse(candidate),mixedHistory),initial=shape(parse(prefix),mixedHistory);
  const {sessions:bindings,checks,...base}=initial;
@@ -98,6 +98,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   }
   if(!same(full.checks[checkIndex++],[h,marker,'positively-none',reads]))fail();
  }
+ let suspended=null,recovery=null;
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  const audit=()=>auditHistory({reg:read(registryHash),live:admitted,read,profiles,
   genesis,physical:originalPhysical,finalized,abandoned});
@@ -105,11 +106,90 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   const s=full.events[seq],e=array(parse(s),14),kind=e[6],attempt=e[12],payload=e[13],a=attempts.get(attempt);
   if(!same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,full.frontier[0],seq,previous])||outstanding)fail();
   const h=await mixHash(s);
+  // A classified stage is terminal in this probe except for one explicit
+  // fresh-owner journal ACK. Never let the old session resume the plan.
+  if(recovery){
+   if(recovery.result!=='successor'||e[8]!==recovery.owner||e[9]!==recovery.intent||
+    !same(e[7],recovery.scope)||!same(e[10],recovery.vaults))fail();
+   if(seq===recovery.next){
+    if(kind!=='allocate'||e[11]!=='plan')fail();
+    recovery.attempt=attempt;
+   }else if(attempt!==recovery.attempt||e[11]!=='stage-ack')fail();
+  }
+  // The host retains the observer proof separately from the supplied ledger.
+  // Only an outstanding physical group stage can enter this bounded route.
+  if(e[11]==='resolve-readback'){
+   if(!mixedHistory||active?.phase!=='dispatched'||active.source||active.step!=='stage'||
+    active.dispatch!==previous||!readProof||seq+4>full.events.length)fail();
+   const binding=stageAttempts.get(active.attempt),[key,,intent,vs]=binding;
+   const observer=e[8],run=e[3],link=previous;
+   for(const id of [observer,attempt]){
+    if(typeof id!=='string'||id.length!==36||!uuid.test(id)||hostIds.has(id))fail();
+    hostIds.add(id);
+   }
+   // Match the exact native scan order, including registry last.
+   const image=rows=>({...Object.fromEntries(
+    [...rows].reverse().map(([v,digest])=>[physicalVaultName(v),read(digest)])),registry:read(active.before)});
+   const prior=image(active.physical),successor=image(active.afterPhysical);
+   const other=[...originalPhysical].filter(([v])=>!vs.includes(v)).map(([v,d])=>[v,read(d)]);
+   const hashes=await Promise.all([prior,successor,other].map(value=>mixHash(raw(value))));
+   const [a0,a1,foreign]=hashes;
+   if(a0===a1||!same(read(a0),prior)||!same(read(a1),successor))fail();
+   const rows=full.events.slice(seq,seq+4);
+   const {result,owner}=readProof(link,rows);
+   if(!sessions.has(owner)||!same(sessions.get(owner).key,key)||owner===binding[1]||
+    full.events.slice(0,seq).some(value=>parse(value)[8]===owner))fail();
+   recovery={result,owner,intent,scope:key,vaults:vs,next:seq+4};
+   if(!['prior','successor','blocked'].includes(result))fail();
+   const physical=result==='successor'?active.afterPhysical:active.physical;
+   const pending=[active.attempt,link],start=[run,seq-1,link,seq];
+   async function expect(offset,type,body){
+    const row=raw(['pwa-core','h1-mix-fixture-event',1,run,seq+offset,previous,type,
+     key,observer,intent,vs,'resolve-readback',attempt,body]);
+    if(row!==rows[offset])fail();
+    previous=await mixHash(row);
+   }
+   await expect(0,'prepare',[...pending,start,a0,a1]);
+   await expect(1,'approve',[previous,...pending,observer,'read-only','allow']);
+   if(result!=='blocked'&&!same(read(foreign),other))fail();
+   await expect(2,'observe',[previous,...pending,observer,...(result==='blocked'?
+    ['unproved',null,null,null]:['settled',active.before,physical,foreign])]);
+   await expect(3,'resolve',[previous,...pending,observer,a0,a1,result]);
+   if(result==='blocked')outstanding=active.attempt;
+   else{
+    completed.add(active.attempt);
+    if(result==='successor'){
+     stageObserved.add(domainKey(intent,active.domain));
+     for(const [v,digest] of physical)originalPhysical.set(v,digest);
+     admitted.get(intent).recoveredDomain=active.domain;
+    }
+   }
+   results.push(Object.freeze([active.attempt,result]));
+   active=null;seq+=3;continue;
+  }
   if(mixedHistory){
    const session=sessions.get(e[8]);
    if(!session||!same(session.key,e[7])||
     kind==='prepare'&&payload[payload.length===12?10:16]!==session.epoch)fail();
   }
+  // One approved, undispatched group stage may be overtaken by a
+  // disjoint owner's registry step. Its only remaining exit is stale.
+  if(mixedHistory&&kind==='allocate'&&active?.phase==='approved'&&active.step==='stage'&&!active.source){
+   const binding=stageAttempts.get(active.attempt);
+   if(suspended||binding[0][0]===e[7][0]||binding[3].some(v=>e[10].includes(v)))fail();
+   suspended={...active,binding,other:attempt};active=null;
+  }
+  if(suspended&&attempt===suspended.attempt){
+   const {binding,other,domain,physical,priorJournal,prepare}=suspended;
+   if(active||kind!=='observe'||e[11]!=='stage'||!same(e.slice(7,11),binding)||
+    !completed.has(other)||registryHash===suspended.before||
+    !same(payload,[prepare,'not-dispatched',registryHash,physical,priorJournal])||
+    !same(physical,e[10].map(v=>[v,originalPhysical.get(v)])))fail();
+   stageStarted.delete(domainKey(e[9],domain));
+   completed.add(attempt);results.push(Object.freeze([attempt,'not-dispatched']));
+   suspended=null;previous=h;continue;
+  }
+  if(suspended&&attempt!==suspended.other)fail();
   if(kind==='allocate'){
    if(!interleaved||active||attempts.has(attempt))fail();
    if(stageAttempts.has(attempt))fail();
@@ -215,7 +295,11 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
     if(active)fail();
     const [domain,journalHash,current,before,physical,baselines,candidates,marker,source,preview,anchors,index,next,delta,refs,after,epoch,admissionAttempt]=array(payload,18);
     const original=admitted.get(e[9]),key=domainKey(e[9],domain),step=e[11];
-    if(!original||original.attempt!==admissionAttempt||!same(e.slice(7,11),original.binding)||epoch!==original.epoch||
+    const recovered=original?.recoveredDomain!==undefined;
+    if(!original||original.attempt!==admissionAttempt||
+     (recovered?(step!=='stage-ack'||domain!==original.recoveredDomain||e[8]===original.binding[1]||
+      epoch===original.epoch||!same(e.slice(7,11),[original.binding[0],e[8],...original.binding.slice(2)])):
+      (!same(e.slice(7,11),original.binding)||epoch!==original.epoch))||
      (step==='stage-ack'?(!Number.isInteger(domain)||domain<0||domain>=e[10].length||!stageObserved.has(key)||ackStarted.has(key)):
       step==='enter-committing'?(domain!==null||commitStarted.has(e[9])||!e[10].every((_,i)=>stageObserved.has(domainKey(e[9],i)))):
       step==='complete'?(!groupComplete||domain!==null||ackStarted.has(step+key)):
@@ -358,7 +442,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  if(full.frontier[2]!==previous||used.size!==objects.size)fail();
  // A dispatched attempt without any observation is also unresolved.
  if(active?.phase==='dispatched')outstanding=active.attempt;
- return Object.freeze({status:outstanding?'mix-transition-outstanding':active?'mix-transition-incomplete':'mix-transition-evidence-verified',
+ return Object.freeze({status:outstanding?'mix-transition-outstanding':active||suspended?'mix-transition-incomplete':'mix-transition-evidence-verified',
   eventCount:full.events.length,registryDigest:registryHash,outstanding,results:Object.freeze(results),
   ...(interleaved?{allocationProof:proof}:{}),
   ...(mixedHistory?{history}:{}),

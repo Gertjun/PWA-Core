@@ -64,14 +64,29 @@ export async function realm({profiles,index,seed,reader}){
   check();
   const tx=db.transaction(scope,command?'readwrite':'readonly');
   const image=Object.fromEntries(scope.map(k=>[k,[]]));
-  let left=scope.length,error,requests=0;
+  let left=scope.length,error,requests=0,channel,reply;
+  // Keep the same native transaction live with bounded IDB requests until
+  // the other owner's nonblocking Web Lock request has actually returned.
+  function contend(){
+   channel=new BroadcastChannel(command.channel);
+   channel.onmessage=e=>{reply=e.data;};
+   channel.postMessage('try');
+   const deadline=performance.now()+5000;
+   function poll(){
+    if(reply==='busy')return;
+    if(reply||performance.now()>deadline){error=Error('contention failed');tx.abort();return;}
+    tx.objectStore(scope[0]).count().onsuccess=poll;
+   }
+   poll();
+  }
   return new Promise((resolve,reject)=>{
    const abort=()=>{try{tx.abort();}catch{/* terminal event pending */}};
    if(command)signal.addEventListener('abort',abort,{once:true});
    tx.oncomplete=tx.onabort=event=>{
+    channel?.close();
     signal.removeEventListener('abort',abort);
     if(error)reject(error);
-    else resolve({image,outcome:event.type,requests,revoked:signal.aborted});
+    else resolve({image,outcome:event.type,requests,reply,revoked:signal.aborted});
    };
    for(const k of scope){
     const req=tx.objectStore(k).openCursor();
@@ -92,6 +107,7 @@ export async function realm({profiles,index,seed,reader}){
        const request=value===null?table.delete(key):old===null?table.add(value,key):table.put(value,key);
        request.onsuccess=()=>{
         if(++requests===command.delta.length){
+         if(command.channel)contend();
          if(command.fault==='abort')abort();
          if(command.fault==='revoke')manager.revoke(owner);
         }
@@ -127,6 +143,15 @@ export async function realm({profiles,index,seed,reader}){
   };
   api.revoke=()=>manager.revoke(owner);
  }
+ if(!reader)api.listen=name=>{
+  check();
+  const channel=new BroadcastChannel(name);
+  channel.onmessage=async()=>{
+   try{await enter();await leave();channel.postMessage('unexpected grant');}
+   catch(error){check();channel.postMessage(error.message);}
+   finally{channel.close();}
+  };
+ };
  if(!reader)api.write=cmd=>{
   if(!gate||!connections.has(cmd.name))throw Error('outside gate');
   return transaction(cmd.name,cmd);

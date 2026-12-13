@@ -1,6 +1,7 @@
+import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {fixture} from '../h1/mix-source-fixture.js';
+import {fixture,options} from '../h1/mix-source-fixture.js';
 import {bindReader,readIds,readAuthority,verifyRead} from './mix-read.mjs';
 import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
@@ -9,10 +10,11 @@ const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const call=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
-async function controller(ctx,origin){
+async function controller(ctx,origin,recovery){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
+ let interleave=null;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
- const f=await fixture(undefined,{step,commit}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -102,8 +104,24 @@ async function controller(ctx,origin){
   await unlock(s);
   await append('approve',[prep,epoch,'allow']);
   const approval=frontier()[2];
+  if(interleave){
+   const advance=interleave,outer=active;
+   interleave=null;busy=false;
+   try{await advance();}finally{busy=true;active=outer;}
+  }
   await lock(s);
-  assert.deepEqual(await preflight(s),before);
+  const current=await preflight(s);
+  if(frontier()[2]!==approval||raw(current)!==raw(before)){
+   assert.notDeepEqual(current.registry,before.registry);
+   assert.notEqual(frontier()[2],approval);
+   const journal=current.registry.journal.find(([k])=>k===id)[1];
+   const proof=await append('observe',[prep,'not-dispatched',hash(current.registry),digestSet(current,event[10]),hash(journal)]);
+   assert.deepEqual(await preflight(s),current);
+   assert(!snapshot().events.map(JSON.parse).some(e=>e[12]===event[12]&&e[6]==='dispatch'));
+   checks.push(['stale approval burned',event[12],approval,hash(current.registry)]);
+   return {committed:false,stale:true,proof};
+  }
+  assert.deepEqual(current,before);
   assert.equal(frontier()[2],approval);
   // Reserve for both hypotheses, native observation and resolver before dispatch.
   const ceiling=Buffer.byteLength(h.snapshot())+Buffer.byteLength(raw(log))+
@@ -113,12 +131,19 @@ async function controller(ctx,origin){
   const link=frontier()[2];
   pending={s,original:h.snapshot(),event,link,prior:raw(before),successor:raw(after)};
   if(fault==='contend')await assert.rejects(call(sessions.get(2).handle,'enter'),/busy/);
-  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault});
+  const channel=fault==='live'?link:null;
+  if(channel)await call(sessions.get(2).handle,'listen',channel);
+  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault,channel});
+  if(channel){
+   assert.equal(tx.reply,'busy');
+   checks.push(['live transaction contention',link,tx.reply]);
+  }
   assert.deepEqual(tx.image,before[name]);
   assert.equal(tx.revoked,fault==='revoke');
   assert.equal(tx.requests,delta.length);
   log.push(raw([link,name,tx]));
   if(fault==='loss'||fault==='withhold'||fault==='reader-revoke'||tx.revoked){
+   pending.terminal=tx.outcome;
    assert.equal(tx.outcome,tx.revoked?'abort':'complete');
    await s.page.close();sessions.delete(which);
    throw Error('owner lost');
@@ -288,7 +313,7 @@ async function controller(ctx,origin){
    // Keep provenance and native inputs outside the submitted extension.
    const audit=candidate=>{
     authority.verify(ticket,subject);
-    assert.equal(original,h.snapshot());
+    assert.deepEqual(snapshot().events.slice(0,subject.frontier[3]),JSON.parse(original).events);
     return verifyRead(candidate,subject,scan);
    };
    const altered=JSON.parse(bytes);
@@ -314,11 +339,83 @@ async function controller(ctx,origin){
    }
    assert.equal(audit(bytes),result);
    await binding.check(observer,true);
+   if(recovery){
+    assert.equal(h.snapshot(),original);
+    if(scan)assert.equal(result,pending.terminal==='abort'?'prior':'successor');
+    await assert.rejects(h.integrate(original,raw(altered),audit,f.recovery));
+    await assert.rejects(h.integrate(original,bytes,audit,{...f.recovery}));
+    assert.equal(h.snapshot(),original);
+    const integrated=await h.integrate(original,bytes,audit,f.recovery);
+    assert.deepEqual(integrated.results.at(-1),[attempt,result]);
+    assert.equal(integrated.outstanding,result==='blocked'?attempt:null);
+    assert.deepEqual(integrated.allocationProof,proof.allocationProof);
+    assert.deepEqual(frontier(),JSON.parse(bytes).frontier);
+    await assert.rejects(h.integrate(original,bytes,audit,f.recovery));
+    const exact=h.snapshot();
+    await assert.rejects(h.verify(original));
+    // Validate structurally as well as against the private high-water.
+    await assert.rejects(verifyMixTransitionEvidence(exact,exact,h.prefix(),options));
+    const duplicate=JSON.parse(original),copy=JSON.parse(duplicate.events.at(-1));
+    copy[4]++;copy[5]=link;
+    duplicate.events.push(raw(copy));
+    duplicate.frontier=[run,copy[4],hash(copy),copy[4]+1];
+    await assert.rejects(verifyMixTransitionEvidence(raw(duplicate),raw(duplicate),h.prefix(),options));
+    await assert.rejects(h.verify(raw({...snapshot(),events:[...snapshot().events,...events]})));
+    assert.equal(h.snapshot(),exact);
+    pending.classification=result;
+    pending.observer=observer;
+    checks.push(['integrated stage',result,link,previous]);
+   }
    pending.audit=audit;pending.read=bytes;
    log.push(raw(subject),scan,bytes);
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
   }finally{await unlock(observer);}
+ }
+ async function inspect(){
+  assert(recovery&&halted&&!busy&&pending);
+  const {observer,classification,event,successor,prior}=pending;
+  assert(['prior','successor'].includes(classification));
+  await call(observer.handle,'close');await observer.page.close();
+  const s=await acquire(1);
+  [s.session,,s.epoch]=snapshot().sessions[3];
+  assert.notEqual(s.session,event[8]);
+  assert.notEqual(s.epoch,event[13][16]);
+  await lock(s);
+  try{
+   await call(s.handle,'open');
+   const actual=await call(s.handle,'scan'),proof=await verify();
+   assert.equal(proof.status,'mix-transition-evidence-verified');
+   assert.equal(raw(actual),classification==='prior'?prior:successor);
+   assert.equal(hash(actual.registry),proof.registryDigest);
+   const other=await foreign(1);
+   assert.deepEqual(proof.physicalDigests,[...digestSet(actual,event[10]),...other.map(([v,x])=>[v,hash(x)])]);
+   assert.deepEqual(await call(s.handle,'scan'),actual);
+   await call(s.handle,'check');
+   sessions.set(1,s);
+   checks.push(['fresh full P',s.session,s.epoch,classification]);
+   if(classification==='successor'){
+    for(const v of event[10])f.db.set(v,actual[physical(v)]);
+    pending.ready=true;
+   }
+  }finally{await unlock(s);}
+ }
+ async function acknowledge(op){
+  assert(pending?.ready&&op.id===pending.event[9]&&halted&&!busy);
+  const count=frontier()[3];
+  pending=null;fault=null;halted=false;
+  try{
+   op.recover();
+   const result=await op.run('stage-ack');
+   assert(result.committed);
+   const trail=snapshot().events.slice(count).map(JSON.parse);
+   assert.deepEqual(trail.map(e=>e[6]),['allocate','prepare','approve','dispatch','observe']);
+   assert(trail.every(e=>e[8]===sessions.get(1).session&&e[9]===op.id));
+   assert.equal(trail[3][11],'stage-ack');
+   assert.equal(trail[3][13][1],'registry');
+   assert.equal((await verify()).outstanding,null);
+   checks.push(['separate stage ACK',trail[3][12]]);
+  }finally{halted=true;}
  }
  function report(label){
   if(pending?.read)pending.audit(pending.read);
@@ -326,11 +423,11 @@ async function controller(ctx,origin){
   const events=snapshot().events.map(JSON.parse);
   const bytes=Buffer.byteLength(h.snapshot())+Buffer.byteLength(raw(log));
   assert(bytes<=limits.bytes);
-  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,events:events.length+(extension?.events.length??0),
+  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,events:events.length+(pending?.classification?0:extension?.events.length??0),
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
    phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
- return {operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ return {between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   async revision(op,id,ordinal,phase,alsoReject=[]){
    const old=await verify();
    assert(old.allocationProof.allocations.some(([v,intent,,kind])=>intent===op.id&&kind==='intent'&&v===intent));
@@ -373,10 +470,10 @@ async function controller(ctx,origin){
 }
 
 export async function runMix(context,origin){
- async function scenario(label,test){
+ async function scenario(label,test,recovery=false){
   const ctx=await context();
   try{
-   const host=await controller(ctx,origin);
+   const host=await controller(ctx,origin,recovery);
    await test(host);host.report(label);
   }finally{await ctx.close();}
  }
@@ -427,4 +524,52 @@ export async function runMix(context,origin){
    await assert.rejects(b.run('stage'),/blocked/);
   });
  }
+ for(const fault of ['revoke','loss','withhold']){
+  await scenario('T05/08 integrated group stage '+fault,async h=>{
+   const a=h.operation(1),b=h.operation(2);
+   await b.run('admission');await a.run('admission');
+   h.inject(fault);await assert.rejects(a.run('stage'),/owner lost/);
+   await assert.rejects(h.acknowledge(a));
+   assert.equal(await h.resolve(),{revoke:'prior',loss:'successor',withhold:'blocked'}[fault]);
+   await assert.rejects(h.resolve());
+   await assert.rejects(a.run('stage'),/blocked/);
+   await assert.rejects(b.run('stage'),/blocked/);
+   await assert.rejects(h.acknowledge(a));
+   if(fault==='withhold')await assert.rejects(h.inspect());
+   else await h.inspect();
+   await assert.rejects(h.acknowledge(b));
+   if(fault==='loss')await h.acknowledge(a);
+   await assert.rejects(h.acknowledge(a));
+   await assert.rejects(a.run('stage'),/blocked/);
+  },true);
+ }
+ await scenario('T05 disjoint source ACK invalidates group stage / live contention',async h=>{
+  const a=h.operation(1),b=h.operation(2);
+  await b.run('admission');await a.run('admission');await b.run('stage');
+  h.between(async()=>assert((await b.run('stage-ack')).committed));
+  assert((await a.run('stage')).stale);
+  h.inject('live');
+  assert((await a.run('stage')).committed);
+  assert((await b.run('enter-committing')).committed);
+ });
+ await scenario('T04/07 live group across prepared and stage-ahead abandon, group, changed source',async h=>{
+  const live=h.operation(1);
+  await live.run('admission');
+  for(const staged of [false,true]){
+   const op=h.operation(2);
+   await op.run('admission');
+   if(staged)await op.run('stage');
+   await op.run('abandon-register');
+   if(staged)for(const step of ['abandon-delete-intent','abandon-remove-stage','abandon-ack'])await op.run(step);
+   await op.run('abandon-retire');
+  }
+  await h.operation(2,true,false).complete();
+  await h.operation(2).complete();
+  assert((await live.run('stage')).committed);
+ });
+ await scenario('T07 no-change source, group, changed source',async h=>{
+  await h.operation(2,false).complete();
+  await h.operation(2,true,false).complete();
+  await h.operation(2).complete();
+ });
 }
