@@ -1,0 +1,123 @@
+// Playwright retains the only JSHandle. No global command or page binding.
+export async function realm({profiles,index,seed,reader}){
+ const {createProfileCatalog}=await import('/js/core/h1/profile.js');
+ const {createOwnerCoordinator}=await import('/js/core/h1/owner.js');
+ const {MIX_PHYSICAL_STORES,MIX_REGISTRY_STORES}=await import('/js/core/h1/mix-evidence-prefix.js');
+ const p=createProfileCatalog(profiles).resolve(profiles[index]);
+ const manager=createOwnerCoordinator(navigator.locks),owner=await manager.acquire(p);
+ const {epoch,signal}=manager.inspect(owner);
+ const check=()=>manager.assertCurrent(owner,epoch);
+ const names=['registry',...p.required.map(ref=>'pwa-core-h1-v1-vault:'+p.domains.find(d=>d.domainRef===ref).vaultId)];
+ const connections=new Map();
+ let gate,release;
+ const equal=(x,y)=>{if(JSON.stringify(x)!==JSON.stringify(y))throw Error('MIX CAS');};
+ // Reject structured-clone values that could collapse to the same JSON.
+ function validate(value){
+  if(value===null||typeof value==='string')return;
+  if(typeof value==='number'&&Number.isSafeInteger(value)&&!Object.is(value,-0))return;
+  if(typeof value!=='object')throw Error('noncanonical value');
+  if(Array.isArray(value)){
+   if(Object.keys(value).length!==value.length)throw Error('array shape');
+   for(const item of value)validate(item);
+  }else{
+   if(Object.getPrototypeOf(value)!==Object.prototype)throw Error('record shape');
+   for(const item of Object.values(value))validate(item);
+  }
+ }
+ async function enter(){
+  check();
+  if(gate)throw Error('reentrant');
+  const ready=Promise.withResolvers(),hold=Promise.withResolvers();
+  gate=navigator.locks.request('pwa-core:h1:mix-fixture-step',{ifAvailable:true},lock=>{
+   ready.resolve(!!lock);
+   if(lock)return hold.promise;
+  });
+  release=hold.resolve;
+  if(!await ready.promise){await gate;gate=null;throw Error('busy');}
+  check();
+ }
+ async function leave(){release();await gate;gate=null;}
+ const stores=name=>name==='registry'?MIX_REGISTRY_STORES:MIX_PHYSICAL_STORES;
+ async function open(){
+  for(const name of names){
+   check();
+   const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
+    req.onupgradeneeded=()=>{
+     if(!seed||!Object.hasOwn(seed,name)){req.transaction.abort();return;}
+     for(const store of stores(name)){
+      const table=req.result.createObjectStore(store);
+      for(const [key,value] of seed[name][store])table.add(value,key);
+     }
+    };
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>resolve(req.result);
+   });
+   check();equal(db.version,1);equal([...db.objectStoreNames],stores(name));
+   connections.set(name,db);
+  }
+ }
+ // No promise gap between the last read callback and the first write.
+ function transaction(name,command){
+  const db=connections.get(name),scope=stores(name);
+  equal(db.version,1);equal([...db.objectStoreNames],scope);
+  check();
+  const tx=db.transaction(scope,command?'readwrite':'readonly');
+  const image=Object.fromEntries(scope.map(k=>[k,[]]));
+  let left=scope.length,error,requests=0;
+  return new Promise((resolve,reject)=>{
+   const abort=()=>{try{tx.abort();}catch{/* terminal event pending */}};
+   if(command)signal.addEventListener('abort',abort,{once:true});
+   tx.oncomplete=tx.onabort=event=>{
+    signal.removeEventListener('abort',abort);
+    if(error)reject(error);
+    else resolve({image,outcome:event.type,requests,revoked:signal.aborted});
+   };
+   for(const k of scope){
+    const req=tx.objectStore(k).openCursor();
+    req.onsuccess=()=>{
+     try{
+      const cursor=req.result;
+      if(cursor){
+       const value=cursor.value;
+       if(typeof value!=='string'&&!['vault-record','staged-candidate'].includes(k))throw Error('record type');
+       validate(cursor.key);validate(value);
+       image[k].push([cursor.key,value]);cursor.continue();return;
+      }
+      if(--left||!command)return;
+      equal(image,command.before);check();
+      for(const [store,key,old,value] of command.delta){
+       check();
+       const table=tx.objectStore(store);
+       const request=value===null?table.delete(key):old===null?table.add(value,key):table.put(value,key);
+       request.onsuccess=()=>{
+        if(++requests===command.delta.length){
+         if(command.fault==='abort')abort();
+         if(command.fault==='revoke')manager.revoke(owner);
+        }
+       };
+      }
+     }catch(e){error=e;abort();}
+    };
+   }
+  });
+ }
+ async function scan(){
+  const result={};
+  for(const name of [...names].reverse()){
+   check();
+   const {image,outcome}=await transaction(name);
+   check();equal(outcome,'complete');result[name]=image;
+  }
+  return result;
+ }
+ const api={enter,leave,open,scan,check,close:async()=>{
+  for(const db of connections.values())db.close();
+  await manager.close(owner);
+ }};
+ if(!reader)api.write=cmd=>{
+  if(!gate||!connections.has(cmd.name))throw Error('outside gate');
+  return transaction(cmd.name,cmd);
+ };
+ return Object.freeze(api);
+}

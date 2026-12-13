@@ -11,7 +11,7 @@ const empty=names=>Object.fromEntries(names.map(k=>[k,[]]));
 const get=(rows,key)=>rows.find(r=>raw(r[0])===raw(key))?.[1]??null;
 const pointer=s=>s?JSON.parse(s).slice(-3):null;
 export const options={interleaved:true,groupStage:true,groupStageAck:true,groupPromote:true,groupComplete:true,groupCleanup:true,mixedHistory:true};
-export async function fixture(third=U(802)){
+export async function fixture(third=U(802),native=null){
  const A=makeDomain(10,20,'Personal'),B=makeDomain(11,21,'shared'),C=makeDomain(12,22,'third');
  const profiles=[profile({domains:[A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
  let reg=empty(MIX_REGISTRY_STORES),serial=1000;
@@ -29,8 +29,8 @@ export async function fixture(third=U(802)){
  },options);
  const owners=profiles.map((p,i)=>h.bindOwner(p,i===2?third:U(800+i),i+1));
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
- function operation(which=0,changed=true){
-  const p=profiles[which],owner=owners[which],epoch=which+1,source=which!==1;
+ function operation(which=0,changed=true,source=which!==1){
+  const p=profiles[which],owner=owners[which],epoch=which+1;
   const scope=[p.scopeId,p.profileId,p.roleId],domains=p.domains,vs=domains.map(d=>d.vaultId),v=vs[0];
   const id=fresh(),rev=fresh(),alloc=[[id,'intent',[null,0]],[rev,'prepared-revision',[null,0]]];
   const index=domains.map(d=>[d.vaultId,tuple('h1-unresolved-owner',d.vaultId,id,source?'source':'group',...scope,d.domainRef)]);
@@ -175,6 +175,11 @@ export async function fixture(third=U(802)){
    else if(payload.length===12)a=await h.startCleanup(owner,a,step,payload,values);
    else await h.startCommitStep(owner,a,step,payload,values);
    const append=(kind,p)=>h.append(owner,a,kind,p),denied=outcome==='not-dispatched',prep=last();
+   if(native){
+    const result=await native.commit({which,step,epoch,prep,append,delta,local,target,image:q.image,registry,id,source});
+    if(result.committed){current=next;reg=registry;if(local)db.set(target,q.image);}
+    return result;
+   }
    await append('approve',[prep,epoch,denied?'deny':'allow']);
    if(!denied)await append('dispatch',[last(),local?'pwa-core-h1-v1-vault:'+target:'registry',delta,true]);
    const ok=outcome==='complete',journal=ok?next:current;
@@ -183,7 +188,8 @@ export async function fixture(third=U(802)){
    if(ok){current=next;reg=registry;if(local)db.set(target,q.image);}
    return result;
   }
-  const run=async(step,i=0,outcome)=>execute(await plan(step,i),outcome);
+  const run=async(step,i=0,outcome)=>native?
+   native.step(which,()=>plan(step,i).then(q=>execute(q))):execute(await plan(step,i),outcome);
   async function begin(){
    await run('admission');
    if(changed)for(const i of vs.keys()){await run('stage',i);await run('stage-ack',i);}

@@ -169,4 +169,5 @@ try{
  assert.equal(results.length+failures.length,27,'all native fixture scenarios must run');
  console.log('H1_NATIVE_RESULT '+JSON.stringify({status:failures.length?'FAIL':'PASS',browser:browser.version(),scenarios:results,failures}));
  assert.equal(failures.length,0,'all native fixture scenarios must pass');
+ await (await import("./mix-native.mjs")).runMix(context,origin);
 }finally{await browser.close();}
