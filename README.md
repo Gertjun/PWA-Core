@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 14 december 2026 — [G-MIX-NATIVE-4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7708030253) gaf GO voor de beproefde deelgevallen. De [MIX-acceptatiematrix](docs/H1-MIX-MATRIX.md) koppelt de nieuwe synthetische proeven aan §85.3. Integrale acceptatie blijft NOT RUN. Onafhankelijke G-MIX-MATRIX-beoordeling staat open.
+
 - 13 december 2026 — Na [R1 GO](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7679829313) koppelt [§95.2](docs/H1-GROUP-CONTRACT.md#952-integrated-group-stage-evidence-and-disjoint-approval) synthetisch groepsherstel aan de oorspronkelijke historie. Afzonderlijke stage-ACK, verouderde goedkeuring, gelijktijdige gate-aanvraag en twee langere MIX-ketens zijn lokaal beproefd. [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) bevat de exacte CI en beoordelingsstatus. H1-R01 blijft FAIL.
 
 - 13 december 2026 — MIX-1.2f/g voegt synthetische verificatie toe van geordende groepsbevestiging tot en met vrijgave van de eigen index. Zie [§93](docs/H1-GROUP-CONTRACT.md#93-mix-12f-and-mix-12g--ordered-group-completion-and-retirement-evidence). Basis MIX-1.2e [CI 49084618603](https://github.com/Gertjun/PWA-Core/actions/runs/49084618603) groen met 758 Node-tests, 27 native scenario’s en 28 checksums. Elf nieuwe Node-tests. Exacte kandidaat-CI en zelfstandige beoordeling via [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). Geen nieuw native MIX-bewijs of vrijgave.

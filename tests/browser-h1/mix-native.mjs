@@ -10,11 +10,11 @@ const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const call=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
-export async function controller(ctx,origin,recovery){
+export async function controller(ctx,origin,recovery,overlap=false){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
  let interleave=null;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
- const f=await fixture(undefined,{step,commit,recovery,environment:{acquire,foreign}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -35,17 +35,17 @@ export async function controller(ctx,origin,recovery){
   if(s.locked&&!s.page.isClosed())await call(s.handle,'leave');
   s.locked=false;
  }
- async function bind(i,seed){
-  assert(!used.has(i)&&!pending&&!busy);
+ async function bind(i,seed,session=i){
+  assert(!used.has(session)&&!sessions.has(i)&&!pending&&!busy);
   const s=await acquire(i,seed);
   await lock(s);
   try{
    await call(s.handle,'open');
    const initial=await call(s.handle,'scan');
    assert.deepEqual(initial,expected(i));
-   if(i===1){groupGenesis=raw(initial);log.push(groupGenesis);}
-   [s.session,,s.epoch]=snapshot().sessions[i];
-   sessions.set(i,s);used.add(i);
+   if(session===1){groupGenesis=raw(initial);log.push(groupGenesis);}
+   [s.session,,s.epoch]=snapshot().sessions[session];
+   sessions.set(i,s);used.add(session);
   }finally{await unlock(s);}
  }
  async function drop(i){
@@ -556,6 +556,25 @@ export async function controller(ctx,origin,recovery){
     assert.equal(h.snapshot(),before);
     assert.deepEqual(await preflight(s),active.before);
     checks.push(['ACK denied: wrong journal, epoch, session, lost gate',q.attempt]);
+    if(revoke?.progress){
+     const expected=structuredClone(active.before);
+     const row=expected.registry.journal.find(([id])=>id===op.id);
+     const journal=JSON.parse(row[1]);
+     assert.equal(domain,0);
+     assert.equal(journal[10][0][13],1);
+     journal[10][0][13]=2;
+     row[1]=raw(journal);
+     const extra=Object.fromEntries((await foreign(1)).map(([v,x])=>[physical(v),x]));
+     const images=await revoke.progress({name:'registry',store:'journal',key:op.id,value:row[1],replace:true},{...active.before,...extra});
+     assert.equal(raw(images),raw([{...active.before,...extra},{...expected,...extra}]));
+     await assert.rejects(op.execute(q),/recovery: inventory/);
+     assert.equal(h.snapshot(),before);
+     assert.deepEqual(await verify(),proof);
+     assert.equal(raw(await call(s.handle,'scan')),raw(expected));
+     await foreign(1);
+     checks.push(['wrong progress denied before prepare',domain]);
+     return {revoked:true};
+    }
     if(typeof revoke==='function'){
      // Disposable intervention after valid full P and allocation, before prepare.
      const name=physical(vaults(1)[domain]),expected=structuredClone(active.before);
@@ -612,7 +631,18 @@ export async function controller(ctx,origin,recovery){
   const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(3-owner).map(v=>[v,f.db.get(v)])];
   const [image,other]=structuredClone(baseline);
   let name,store,key,value=null;
-  if(kind==='index'){
+  if(kind==='artifact'||kind==='mixed'){
+   name=physical(vaults(owner)[0]);store=kind==='artifact'?'staged-candidate':'receipt';
+   const rows=image[name][store];
+   assert.equal(rows.length,1);
+   key=rows.pop()[0];
+  }else if(kind==='foreign-index'||kind==='foreign-intent'){
+   name='registry';store=kind==='foreign-index'?'unresolved-index':'source-intent';
+   const rows=image.registry[store];
+   const index=rows.findIndex(([v])=>store==='source-intent'||v===vaults(2)[0]);
+   assert(index>=0);
+   key=rows.splice(index,1)[0][0];
+  }else if(kind==='index'){
    name='registry';store='unresolved-index';key=vaults(1)[0];
    const rows=image.registry[store];
    if(terminal==='abort'){
@@ -704,12 +734,236 @@ export async function controller(ctx,origin,recovery){
    checks.push(['cancel denied',mode,hash(prior)]);
   }finally{await unlock(s);}
  }
- return {forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
-  async revision(op,id,ordinal,phase,alsoReject=[]){
+ async function switchProfile(from,to,session){
+  assert(overlap&&!busy&&!pending&&!halted);
+  assert.equal(f.reg()['unresolved-index'].length,0);
+  await drop(from);
+  await bind(to,null,session);
+ }
+ async function rejectOwners(){
+  await step(1,async()=>{
+   for(const i of [1,0]){
+    const page=await ctx.newPage();
+    try{
+     await page.goto(origin);
+     await assert.rejects(page.evaluateHandle(realm,{profiles:f.profiles,index:i}),/bezet/);
+     assert.deepEqual(await preflight(active.s),active.before);
+     checks.push(['owner denied',i]);
+    }finally{await page.close();}
+   }
+  });
+ }
+ async function graph(){
+  const a=f.operation(1);
+  await a.complete();
+  const [v1,v2]=vaults(1);
+  assert.equal(vaults(0)[0],v2);
+  assert.notEqual(f.profiles[0].domains[0].domainRef,f.profiles[1].domains[1].domainRef);
+  const scope=f.reg()['scope-anchor'][0][1],first=raw(f.db.get(v1));
+  await switchProfile(1,0,0);
+  const c=f.operation(0,true,false);
+  await c.complete();
+  assert.equal(raw(f.db.get(v1)),first);
+  await switchProfile(0,1,3);
+  const next=f.operation(1,true,false,true);
+  const heads=[scope,[v1,v2].map(v=>f.reg()['vault-anchor'].find(([k])=>k===v))];
+  assert.deepEqual(heads[1].map(([,row])=>JSON.parse(row).at(-2)),[a.id,c.id]);
+  await step(1,async()=>{
+   const q=await next.plan('admission'),before=h.snapshot();
+   assert.deepEqual(q.payload[10],heads);
+   for(const [label,change] of [
+    ['stale physical',p=>p[10][1][1][1]=null],
+    ['missing scope',p=>p[10][0]=null],
+    ['swapped heads',p=>p[10][1].reverse()],
+    ['wrong baseline',p=>p[5][1][1]=p[5][0][1]],
+    ['wrong revision',p=>p[10][1][1][1]=heads[1][1][1].replace(JSON.parse(heads[1][1][1]).at(-3),a.id)],
+    ['wrong digest',p=>p[10][1][1][1]=heads[1][1][1].replace(JSON.parse(heads[1][1][1]).at(-1),'0'.repeat(64))]
+   ]){
+    const copy=structuredClone(q);change(copy.payload);
+    assert.notDeepEqual(copy.payload,q.payload);
+    await assert.rejects(next.execute(copy),/overgangsbewijs/);
+    assert.equal(h.snapshot(),before);
+    assert.deepEqual(await preflight(active.s),active.before);
+    checks.push(['graph denied',label]);
+   }
+   assert((await next.execute(q)).committed);
+  });
+  for(const i of [0,1])for(const phase of ['stage','stage-ack'])await next.run(phase,i);
+  await next.run('enter-committing');await next.finish();
+  const w=JSON.parse(f.reg()['completion-witness'].find(([id])=>id===next.id)[1]);
+  assert.deepEqual(w[10],JSON.parse(scope).slice(-3));
+  assert.deepEqual(w[12].map(row=>row[11]),heads[1].map(([,x])=>JSON.parse(x).slice(-3)));
+  await step(1,verify);
+ }
+ async function retired(i){
+  const group=f.operation(i,true,false);
+  await group.run('admission');
+  await step(i,async()=>{
+   await f.reserve(i,group.id,[[crypto.randomUUID(),'temporary-inspect',[0,0]]],'inspect');
+   await f.reserve(i,group.id,[[crypto.randomUUID(),'journal-revision',[null,99]]]);
+  });
+  for(const k of vaults(i).keys())for(const phase of ['stage','stage-ack'])await group.run(phase,k);
+  await group.run('enter-committing');await group.finish();
+  const original=h.snapshot(),c=snapshot(),events=c.events.map(JSON.parse);
+  const proof=await verify();
+  assert.equal(f.reg().journal.length,0);
+  assert.equal(f.reg()['unresolved-index'].length,0);
+  assert.equal(f.reg()['completion-witness'][0][0],group.id);
+  const ids=proof.allocationProof.allocations.filter(row=>row[1]===group.id);
+  assert(ids.some(row=>row[3]==='temporary-inspect'));
+  await step(i,async()=>{
+   async function deny(label,edit){
+    const rows=structuredClone(events);
+    edit(rows);
+    const copy=structuredClone(c);
+    // Rebuild even the allocation backlinks. Authority remains the retained original.
+    for(let n=1;n<rows.length;n++){
+     const e=rows[n];e[4]=n;e[5]=hash(rows[n-1]);
+     if(e[6]==='allocate')e[13][1]=[e[3],n-1,e[5],n];
+    }
+    copy.events=rows.map(raw);
+    copy.frontier=[c.frontier[0],rows.length-1,hash(rows.at(-1)),rows.length];
+    assert.notEqual(raw(copy),original);
+    await assert.rejects(h.verify(raw(copy)),/overgangsbewijs/);
+    assert.equal(h.snapshot(),original);
+    assert.equal(raw(await call(active.s.handle,'scan')),raw(active.before));
+    await foreign(i);
+    checks.push(['retained denial',label]);
+   }
+   for(const [n,e] of events.entries()){
+    if(e[6]==='prepare'&&['stage-ack','commit-ack','domain-ack','record-delete-intent','acknowledge-deletion'].includes(e[11])){
+     await deny('omit '+e[11]+' '+n,r=>r.splice(n,4));
+     await deny('replace '+e[11]+' '+n,r=>r[n-1][13][0][0][0]=crypto.randomUUID());
+     await deny('duplicate '+e[11]+' '+n,r=>r[n-1][13][0][0][0]=ids[1][0]);
+    }
+   }
+   const n=events.findIndex(e=>e[6]==='prepare');
+   for(const [label,edit] of [
+    ['reorder',r=>r.splice(n,2,r[n+1],r[n])],['suffix',r=>r.pop()],
+    ['terminal only',r=>r.splice(1,r.length-5)],['foreign scope',r=>r[n][7][0]=crypto.randomUUID()],
+    ['foreign owner',r=>r[n][8]=crypto.randomUUID()],['foreign attempt',r=>r[n][12]=crypto.randomUUID()],
+    ['foreign vault',r=>r[n][10][0]=crypto.randomUUID()],['foreign domain',r=>r[n][13][11][0][1]=raw(['foreign'])],
+    ['unknown kind',r=>r[n][6]='unsupported']
+   ])await deny(label,edit);
+   assert.deepEqual(await preflight(active.s),active.before);
+  });
+  checks.push(['retired allocations',ids.map(([id,,,kind,slot])=>[id,kind,slot])]);
+  if(i===1){await drop(1);await bind(0);}
+  const next=f.operation(i===1?0:2,false);
+  await next.run('admission');
+  await revision(next,ids[0][0],1,'enter-committing',ids.slice(1).map(row=>row[0]),i===1?0:2);
+  await next.finish();
+ }
+ async function reservations(){
+  const a=crypto.randomUUID(),b=crypto.randomUUID(),x=crypto.randomUUID();
+  const batch=(id,v)=>[[id,'intent',[null,0]],[v,'prepared-revision',[null,0]]];
+  await step(1,()=>f.reserve(1,a,batch(a,x)));
+  await step(2,async()=>{
+   const original=h.snapshot();
+   for(const [label,list] of [['reserved',batch(b,x)],['duplicate',batch(b,b)],
+    ['unknown',[[b,'unsupported',[null,0]]]],['missing',[]]]){
+    await assert.rejects(f.reserve(2,b,list));
+    assert.equal(h.snapshot(),original);
+    assert.deepEqual(await preflight(active.s),active.before);
+    checks.push(['reservation denied',label]);
+   }
+   await f.reserve(2,b,batch(b,crypto.randomUUID()));
+   assert.deepEqual(await preflight(active.s),active.before);
+  });
+ }
+ async function chain(mode,changed,groupFirst=false){
+  const i=overlap?0:2;
+  if(groupFirst){
+   await f.operation(overlap?1:2,true,false).complete();
+   assert.deepEqual(f.db.get(vaults(i)[0])['source-cursor'],[]);
+   assert.deepEqual(f.db.get(vaults(i)[0])['source-receipt'],[]);
+  }
+  if(overlap)await switchProfile(1,0,0);
+  async function challenge(op,phase){
+   await step(i,async()=>{
+    const q=await op.plan(phase),original=h.snapshot();
+    const admission=phase==='admission';
+    const cases=admission?['previewDrift','binding']:['badCopy','badProof','frontier'];
+    for(const key of [...cases,'markerDrift','publication']){
+     const copy=structuredClone(q),saved=f.control[key];
+     if(key==='binding')copy.payload[8]=copy.payload[7];
+     else if(key==='frontier')copy.payload[18][0][1]--;
+     else f.control[key]=true;
+     try{await assert.rejects(op.execute(copy),/testhost/);}
+     finally{if(key in f.control)f.control[key]=saved;}
+     assert.equal(h.snapshot(),original);
+     assert.deepEqual(await preflight(active.s),active.before);
+     checks.push(['denied',phase,key]);
+    }
+    assert((await op.execute(q)).committed);
+   });
+  }
+  const first=f.operation(i,mode!=='unchanged'&&mode!=='unchangedPrepared');
+  const cancel=['prepared','unchangedPrepared','ahead','staged'].includes(mode);
+  if(cancel){
+   await first.run('admission');
+   if(['ahead','staged'].includes(mode))await first.run('stage');
+   if(mode==='staged')await first.run('stage-ack');
+   await challenge(first,'abandon-register');
+   for(const phase of sourcePaths[mode].slice(1))await first.run(phase);
+   const trail=snapshot().events.map(JSON.parse).filter(e=>e[6]==='dispatch'&&e[9]===first.id);
+   assert.deepEqual(trail.map(e=>e[11]),['admission',...(['ahead','staged'].includes(mode)?['stage']:[]),
+    ...(mode==='staged'?['stage-ack']:[]),...sourcePaths[mode]]);
+  }else await first.complete();
+  const v=vaults(i)[0],db=()=>f.db.get(v);
+  const metadata=()=>raw([db()['source-cursor'],db()['source-receipt']]);
+  const prior=metadata(),archive=raw(f.reg()['abandon-archive']);
+  assert.equal(f.reg()['abandon-archive'].length,Number(cancel));
+  assert.equal(db()['source-cursor'].length,Number(!cancel));
+  if(overlap)await switchProfile(0,1,3);
+  const group=f.operation(overlap?1:2,true,false,overlap);
+  await group.complete();
+  assert.equal(metadata(),prior);
+  if(overlap)await switchProfile(1,0,4);
+  const activeBefore=raw(db()['vault-record']);
+  const next=f.operation(i,changed,true,overlap);
+  await challenge(next,'admission');
+  if(changed){await next.run('stage');await next.run('stage-ack');}
+  await next.run('enter-committing');await next.finish();
+  assert.equal(raw(db()['vault-record'])!==activeBefore,changed);
+  assert.notEqual(metadata(),prior);
+  assert.equal(raw(f.reg()['abandon-archive']),archive);
+  assert.equal(f.reg()['unresolved-index'].length,0);
+  const proof=await step(i,verify);
+  for(const op of [first,group,next])assert(proof.allocationProof.excludedIds.includes(op.id));
+  checks.push(['chain',first.id,group.id,next.id,hash(prior),hash(metadata()),hash(archive)]);
+ }
+ async function priorCancel(changed){
+  const a=f.operation(2,changed);
+  await f.operation(1).run('admission');await a.begin();
+  fault='revoke';
+  await assert.rejects(a.run('promote'),/owner lost/);
+  assert.equal(await resolve(),'prior');
+  await inspect();
+  const original=h.snapshot(),before=snapshot();
+  const promotions=before.events.map(JSON.parse).filter(e=>e[6]==='dispatch'&&e[11]==='promote');
+  assert.equal(promotions.length,1);
+  assert.equal(hash(promotions[0]),pending.link);
+  const s=sessions.get(2);
+  await lock(s);
+  try{
+   const actual=await preflight(s);
+   assert.equal(raw(actual),pending.prior);
+   assert.equal(actual.registry['abandon-witness'].length,0);
+   assert.equal(actual.registry['unresolved-index'].length,3);
+   await assert.rejects(a.plan('abandon-register'),/recovery: owner/);
+   assert.equal(h.snapshot(),original);
+   assert.deepEqual(await preflight(s),actual);
+   checks.push(['prior promotion cancellation allocation denied',pending.link]);
+  }finally{await unlock(s);}
+ }
+ return {priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+  revision,tamper};
+ async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
    assert(old.allocationProof.allocations.some(([v,intent,,kind])=>intent===op.id&&kind==='intent'&&v===intent));
    const slot=[null,ordinal];
-   await step(2,async()=>{
+   await step(owner,async()=>{
     for(const usedId of [id,...alsoReject]){
      assert(old.allocationProof.excludedIds.includes(usedId));
      const original=h.snapshot();
@@ -732,8 +986,8 @@ export async function controller(ctx,origin,recovery){
    assert.deepEqual(rows[0],[fresh,op.id,issued[12],'source-intent-revision',slot]);
    checks.push(['F2 collision / fresh CAS',id,op.id,slot,fresh]);
    return fresh;
-  },
-  async tamper(){
+  }
+  async function tamper(){
    const c=snapshot(),idx=c.events.findIndex(x=>JSON.parse(x)[11]==='stage-ack');
    assert(idx>0);
    c.events.splice(idx,1);
@@ -743,7 +997,7 @@ export async function controller(ctx,origin,recovery){
    c.frontier=[c.frontier[0],c.events.length-1,hash(JSON.parse(c.events.at(-1))),c.events.length];
    await assert.rejects(h.verify(raw(c)));
    await step(1,verify);
-  }};
+  }
 }
 
 // Each fault uses a fresh context. Stop at the first occurrence of the
@@ -782,7 +1036,7 @@ async function nativeFault(ctx,origin,change,catalog){
    return result;
   },Object.entries(catalog).map(([name,db])=>[name,Object.keys(db)]));
   const baseline=await snapshot();
-  await page.evaluate(({name,store,key,value})=>new Promise((resolve,reject)=>{
+  await page.evaluate(({name,store,key,value,replace})=>new Promise((resolve,reject)=>{
    const open=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
    open.onupgradeneeded=()=>open.transaction.abort();
    open.onerror=()=>reject(open.error);
@@ -791,6 +1045,7 @@ async function nativeFault(ctx,origin,change,catalog){
     tx.onabort=()=>{db.close();reject(tx.error);};
     tx.oncomplete=()=>{db.close();resolve();};
     if(value===null)table.delete(key);
+    else if(replace)table.put(value,key);
     else table.add(value,key);
    };
   }),change);
@@ -861,13 +1116,14 @@ export async function crossHost(first,second){
 }
 
 export async function runMix(context,origin){
- async function scenario(label,test,recovery=false){
+ async function scenario(label,test,recovery=false,overlap=false){
   const ctx=await context();
   try{
-   const host=await controller(ctx,origin,recovery);
+   const host=await controller(ctx,origin,recovery,overlap);
    await test(host,ctx);host.report(label);
   }finally{await ctx.close();}
  }
+ await matrix(scenario,origin);
  await scenario('T01/02/04/05/07 group + live source, first source',async h=>{
   const group=h.operation(1),b=h.operation(2);
   await b.run('admission');
@@ -1053,3 +1309,44 @@ export const driftCases=[
 export function driftFault(h,mode,target,mutate){
  return mode==='group'?groupFault(h,target,'loss',false,{kind:'B',mutate}):sourceFault(h,mode,target,'loss',mutate);
 }
+
+export async function matrix(scenario,origin){
+ for(const overlap of [false,true])for(const mode of ['changed','unchanged'])for(const changed of [false,true])
+  await scenario('M11 T07 group first '+(overlap?'overlap ':'same ')+mode+' to '+(changed?'changed':'unchanged'),
+   h=>h.chain(mode,changed,true),false,overlap);
+ await scenario('M11 T04 abandon with original live group',async h=>{
+  const a=h.operation(2),b=h.operation(1);
+  await b.run('admission');await a.run('admission');await a.run('stage');
+  await b.run('stage');
+  for(const phase of sourcePaths.ahead)await a.run(phase);
+  await b.run('stage-ack');await b.run('stage',1);await b.run('stage-ack',1);
+  await b.run('enter-committing');await b.finish();
+ });
+ for(const changed of [true,false])
+  await scenario('M11 T08 prior cancellation '+changed,h=>h.priorCancel(changed),2);
+ for(const [phase,kind] of extraFaults)
+  await scenario('M11 T04 T05 T08 '+phase+' '+kind,(h,ctx)=>groupFault(h,phase,'loss',false,
+   {kind,mutate:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
+ for(const overlap of [false,true])for(const mode of Object.keys(sourcePaths))for(const changed of [false,true])
+  await scenario('M11 T07 '+(overlap?'overlap ':'same ')+mode+' to '+(changed?'changed':'unchanged'),
+   h=>h.chain(mode,changed),false,overlap);
+ await scenario('M11 T09 concurrent reservations',h=>h.reservations());
+ for(const i of [2,1])await scenario('M11 T01 T02 retired '+(3-i)+' vault',h=>h.retired(i));
+ await scenario('M11 T03 A C A independent heads',h=>h.graph(),false,true);
+ await scenario('M11 T04 reverse live group completes',async h=>{
+  const a=h.operation(2),b=h.operation(1);
+  await b.run('admission');await a.begin();await h.rejectOwners();
+  await b.run('stage');await a.finish();
+  await b.run('stage-ack');await b.run('stage',1);await b.run('stage-ack',1);
+  await b.run('enter-committing');await b.finish();
+ });
+ await scenario('M11 T06 first wrong progress',(h,ctx)=>groupFault(h,'promote','loss',
+  {progress:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
+ await scenario('M11 T06 missing first receipt',(h,ctx)=>groupFault(h,'promote','loss',
+  (change,catalog)=>nativeFault(ctx,origin,change,catalog)),true);
+}
+
+export const extraFaults=[
+ ['promote','mixed'],['finalize','artifact'],['stage','foreign-index'],['stage','foreign-intent'],
+ ['commit-ack','index'],['retire','foreign-index']
+];

@@ -200,3 +200,18 @@ for(const fault of ['loss','revoke','withhold'])
   const ctx=model(),h=await controller(ctx,'model',2);
   assert.equal(await sourceFault(h,'mixed','abandon-retire',fault),ctx.writes.length);
  });
+
+import {extraFaults} from './browser-h1/mix-native.mjs';
+for(const [phase,kind] of extraFaults)
+ test('M11 model blocked '+phase+' '+kind,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true);
+  assert.equal(await groupFault(h,phase,'loss',false,{kind,mutate:ctx.mutate}),ctx.writes.length);
+  assert.equal(ctx.setupWrites.length,1);
+ });
+for(const changed of [true,false])
+ test('M11 model prior promotion denies cancellation allocation '+changed,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',2);
+  await h.priorCancel(changed);
+  assert.equal(ctx.writes.at(-1)[1].some(([store])=>store==='source-receipt'),true);
+  assert.equal(ctx.setupWrites.length,0);
+ });

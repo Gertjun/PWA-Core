@@ -13,7 +13,7 @@ const pointer=s=>s?JSON.parse(s).slice(-3):null;
 export const options={interleaved:true,groupStage:true,groupStageAck:true,groupPromote:true,groupComplete:true,groupCleanup:true,mixedHistory:true};
 export async function fixture(third=U(802),native=null){
  const A=makeDomain(10,20,'Personal'),B=makeDomain(11,21,'shared'),C=makeDomain(12,22,'third');
- const profiles=[profile({domains:[A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
+ const profiles=[profile({domains:[native?.overlap?{...B,domainRef:U(14)}:A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
  let reg=empty(MIX_REGISTRY_STORES),serial=1000;
  const vaults=[A,B,C].map(({vaultId},i)=>[vaultId,{...empty(MIX_PHYSICAL_STORES),'vault-record':[['current',{
   version:1,revision:U(100+i*2),state:'active',snapshot:{envelope:'synthetic-'+i,sync:null,device:null,deviceId:null},
@@ -29,9 +29,15 @@ export async function fixture(third=U(802),native=null){
  },options);
  const owners=profiles.map((p,i)=>h.bindOwner(p,i===2?third:U(800+i),i+1));
  const recovery=native?.recovery?h.bindOwner(profiles[native.recovery===2?2:1],U(803),4):null;
+ // Independent pre-bound owners for new intents only. Never transfer an operation.
+ const extra=native?.overlap?[1,0].map((i,n)=>h.bindOwner(profiles[i],U(810+n),4+n)):[];
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
- function operation(which=0,changed=true,source=which!==1){
+ function operation(which=0,changed=true,source=which!==1,newSession=false){
   const p=profiles[which];let owner=owners[which],epoch=which+1;
+  if(newSession){
+   if(!extra.length||which>1)throw Error('missing independent session');
+   owner=extra[1-which];epoch=5-which;
+  }
   const scope=[p.scopeId,p.profileId,p.roleId],domains=p.domains,vs=domains.map(d=>d.vaultId),v=vs[0];
   const id=fresh(),rev=fresh(),alloc=[[id,'intent',[null,0]],[rev,'prepared-revision',[null,0]]];
   const index=domains.map(d=>[d.vaultId,tuple('h1-unresolved-owner',d.vaultId,id,source?'source':'group',...scope,d.domainRef)]);
@@ -218,5 +224,5 @@ export async function fixture(third=U(802),native=null){
   }
   return {id,recover,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
- return {h,recovery,profiles,operation,control,reg:()=>reg,db};
+ return {h,recovery,profiles,operation,reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
 }
