@@ -55,11 +55,26 @@ test('MIX readback refuses a forged successor even with a recomputed terminal di
 
 // Exercise the same controller and host boundaries with a deterministic
 // transport. Only the Playwright run establishes actual locks and IDB.
-import {controller,recoverySteps,groupFault,crossHost} from './browser-h1/mix-native.mjs';
+import {controller,recoverySteps,groupFault,crossHost,anomalies} from './browser-h1/mix-native.mjs';
 import {createProfileCatalog,sessionLockNames,physicalVaultName} from '../js/core/h1/profile.js';
 function model(){
  const db={},writes=[];
- return {writes,async newPage(){
+ const setupWrites=[];
+ function mutate({name,store,key,value},catalog){
+  const snapshot=()=>structuredClone(Object.fromEntries(Object.keys(catalog).map(k=>[k,db[k]])));
+  const before=snapshot();
+  const rows=db[name][store];
+  if(value===null){
+   const index=rows.findIndex(([k])=>k===key);
+   assert(index>=0);rows.splice(index,1);
+  }else{
+   assert(!rows.some(([k])=>k===key));
+   rows.push([key,value]);rows.sort(([a],[b])=>a<b?-1:1);
+  }
+  setupWrites.push([name,store,key,value]);
+  return [before,snapshot()];
+ }
+ return {writes,setupWrites,mutate,async newPage(){
   let closed=false,gate=false,revoked=false,generation=0;
   const frame={isDetached:()=>closed,evaluate:(fn,args)=>fn(args.map(x=>x.value))};
   return {goto(){},mainFrame:()=>frame,isClosed:()=>closed,close(){closed=true;},
@@ -142,3 +157,12 @@ test('MIX model: revoked promotion successor cannot dispatch its commit ACK',asy
  const ctx=model(),h=await controller(ctx,'model',true);
  assert.equal(await groupFault(h,'promote','loss',true),ctx.writes.length);
 });
+
+for(const [phase,kind] of anomalies)for(const fault of ['loss','revoke']){
+ test('MIX model: settled blocked '+phase+' '+kind+' '+fault,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true);
+  const original=await groupFault(h,phase,fault,false,{kind,mutate:ctx.mutate});
+  assert.equal(ctx.setupWrites.length,1);
+  assert.equal(ctx.writes.length,original);
+ });
+}

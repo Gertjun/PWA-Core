@@ -54,12 +54,12 @@ export async function controller(ctx,origin,recovery){
  }
  // Initial full catalog under disjoint owners, once in a fresh context.
  await bind(1,expected(1));await bind(2,{[physical(vaults(2)[0])]:f.db.get(vaults(2)[0])});
- async function foreign(i){
+ async function foreign(i,settling=false){
   const evidence=[];
   for(const [j,s] of sessions)if(j!==i){
    const image=await call(s.handle,'scan');
    for(const v of vaults(j)){
-    assert.deepEqual(image[physical(v)],f.db.get(v));
+    if(!settling)assert.deepEqual(image[physical(v)],f.db.get(v));
     evidence.push([v,image[physical(v)]]);
    }
   }
@@ -327,7 +327,7 @@ export async function controller(ctx,origin,recovery){
    }
    if(!recovery)await authority.finish(observer,ticket);
    const [image,other]=scan?JSON.parse(scan):[];
-   const result=raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
+   const result=raw(other)!==external?'blocked':raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
    const observed=record('observe',[approval,attempt,link,session,...(scan?
     ['settled',retain(image.registry),vs.map(v=>[v,retain(image[physical(v)])]),retain(other)]:
     ['unproved',null,null,null])]);
@@ -364,7 +364,6 @@ export async function controller(ctx,origin,recovery){
    await binding.check(observer,true);
    if(recovery){
     assert.equal(h.snapshot(),original);
-    if(scan)assert.equal(result,pending.terminal==='abort'?'prior':'successor');
     const forged=JSON.parse(bytes),row=JSON.parse(forged.events[3]);
     row[13][6]=result==='successor'?'prior':'successor';
     forged.events[3]=raw(row);forged.frontier[2]=hash(row);
@@ -391,7 +390,7 @@ export async function controller(ctx,origin,recovery){
     await assert.rejects(h.integrate(original,invented,ticket,f.recovery),assert.AssertionError);
     await assert.rejects(h.integrate(original,raw(altered),ticket,f.recovery),assert.AssertionError);
     await assert.rejects(h.integrate(h.prefix(),bytes,ticket,f.recovery),/recovery: stale frontier/);
-    if(scan)assert.equal(raw([await call(observer.handle,'scan'),await foreign(i)]),scan);
+    if(scan)assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
     assert.deepEqual(await verify(),proof);
     checks.push(['integration denied: missing, copied, substituted, forged, foreign, stale frontier',result]);
     await assert.rejects(h.integrate(original,bytes,ticket,{...f.recovery}),/recovery: reservation/);
@@ -415,6 +414,11 @@ export async function controller(ctx,origin,recovery){
      bad.events[2]=raw(obs);end[5]=end[13][0]=hash(obs);end[13][6]='successor';
      bad.events[3]=raw(end);bad.frontier[2]=hash(end);bad.objects=[...objects];
      await assert.rejects(h.integrate(original,raw(bad),ticket,f.recovery),assert.AssertionError);
+     if(result!=='blocked'){
+      end[13][6]='blocked';
+      bad.events[3]=raw(end);bad.frontier[2]=hash(end);
+      await assert.rejects(h.integrate(original,raw(bad),ticket,f.recovery),assert.AssertionError);
+     }
      assert.equal(h.snapshot(),original);
     }
     if(pairs.has(probe)){
@@ -424,7 +428,7 @@ export async function controller(ctx,origin,recovery){
      await assert.rejects(h.integrate(original,bytes,ticket,f.recovery),/recovery: stale gate/);
      assert.equal(h.snapshot(),original);
      assert.equal((await verify()).outstanding,attempt);
-     assert.equal(raw([await call(observer.handle,'scan'),await foreign(i)]),scan);
+     assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
      return 'stale';
     }
     const integrated=await h.integrate(original,bytes,ticket,f.recovery);
@@ -446,6 +450,28 @@ export async function controller(ctx,origin,recovery){
     await assert.rejects(verifyMixTransitionEvidence(raw(duplicate),raw(duplicate),h.prefix(),options));
     await assert.rejects(h.verify(raw({...snapshot(),events:[...snapshot().events,...events]})));
     assert.equal(h.snapshot(),exact);
+    if(result==='blocked'){
+     const replay=await verify();
+     assert.deepEqual(replay,integrated);
+     for(const key of ['registryDigest','physicalDigests','allocationProof'])
+      assert.deepEqual(replay[key],proof[key]);
+     await assert.rejects(h.acquireSuccessor(f.recovery));
+     if(scan){
+      assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
+      const changed=snapshot(),obs=JSON.parse(changed.events.at(-2)),end=JSON.parse(changed.events.at(-1));
+      obs[13][5]=a;
+      changed.events[changed.events.length-2]=raw(obs);
+      end[5]=end[13][0]=hash(obs);
+      changed.events[changed.events.length-1]=raw(end);changed.frontier[2]=hash(end);
+      await assert.rejects(h.verify(raw(changed)));
+      // Challenge structural replay even when the candidate and frontier are
+      // changed together. Keep the actual private settlement bytes fixed.
+      const replayWith=(candidate,rows)=>verifyMixTransitionEvidence(candidate,candidate,h.prefix(),
+       {...options,readProof:raw([link,rows,identity[0],identity[1],scan,null])});
+      assert.deepEqual(await replayWith(exact,events),replay);
+      await assert.rejects(replayWith(raw(changed),changed.events.slice(-4)));
+     }
+    }
     pending.classification=result;
     pending.observer=observer;
     checks.push(['integrated '+event[11],result,link,previous]);
@@ -554,6 +580,51 @@ export async function controller(ctx,origin,recovery){
    checks.push(['separate '+(ack==='stage-ack'?'stage':'commit')+' ACK',trail[3][12]]);
   }finally{halted=true;}
  }
+ // Isolated fixture preparation only. Never exposed to the observer or host.
+ async function prepareFault(kind,mutate){
+  assert(recovery&&pending&&!pending.started&&pending.s.page.isClosed());
+  const {prior,successor,terminal}=pending;
+  const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(2).map(v=>[v,f.db.get(v)])];
+  const [image,other]=structuredClone(baseline);
+  let name,store,key,value=null;
+  if(kind==='index'){
+   name='registry';store='unresolved-index';key=vaults(1)[0];
+   const rows=image.registry[store];
+   if(terminal==='abort'){
+    value=JSON.parse(successor).registry[store].find(([v])=>v===key)[1];
+    rows.push([key,value]);rows.sort(([a],[b])=>a<b?-1:1);
+   }else{
+    const index=rows.findIndex(([v])=>v===key);
+    assert(index>=0);rows.splice(index,1);
+   }
+  }else{
+   const foreign=kind==='B';
+   name=physical(vaults(foreign?2:1)[0]);store='vault-record';key='current';
+   const db=foreign?other[0][1]:image[name];
+   assert.equal(db[store].length,1);db[store]=[];
+  }
+  const bytes=raw([image,other]);
+  assert.notEqual(bytes,raw(baseline));
+  const catalog=([own,others])=>({...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))});
+  const [before,after]=await mutate({name,store,key,value},catalog(baseline));
+  assert.equal(raw(before),raw(catalog(baseline)));
+  assert.equal(raw(after),raw(catalog([image,other])));
+  checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash([image,other])]);
+  return bytes;
+ }
+ function checkFault(before){
+  const {read,event}=pending;
+  assert.equal(pending.classification,'blocked');
+  const [observe,resolve]=JSON.parse(read).events.slice(2).map(JSON.parse);
+  assert.equal(observe[13][4],'settled');
+  assert.equal(resolve[13][6],'blocked');
+  const objects=new Map(snapshot().objects),get=digest=>JSON.parse(objects.get(digest));
+  const [,,,,,registry,owned,other]=observe[13];
+  assert.deepEqual(owned.map(([v])=>v),event[10]);
+  const image=Object.fromEntries([...owned].reverse().map(([v,d])=>[physical(v),get(d)]));
+  assert.equal(raw([{...image,registry:get(registry)},get(other)]),before);
+  checks.push(['settled blocked / exact before and after',hash(JSON.parse(before))]);
+ }
  function report(label){
   if(pending?.read)pending.audit(pending.read);
   const extension=JSON.parse(pending?.read??pending?.denied??'null');
@@ -564,7 +635,7 @@ export async function controller(ctx,origin,recovery){
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
    phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
- return {between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ return {prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   async revision(op,id,ordinal,phase,alsoReject=[]){
    const old=await verify();
    assert(old.allocationProof.allocations.some(([v,intent,,kind])=>intent===op.id&&kind==='intent'&&v===intent));
@@ -610,7 +681,57 @@ export async function controller(ctx,origin,recovery){
 // selected phase, leaving B live throughout the original and recovery reads.
 export const recoverySteps=['admission','stage-ack','enter-committing','promote','commit-ack',
  'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'];
-export async function groupFault(h,target,fault,revokeAck=false){
+// One out-of-band fault in a disposable context after terminal and owner loss.
+// This is neither an atomicity failure nor part of the read-only resolver.
+async function nativeFault(ctx,origin,change,catalog){
+ const page=await ctx.newPage();
+ try{
+  await page.goto(origin);
+  // Independent test instrumentation, never an input to settlement.
+  const snapshot=()=>page.evaluate(async layout=>{
+   const result={};
+   for(const [name,stores] of layout){
+    result[name]=await new Promise((resolve,reject)=>{
+     const open=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
+     open.onupgradeneeded=()=>open.transaction.abort();
+     open.onerror=()=>reject(open.error);
+     open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction(stores,'readonly');
+      const image=Object.fromEntries(stores.map(k=>[k,[]]));
+      tx.onabort=()=>{db.close();reject(tx.error);};
+      tx.oncomplete=()=>{db.close();resolve(image);};
+      for(const k of stores){
+       const request=tx.objectStore(k).openCursor();
+       request.onsuccess=()=>{
+        const c=request.result;
+        if(c){image[k].push([c.key,c.value]);c.continue();}
+       };
+      }
+     };
+    });
+   }
+   return result;
+  },Object.entries(catalog).map(([name,db])=>[name,Object.keys(db)]));
+  const baseline=await snapshot();
+  await page.evaluate(({name,store,key,value})=>new Promise((resolve,reject)=>{
+   const open=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
+   open.onupgradeneeded=()=>open.transaction.abort();
+   open.onerror=()=>reject(open.error);
+   open.onsuccess=()=>{
+    const db=open.result,tx=db.transaction(store,'readwrite'),table=tx.objectStore(store);
+    tx.onabort=()=>{db.close();reject(tx.error);};
+    tx.oncomplete=()=>{db.close();resolve();};
+    if(value===null)table.delete(key);
+    else table.add(value,key);
+   };
+  }),change);
+  return [baseline,await snapshot()];
+ }finally{await page.close();}
+}
+export const anomalies=[
+ ['admission','index'],['admission','B'],['stage','own'],['promote','B']
+];
+export async function groupFault(h,target,fault,revokeAck=false,setup){
  const a=h.operation(1),b=h.operation(2);
  await b.run('admission');
  const path=[['admission']];
@@ -628,6 +749,17 @@ export async function groupFault(h,target,fault,revokeAck=false){
  await assert.rejects(a.run(...path[index]),/owner lost/);
  await assert.rejects(b.run('stage'),/blocked/);
  await assert.rejects(h.acknowledge(a));
+ if(setup){
+  const before=await h.prepareFault(setup.kind,setup.mutate);
+  assert.equal(await h.resolve(),'blocked');
+  h.checkFault(before);
+  await assert.rejects(h.resolve());
+  await assert.rejects(h.inspect());
+  await assert.rejects(h.acknowledge(a));
+  await assert.rejects(a.run('stage'),/blocked/);
+  await assert.rejects(b.run('stage'),/blocked/);
+  return index+2;
+ }
  assert.equal(await h.resolve(),{revoke:'prior',loss:'successor',withhold:'blocked'}[fault]);
  await assert.rejects(h.resolve());
  await assert.rejects(a.run('promote',1),/blocked/);
@@ -663,7 +795,7 @@ export async function runMix(context,origin){
   const ctx=await context();
   try{
    const host=await controller(ctx,origin,recovery);
-   await test(host);host.report(label);
+   await test(host,ctx);host.report(label);
   }finally{await ctx.close();}
  }
  await scenario('T01/02/04/05/07 group + live source, first source',async h=>{
@@ -783,4 +915,7 @@ export async function runMix(context,origin){
  }finally{await Promise.all(pair.map(ctx=>ctx.close()));}
  for(const phase of recoverySteps)for(const fault of ['revoke','loss','withhold'])
   await scenario('T06/08 group '+phase+' '+fault,h=>groupFault(h,phase,fault),true);
+ for(const [phase,kind] of anomalies)for(const fault of ['loss','revoke'])
+  await scenario('T08 settled blocked '+phase+' '+kind+' '+fault,(h,ctx)=>
+   groupFault(h,phase,fault,false,{kind,mutate:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
 }

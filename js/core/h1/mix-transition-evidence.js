@@ -161,20 +161,37 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
     [...rows].reverse().map(([v,digest])=>[physicalVaultName(v),read(digest)])),registry:read(registry)});
    const prior=image(active.physical,active.before),successor=image(active.afterPhysical,active.after);
    const other=[...originalPhysical].filter(([v])=>!vs.includes(v)).map(([v,d])=>[v,read(d)]);
-   const hashes=await Promise.all([prior,successor,other].map(value=>mixHash(raw(value))));
-   const [a0,a1,foreign]=hashes;
+   const [a0,a1]=await Promise.all([prior,successor].map(value=>mixHash(raw(value))));
    if(a0===a1||!same(read(a0),prior)||!same(read(a1),successor))fail();
    const rows=full.events.slice(seq,seq+4);
    // The trusted host supplies canonical retained facts, never executable policy.
    const [dispatch,events,owner,epoch,scan,attestation]=array(parse(readProof),6);
    if(dispatch!==link||!same(events,rows)||sessions.get(owner)?.epoch!==epoch||
     epoch===sessions.get(binding[1]).epoch)fail();
-   let result='blocked';
+   let result='blocked',observation=['unproved',null,null,null];
    if(scan!==null){
     const [actual,foreignRows]=array(parse(scan),2);
-    if(!same(foreignRows,other))fail();
-    result=same(actual,prior)?'prior':same(actual,successor)?'successor':'blocked';
-    if(result==='blocked')fail();
+    // Settlement proves a stable full inventory, not membership in H0/H1.
+    // Rebind every observed object to the private scan, including anomalies.
+    function inventory(value,reference){
+     if(!same(Object.keys(value),Object.keys(reference)))fail();
+     for(const rows of Object.values(value))for(const row of array(rows))array(row,2);
+    }
+    if(!same(Object.keys(actual),Object.keys(prior))||array(foreignRows).length!==other.length)fail();
+    for(const name of Object.keys(prior))inventory(actual[name],prior[name]);
+    for(const [i,row] of foreignRows.entries()){
+     const [v,db]=array(row,2);
+     if(v!==other[i][0])fail();
+     inventory(db,other[i][1]);
+    }
+    async function observed(value){
+     const digest=await mixHash(raw(value));
+     if(!same(read(digest),value))fail();
+     return digest;
+    }
+    const owned=await Promise.all(vs.map(async v=>[v,await observed(actual[physicalVaultName(v)])]));
+    observation=['settled',await observed(actual.registry),owned,await observed(foreignRows)];
+    if(same(foreignRows,other))result=same(actual,prior)?'prior':same(actual,successor)?'successor':'blocked';
    }
    const attested=same(attestation,[owner,epoch,link,observer,key,vs]);
    if(!sessions.has(owner)||!same(sessions.get(owner).key,key)||owner===binding[1]||
@@ -191,9 +208,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
    }
    await expect(0,'prepare',[...pending,start,a0,a1]);
    await expect(1,'approve',[previous,...pending,observer,'read-only','allow']);
-   if(result!=='blocked'&&!same(read(foreign),other))fail();
-   await expect(2,'observe',[previous,...pending,observer,...(result==='blocked'?
-    ['unproved',null,null,null]:['settled',result==='successor'?active.after:active.before,physical,foreign])]);
+   await expect(2,'observe',[previous,...pending,observer,...observation]);
    await expect(3,'resolve',[previous,...pending,observer,a0,a1,result]);
    if(result==='blocked')outstanding=active.attempt;
    else{

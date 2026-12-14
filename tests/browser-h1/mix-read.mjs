@@ -96,11 +96,13 @@ export function verifyRead(bytes,subject,scan){
   expect('observe',[last,attempt,link,session,'unproved',null,null,null]);
  }else{
   const [image,other]=JSON.parse(scan);
-  assert.equal(raw(other),subject.foreign);
+  assert.deepEqual(other.map(([v])=>v),JSON.parse(subject.foreign).map(([v])=>v));
   const registry=object(image.registry),owned=vs.map(v=>[v,object(image[physicalVaultName(v)])]);
   expect('observe',[last,attempt,link,session,'settled',registry,owned,object(other)]);
-  if(raw(image)===prior)result='prior';
-  if(raw(image)===successor)result='successor';
+  if(raw(other)===subject.foreign){
+   if(raw(image)===prior)result='prior';
+   if(raw(image)===successor)result='successor';
+  }
  }
  expect('resolve',[last,attempt,link,session,a,b,result]);
  assert.equal(raw(c),bytes);

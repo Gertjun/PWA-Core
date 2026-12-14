@@ -31,7 +31,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    const reader=await acquire(1,null,true,clone(identity));
    const binding=await bindReader(reader,profiles,1,identity);
    const live=Object.freeze({...reader});
-   investigation={before,nextOwner,reader,live,binding,identity,d};
+   investigation={before,nextOwner,reader,live,binding,identity,d,physical:proof.physicalDigests};
    return {reader,identity:clone(identity)};
   }finally{busy=false;}
  }
@@ -52,6 +52,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    ['pwa-core-h1-v1-vault:'+v,JSON.parse(objects.get(h))])),registry:JSON.parse(objects.get(registry))});
   if(subject.prior!==image(proposal[4],proposal[3])||
    subject.successor!==(local?image(after,proposal[3]):image(proposal[4],after)))fail();
+  const expectedOther=q.physical.filter(([v])=>!d[10].includes(v)).map(([v,h])=>[v,JSON.parse(objects.get(h))]);
+  if(subject.foreign!==raw(expectedOther))fail();
   const authority=readAuthority(binding,subject,()=>{
    if(capture()!==q.before)fail();
    return raw(subject);
@@ -64,9 +66,9 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     if(!lease)fail();
     let scan=null;
     if(!withhold){
-     const image=await scanPage(live),other=await foreign(1);
-     if(raw(other)!==subject.foreign||raw(await scanPage(live))!==raw(image))fail();
-     scan=raw([image,other]);
+     const captureScan=async()=>raw([await scanPage(live),await foreign(1,true)]);
+     scan=await captureScan();
+     if(await captureScan()!==scan)fail();
     }
     await authority.finish(candidate,ticket);
     authority.verify(ticket,subject);
