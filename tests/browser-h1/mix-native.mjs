@@ -133,7 +133,7 @@ export async function controller(ctx,origin,recovery){
   if(fault==='contend')await assert.rejects(call(sessions.get(2).handle,'enter'),/busy/);
   const channel=fault==='live'?link:null;
   if(channel)await call(sessions.get(2).handle,'listen',channel);
-  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault,channel});
+  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault:fault==='unknown'?'abort':fault,channel});
   if(channel){
    assert.equal(tx.reply,'busy');
    checks.push(['live transaction contention',link,tx.reply]);
@@ -154,6 +154,13 @@ export async function controller(ctx,origin,recovery){
   await foreign(which);
   const journal=actual.registry[source?'source-intent':'journal'].find(([k])=>k===id)?.[1];
   await call(s.handle,'check');
+  if(fault==='unknown'){
+   // Harness-only rollback check above. The evidence gets no terminal or bytes.
+   assert(!committed&&source&&step==='promote');
+   await append('observe',[link,'unknown',null,null,null]);
+   halted=true;pending=null;
+   return {committed:false};
+  }
   const proof=await append('observe',[link,tx.outcome,hash(actual.registry),digestSet(actual,event[10]),journal?hash(journal):null]);
   await call(s.handle,'check');
   log.push(raw([link,actual]));
@@ -232,7 +239,7 @@ export async function controller(ctx,origin,recovery){
   assert.deepEqual([profile.scopeId,profile.profileId,profile.roleId],scope);
   assert.deepEqual(vaults(i),vs);
   assert.notEqual(observer.page,s.page);
-  const local=['stage','promote'].includes(event[11]);
+  const local=['stage','promote','remove-artifact','abandon-remove-stage'].includes(event[11]);
   if(!recovery)assert.equal(event[11],'stage');
   assert.equal(event[13][3],hash(JSON.parse(prior).registry));
   assert.deepEqual(event[13][4],digestSet(JSON.parse(prior),vs));
@@ -279,7 +286,7 @@ export async function controller(ctx,origin,recovery){
     // Rebuild every affected link so a broken hash cannot mask the error.
     for(const mutate of [
      (approval,dispatch)=>dispatch[13][2].pop(),
-     (approval,dispatch)=>dispatch[8]=sessions.get(2).session,
+     (approval,dispatch)=>dispatch[8]=sessions.get(3-i).session,
      approval=>approval[13][1]++
     ]){
      const changed=JSON.parse(original),[approval,dispatch]=changed.events.slice(-2).map(JSON.parse);
@@ -295,7 +302,7 @@ export async function controller(ctx,origin,recovery){
    await unlock(observer);
    const ticket=await authority.issue(observer);
    await assert.rejects(authority.receive(observer,{...ticket}),/invalid approval/);
-   await assert.rejects(authority.receive(sessions.get(2),ticket),/foreign reader/);
+   await assert.rejects(authority.receive(sessions.get(3-i),ticket),/foreign reader/);
    await authority.receive(observer,ticket);
    await assert.rejects(authority.receive(observer,ticket),/invalid approval/);
    const approval=record('approve',[prepare,attempt,link,session,ticket.mode,ticket.decision]);
@@ -498,26 +505,27 @@ export async function controller(ctx,origin,recovery){
    assert.equal(proof.status,'mix-transition-evidence-verified');
    assert.equal(raw(actual),classification==='prior'?prior:successor);
    assert.equal(hash(actual.registry),proof.registryDigest);
-   const other=await foreign(1);
-   assert.deepEqual(proof.physicalDigests,[...digestSet(actual,event[10]),...other.map(([v,x])=>[v,hash(x)])]);
+   const other=await foreign(s.i);
+   const observed=new Map([...digestSet(actual,event[10]),...other.map(([v,x])=>[v,hash(x)])]);
+   assert.deepEqual(proof.physicalDigests,[...f.db.keys()].map(v=>[v,observed.get(v)]));
    assert.deepEqual(await call(s.handle,'scan'),actual);
    await call(s.handle,'check');
-   sessions.set(1,s);
+   sessions.set(s.i,s);
    checks.push(['fresh full P',s.session,s.epoch,classification]);
    if(classification==='successor'){
     for(const v of event[10])f.db.set(v,actual[physical(v)]);
-    pending.ready=event[11]==='stage'?'stage-ack':event[11]==='promote'?'commit-ack':null;
+    pending.ready=event[13].length===19?null:event[11]==='stage'?'stage-ack':event[11]==='promote'?'commit-ack':null;
    }
   }finally{await unlock(s);}
  }
  async function acknowledge(op,revoke=false){
   assert(pending?.ready&&op.id===pending.event[9]&&halted&&!busy);
-  const count=frontier()[3],ack=pending.ready;
+  const count=frontier()[3],ack=pending.ready,domain=pending.event[13][0];
   pending=null;fault=null;halted=false;
   try{
    op.recover();
    const result=await step(1,async()=>{
-    const q=await op.plan(ack),s=active.s;
+    const q=await op.plan(ack,domain),s=active.s;
     const before=h.snapshot(),proof=await verify();
     async function denied(change,pattern){
      const copy=structuredClone(q);change(copy);
@@ -548,6 +556,22 @@ export async function controller(ctx,origin,recovery){
     assert.equal(h.snapshot(),before);
     assert.deepEqual(await preflight(s),active.before);
     checks.push(['ACK denied: wrong journal, epoch, session, lost gate',q.attempt]);
+    if(typeof revoke==='function'){
+     // Disposable intervention after valid full P and allocation, before prepare.
+     const name=physical(vaults(1)[domain]),expected=structuredClone(active.before);
+     const [[key]]=expected[name].receipt;
+     expected[name].receipt=[];
+     const extra=Object.fromEntries((await foreign(1)).map(([v,x])=>[physical(v),x]));
+     const images=await revoke({name,store:'receipt',key,value:null},{...active.before,...extra});
+     assert.equal(raw(images),raw([{...active.before,...extra},{...expected,...extra}]));
+     await assert.rejects(op.execute(q),/recovery: inventory/);
+     assert.equal(h.snapshot(),before);
+     assert.deepEqual(await verify(),proof);
+     assert.equal(raw(await call(s.handle,'scan')),raw(expected));
+     await foreign(1);
+     checks.push(['missing receipt denied before prepare',domain,key]);
+     return {revoked:true};
+    }
     if(revoke){
      await call(s.handle,'revoke');
      await assert.rejects(op.execute(q),/niet meer geldig/);
@@ -584,7 +608,8 @@ export async function controller(ctx,origin,recovery){
  async function prepareFault(kind,mutate){
   assert(recovery&&pending&&!pending.started&&pending.s.page.isClosed());
   const {prior,successor,terminal}=pending;
-  const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(2).map(v=>[v,f.db.get(v)])];
+  const owner=pending.s.i;
+  const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(3-owner).map(v=>[v,f.db.get(v)])];
   const [image,other]=structuredClone(baseline);
   let name,store,key,value=null;
   if(kind==='index'){
@@ -599,7 +624,7 @@ export async function controller(ctx,origin,recovery){
    }
   }else{
    const foreign=kind==='B';
-   name=physical(vaults(foreign?2:1)[0]);store='vault-record';key='current';
+   name=physical(vaults(foreign?3-owner:owner)[0]);store='vault-record';key='current';
    const db=foreign?other[0][1]:image[name];
    assert.equal(db[store].length,1);db[store]=[];
   }
@@ -635,7 +660,51 @@ export async function controller(ctx,origin,recovery){
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
    phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
- return {prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ async function forbidden(changed,mode){
+  const op=f.operation(2,changed);
+  await f.operation(1).run('admission');
+  await op.begin();
+  const prior=await step(2,()=>active.before),name=physical(vaults(2)[0]);
+  assert.deepEqual(prior[name]['source-receipt'],[]);
+  assert.deepEqual(prior[name].receipt,[]);
+  if(mode!=='committing'){
+   fault=mode;
+   assert.equal((await op.run('promote')).committed,false);
+  }
+  const before=snapshot(),rows=before.events.map(JSON.parse);
+  const commits=rows.filter(e=>e[6]==='dispatch'&&e[11]==='promote');
+  assert.equal(commits.length,Number(mode!=='committing'));
+  if(commits.length){
+   assert.deepEqual(commits[0][13][2].map(d=>d[0]).sort(),[
+    ...(changed?['receipt','vault-record']:[]),'source-cursor','source-receipt'].sort());
+   assert.equal(rows.at(-1)[13][1],mode);
+   assert.equal((await verify()).outstanding,mode==='unknown'?commits[0][12]:null);
+   const cut=structuredClone(before);
+   cut.events.splice(-2);cut.checks.splice(-2);
+   cut.frontier=[rows[0][3],cut.events.length-1,hash(rows.at(-3)),cut.events.length];
+   await assert.rejects(h.verify(raw(cut)));
+   const missing=structuredClone(before);
+   missing.events.splice(-2,1);
+   await assert.rejects(h.verify(raw(missing)));
+  }
+  // Exercise replay directly, independently of the halted controller.
+  const s=sessions.get(2);
+  await lock(s);
+  try{
+   assert.equal(raw(await preflight(s)),raw(prior));
+   if(mode==='unknown')await assert.rejects(op.plan('abandon-register'),/overgangsbewijs/);
+   else{
+    const proposal=await op.plan('abandon-register');
+    await assert.rejects(op.execute(proposal),/bronbewijs/);
+   }
+   assert.deepEqual(snapshot().events.slice(before.events.length).map(x=>JSON.parse(x)[6]),
+    mode==='unknown'?[]:['allocate']);
+   assert.deepEqual(snapshot().events.slice(0,before.events.length),before.events);
+   assert.equal(raw(await preflight(s)),raw(prior));
+   checks.push(['cancel denied',mode,hash(prior)]);
+  }finally{await unlock(s);}
+ }
+ return {forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   async revision(op,id,ordinal,phase,alsoReject=[]){
    const old=await verify();
    assert(old.allocationProof.allocations.some(([v,intent,,kind])=>intent===op.id&&kind==='intent'&&v===intent));
@@ -742,7 +811,8 @@ export async function groupFault(h,target,fault,revokeAck=false,setup){
  for(const i of [0,1])for(let n=0;n<2;n++)
   path.push(['record-delete-intent',i],['remove-artifact',i],['acknowledge-deletion',i]);
  path.push(['retire']);
- const index=path.findIndex(([step])=>step===target);
+ const [phase,occurrence=1]=target.split('#');
+ const index=path.map(([step],i)=>step===phase?i:-1).filter(i=>i>=0)[occurrence-1];
  assert(index>=0);
  for(const args of path.slice(0,index))assert((await a.run(...args)).committed);
  h.inject(fault);
@@ -766,7 +836,7 @@ export async function groupFault(h,target,fault,revokeAck=false,setup){
  if(fault==='withhold')await assert.rejects(h.inspect());
  else await h.inspect();
  await assert.rejects(h.acknowledge(b));
- if(fault==='loss'&&target==='promote')await h.acknowledge(a,revokeAck);
+ if(fault==='loss'&&['stage','promote'].includes(phase))await h.acknowledge(a,revokeAck);
  await assert.rejects(h.acknowledge(a));
  await assert.rejects(a.run('promote',1),/blocked/);
  await assert.rejects(b.run('stage'),/blocked/);
@@ -918,4 +988,68 @@ export async function runMix(context,origin){
  for(const [phase,kind] of anomalies)for(const fault of ['loss','revoke'])
   await scenario('T08 settled blocked '+phase+' '+kind+' '+fault,(h,ctx)=>
    groupFault(h,phase,fault,false,{kind,mutate:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
+ for(const fault of ['loss','revoke','withhold'])
+  await scenario('T07/08 mixed predecessors abandon-retire '+fault,h=>sourceFault(h,'mixed','abandon-retire',fault),2);
+ for(const [mode,target] of driftCases)
+  await scenario('T08 foreign drift '+mode+' '+target,(h,ctx)=>
+   driftFault(h,mode,target,(change,catalog)=>nativeFault(ctx,origin,change,catalog)),mode==='group'?true:2);
+ for(const changed of [true,false])for(const mode of ['committing','unknown','abort'])
+  await scenario('T07 forbidden '+changed+' '+mode,h=>h.forbidden(changed,mode));
+ for(const target of laterGroup)for(const fault of ['loss','revoke','withhold'])
+  await scenario('T06/08 group '+target+' '+fault,h=>groupFault(h,target,fault),true);
+ await scenario('T08 missing second promotion receipt',(h,ctx)=>groupFault(h,'promote#2','loss',
+  (change,catalog)=>nativeFault(ctx,origin,change,catalog)),true);
+ for(const [mode,path] of Object.entries(sourcePaths))for(const target of path)for(const fault of ['loss','revoke','withhold'])
+  await scenario('T07/08 '+mode+' '+target+' '+fault,h=>sourceFault(h,mode,target,fault),2);
+}
+
+export const laterGroup=['stage#2','stage-ack#2','promote#2','commit-ack#2','domain-ack#2',
+ ...[1,2,3,4].flatMap(n=>[...(n===1?[]:['record-delete-intent','acknowledge-deletion']),'remove-artifact'].map(step=>step+'#'+n))];
+
+export const sourcePaths={
+ changed:['admission','stage','stage-ack','enter-committing','promote','source-ack','finalize',
+  ...[1,2].flatMap(n=>['record-delete-intent','remove-artifact','acknowledge-deletion'].map(step=>step+'#'+n)),'retire'],
+ unchanged:['admission','enter-committing','promote','source-ack','finalize','retire'],
+ unchangedPrepared:['abandon-register','abandon-retire'],
+ prepared:['abandon-register','abandon-retire'],
+ ...Object.fromEntries(['ahead','staged'].map(mode=>[mode,['abandon-register','abandon-delete-intent','abandon-remove-stage','abandon-ack','abandon-retire']]))
+};
+export async function sourceFault(h,mode,target,fault,mutate){
+ const mixed=mode==='mixed';
+ let previous=0;
+ if(mixed){
+  await h.operation(2,false).complete();
+  await h.operation(2,true,false).complete();
+  previous=6+16; // no-change source, then single-vault group including both removals
+  mode='ahead';
+ }
+ const a=h.operation(2,!mode.startsWith('unchanged')),b=h.operation(1);
+ await b.run('admission');
+ const prefix={unchangedPrepared:['admission'],prepared:['admission'],ahead:['admission','stage'],staged:['admission','stage','stage-ack']}[mode]??[];
+ const path=[...prefix,...sourcePaths[mode]],index=path.indexOf(target);
+ assert(index>=0);
+ for(const step of path.slice(0,index))assert((await a.run(step.split('#')[0])).committed);
+ h.inject(fault);
+ await assert.rejects(a.run(target.split('#')[0]),/owner lost/);
+ await assert.rejects(a.run('abandon-register'),/blocked/);
+ const changed=mutate&&await h.prepareFault('B',mutate);
+ const result=changed?'blocked':{revoke:'prior',loss:'successor',withhold:'blocked'}[fault];
+ assert.equal(await h.resolve(),result);
+ if(changed)h.checkFault(changed);
+ await assert.rejects(h.resolve());
+ if(result==='blocked')await assert.rejects(h.inspect());
+ else await h.inspect();
+ await assert.rejects(h.acknowledge(a));
+ await assert.rejects(a.run('abandon-register'),/blocked/);
+ await assert.rejects(b.run('stage'),/blocked/);
+ return previous+index+2;
+}
+
+// One authenticated divergent full scan per position, in isolated contexts.
+export const driftCases=[
+ ...[...recoverySteps,'stage',...laterGroup].filter(step=>!['admission','promote'].includes(step)).map(step=>['group',step]),
+ ...Object.entries(sourcePaths).flatMap(([mode,path])=>path.map(step=>[mode,step]))
+];
+export function driftFault(h,mode,target,mutate){
+ return mode==='group'?groupFault(h,target,'loss',false,{kind:'B',mutate}):sourceFault(h,mode,target,'loss',mutate);
 }

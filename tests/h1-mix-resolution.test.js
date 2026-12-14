@@ -55,7 +55,7 @@ test('MIX readback refuses a forged successor even with a recomputed terminal di
 
 // Exercise the same controller and host boundaries with a deterministic
 // transport. Only the Playwright run establishes actual locks and IDB.
-import {controller,recoverySteps,groupFault,crossHost,anomalies} from './browser-h1/mix-native.mjs';
+import {controller,recoverySteps,groupFault,crossHost,anomalies,laterGroup,sourcePaths,sourceFault,driftCases,driftFault} from './browser-h1/mix-native.mjs';
 import {createProfileCatalog,sessionLockNames,physicalVaultName} from '../js/core/h1/profile.js';
 function model(){
  const db={},writes=[];
@@ -94,14 +94,14 @@ function model(){
     if(!reader)api.write=({name,delta,before,fault})=>{
      assert(gate);api.check();assert.deepEqual(db[name],before);
      writes.push([name,structuredClone(delta)]);
-     if(fault!=='revoke')for(const [store,k,old,value] of delta){
+     if(!['abort','revoke'].includes(fault))for(const [store,k,old,value] of delta){
       const rows=db[name][store],i=rows.findIndex(([a])=>raw(a)===raw(k));
       assert.deepEqual(rows[i]?.[1]??null,old);
       if(i>=0)rows.splice(i,1);
       if(value!==null)rows.push([k,value]);
       rows.sort(([a],[b])=>raw(a)<raw(b)?-1:1);
      }
-     return {image:before,revoked:fault==='revoke',requests:delta.length,outcome:fault==='revoke'?'abort':'complete'};
+     return {image:before,revoked:fault==='revoke',requests:delta.length,outcome:['abort','revoke'].includes(fault)?'abort':'complete'};
     };
     return {value:api,evaluate:(f,x)=>f(api,x),evaluateHandle:f=>({value:f(api)})};
    }};
@@ -166,3 +166,37 @@ for(const [phase,kind] of anomalies)for(const fault of ['loss','revoke']){
   assert.equal(ctx.writes.length,original);
  });
 }
+
+for(const target of laterGroup)for(const fault of ['loss','revoke','withhold'])
+ test('MIX later group '+target+' '+fault,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true);
+  const count=await groupFault(h,target,fault);
+  assert.equal(ctx.writes.length,count+Number(fault==='loss'&&['stage#2','promote#2'].includes(target)));
+ });
+test('MIX missing second promotion receipt denies valid ACK',async()=>{
+ const ctx=model(),h=await controller(ctx,'model',true);
+ assert.equal(await groupFault(h,'promote#2','loss',ctx.mutate),ctx.writes.length);
+ assert.equal(ctx.setupWrites.length,1);
+});
+for(const [mode,path] of Object.entries(sourcePaths))for(const target of path)for(const fault of ['loss','revoke','withhold'])
+ test('MIX source recovery '+mode+' '+target+' '+fault,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',2);
+  assert.equal(await sourceFault(h,mode,target,fault),ctx.writes.length);
+ });
+for(const changed of [true,false])for(const mode of ['committing','unknown','abort'])
+ test('MIX forbidden cancel '+changed+' '+mode,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',false);
+  await h.forbidden(changed,mode);
+  assert.equal(ctx.writes.length,3+2*Number(changed)+Number(mode!=='committing'));
+ });
+for(const [mode,target] of driftCases)
+ test('MIX foreign drift '+mode+' '+target,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',mode==='group'?true:2);
+  assert.equal(await driftFault(h,mode,target,ctx.mutate),ctx.writes.length);
+  assert.equal(ctx.setupWrites.length,1);
+ });
+for(const fault of ['loss','revoke','withhold'])
+ test('MIX mixed predecessors abandon-retire '+fault,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',2);
+  assert.equal(await sourceFault(h,'mixed','abandon-retire',fault),ctx.writes.length);
+ });

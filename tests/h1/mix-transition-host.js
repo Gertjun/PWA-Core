@@ -20,7 +20,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   if(busy||investigation||!mixedHistory||!acquire||before!==capture()||!prefix)fail();
   const c=JSON.parse(before),d=JSON.parse(c.events.at(-1)),o=owners.get(nextOwner);
   if(d[6]!=='dispatch'||!['stage','promote','admission','stage-ack','enter-committing','commit-ack',
-   'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'].includes(d[11])||!o||raw(o.scope)!==raw(d[7])||
+   'domain-ack','complete','source-ack','remove-artifact','abandon-register','abandon-delete-intent',
+   'abandon-remove-stage','abandon-ack','abandon-retire','finalize','record-delete-intent','acknowledge-deletion','retire'].includes(d[11])||!o||raw(o.scope)!==raw(d[7])||
    raw(o.vaults)!==raw(d[10])||c.events.some(x=>JSON.parse(x)[8]===o.sessionId))fail();
   busy=true;
   try{
@@ -28,10 +29,11 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     groupPromote,groupComplete,groupCleanup,mixedHistory});
    if(proof.outstanding!==d[12])fail();
    const identity=[o.sessionId,o.epoch,c.frontier[2],...readIds(c,proof)];
-   const reader=await acquire(1,null,true,clone(identity));
-   const binding=await bindReader(reader,profiles,1,identity);
+   const index=profiles.findIndex(p=>raw([p.scopeId,p.profileId,p.roleId])===raw(o.scope));
+   const reader=await acquire(index,null,true,clone(identity));
+   const binding=await bindReader(reader,profiles,index,identity);
    const live=Object.freeze({...reader});
-   investigation={before,nextOwner,reader,live,binding,identity,d,physical:proof.physicalDigests};
+   investigation={index,before,nextOwner,reader,live,binding,identity,d,physical:proof.physicalDigests};
    return {reader,identity:clone(identity)};
   }finally{busy=false;}
  }
@@ -46,8 +48,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   // Check both hypotheses against the retained prepare before issuing permission.
   const c=JSON.parse(q.before),objects=new Map(c.objects);
   const proposal=c.events.map(JSON.parse).find(e=>e[6]==='prepare'&&e[12]===d[12])[13];
-  const local=['stage','promote'].includes(d[11]),after=proposal[proposal.length===12?9:15];
-  if(proposal.length===19||d[11]==='promote'&&proposal[0]!==0)fail();
+  const local=['stage','promote','remove-artifact','abandon-remove-stage'].includes(d[11]),after=proposal[proposal.length===12?9:15];
+  q.source=proposal.length===19;
   const image=(rows,registry)=>raw({...Object.fromEntries([...rows].reverse().map(([v,h])=>
    ['pwa-core-h1-v1-vault:'+v,JSON.parse(objects.get(h))])),registry:JSON.parse(objects.get(registry))});
   if(subject.prior!==image(proposal[4],proposal[3])||
@@ -66,7 +68,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     if(!lease)fail();
     let scan=null;
     if(!withhold){
-     const captureScan=async()=>raw([await scanPage(live),await foreign(1,true)]);
+     const captureScan=async()=>raw([await scanPage(live),await foreign(q.index,true)]);
      scan=await captureScan();
      if(await captureScan()!==scan)fail();
     }
@@ -89,22 +91,22 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   try{
    const {identity}=retained;
    const credential=[...identity,crypto.randomUUID()];
-   const s=await acquire(1,null,false,clone(credential));
+   const s=await acquire(retained.index,null,false,clone(credential));
    if(s.page===retained.live.page)fail();
-   const binding=await bindReader(s,profiles,1,credential);
+   const binding=await bindReader(s,profiles,retained.index,credential);
    successor={s,binding,live:Object.freeze({...s})};
    [s.session,s.epoch]=identity;
    return s;
   }finally{busy=false;}
  }
  async function checkAck(owner,gate,inventory=true){
-  if(!successor||owner!==retained.nextOwner||retained.result!=='successor'||
+  if(!successor||retained.source||owner!==retained.nextOwner||retained.result!=='successor'||
    !['stage','promote'].includes(retained.d[11]))deny('owner');
   const {s,binding,live}=successor,{identity,subject,scan}=retained;
   if(s.session!==identity[0]||s.epoch!==identity[1])deny('identity');
   await binding.check(s,gate);
   if(inventory){
-   const image=await scanPage(live),other=await foreign(1);
+   const image=await scanPage(live),other=await foreign(retained.index);
    if(raw([image,other])!==scan||raw(await scanPage(live))!==raw(image))deny('inventory');
    await binding.check(s,gate);
   }

@@ -28,7 +28,7 @@ export async function fixture(third=U(802),native=null){
   verifyRecoveryCopy:q=>!control.badProof&&q.proof==='synthetic-proof-'+q.id&&q.raw===copies.get(q.id)?q:null
  },options);
  const owners=profiles.map((p,i)=>h.bindOwner(p,i===2?third:U(800+i),i+1));
- const recovery=native?.recovery?h.bindOwner(profiles[1],U(803),4):null;
+ const recovery=native?.recovery?h.bindOwner(profiles[native.recovery===2?2:1],U(803),4):null;
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
  function operation(which=0,changed=true,source=which!==1){
   const p=profiles[which];let owner=owners[which],epoch=which+1;

@@ -144,12 +144,16 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   // The host retains the observer proof separately from the supplied ledger.
 
   if(e[11]==='resolve-readback'){
-   if(!mixedHistory||active?.phase!=='dispatched'||active.source||recovery||
+   if(!mixedHistory||active?.phase!=='dispatched'||recovery||
     active.dispatch!==previous||!readProof||seq+4>full.events.length)fail();
-   const ack=active.step==='stage'?'stage-ack':active.step==='promote'?'commit-ack':null;
-   if(active.step==='promote'&&active.domain!==0)fail();
-   if(!ack&&(active.db!=='registry'||!['admission','stage-ack','enter-committing','commit-ack',
-    'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'].includes(active.step)))fail();
+   const ack=active.source?null:active.step==='stage'?'stage-ack':active.step==='promote'?'commit-ack':null;
+   const permitted=active.source?
+    ['admission','stage','stage-ack','enter-committing','promote','source-ack',...cleanupSteps,
+     'abandon-register','abandon-delete-intent','abandon-remove-stage','abandon-ack','abandon-retire']:
+    ['admission','stage','stage-ack','enter-committing','promote','commit-ack','domain-ack','complete',...cleanupSteps];
+   if(!permitted.includes(active.step))fail();
+   // The original prepare has already passed group or source replay.
+   // Source and cleanup reads are terminal, including physical removals.
    const binding=parse(full.events[seq-1]).slice(7,11),[key,,intent,vs]=binding;
    const observer=e[8],run=e[3],link=previous;
    for(const id of [observer,attempt]){
