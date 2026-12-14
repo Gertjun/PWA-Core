@@ -1,8 +1,12 @@
 # G-MIX-MATRIX · synthetische acceptatieproeven
 
-PT-HARM-CODEX-20261214-11 · kandidaat voor onafhankelijke beoordeling. [Opdracht](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7711353581) en [G-MIX-NATIVE-4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7708030253). De norm blijft [§85.3, regels 950–958](https://github.com/Gertjun/PWA-Core/blob/9be3c2ff178a1c4fad19b0bf5ef1ced691f1b395/docs/H1-GROUP-CONTRACT.md#L950-L958), inclusief §§85–86.2. Elke rij hieronder verwijst naar de normregel in de eerste kolom. Een open deel houdt het integrale criterium op NOT RUN.
+Zie de actuele [aanvulling voor cyclus 12](#cyclus-12). De onderstaande historische regels blijven op hun oorspronkelijke SHA staan.
 
-N verwijst naar [tests/browser-h1/mix-native.mjs](../tests/browser-h1/mix-native.mjs) op dezelfde commit, gevolgd door regelnummers. De laatste kolom geeft het label of labelprefix na H1_MIX_NATIVE in de H1-stap van Core checks. De velden checks, phases, events, dispatches, bytes en frontier specificeren de proef. M verwijst naar een Node-model in tests/ met TAP-naam op de aangegeven regel. PASS betreft uitsluitend de genoemde uitgevoerde proef. Voor nieuw gegenereerde combinaties geldt de exacte CI-aanvulling in het eindrapport van [PR 83](https://github.com/Gertjun/PWA-Core/pull/83). Een ontbrekend record is NOT RUN. De 270 eerdere records en de drie afzonderlijke ACK- en gatemarkers blijven zelfstandig vereist.
+## Bewijsbasis cyclus 11 op 8a5dbbb005e91289affaa75f24400f046fc90075
+
+PT-HARM-CODEX-20261214-11 · [Work-beoordeling](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7712945251). [Opdracht](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7711353581) en [G-MIX-NATIVE-4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7708030253). De norm blijft [§85.3, regels 950–958](https://github.com/Gertjun/PWA-Core/blob/9be3c2ff178a1c4fad19b0bf5ef1ced691f1b395/docs/H1-GROUP-CONTRACT.md#L950-L958), inclusief §§85–86.2. Elke rij hieronder verwijst naar de normregel in de eerste kolom. Een open deel houdt het integrale criterium op NOT RUN.
+
+N verwijst naar [tests/browser-h1/mix-native.mjs](../tests/browser-h1/mix-native.mjs) op de hierboven vastgelegde basiscommit, gevolgd door regelnummers. De laatste kolom geeft het label of labelprefix na H1_MIX_NATIVE in de H1-stap van Core checks. De velden checks, phases, events, dispatches, bytes en frontier specificeren de proef. M verwijst naar een Node-model in tests/ met TAP-naam op de aangegeven regel. PASS betreft uitsluitend de genoemde uitgevoerde proef. Voor nieuw gegenereerde combinaties geldt de exacte CI-aanvulling in het eindrapport van [PR 83](https://github.com/Gertjun/PWA-Core/pull/83). Een ontbrekend record is NOT RUN. De 270 eerdere records en de drie afzonderlijke ACK- en gatemarkers blijven zelfstandig vereist.
 
 | MX / regel | Proef en grens | Status | Bewijs en marker |
 |---|---|---|---|
@@ -46,3 +50,33 @@ De bestaande onafhankelijke sessies worden vóór de eerste allocatie vastgelegd
 - §86.2 stap 5 laat nieuw onderzoek bij nieuw authentiek bewijs toe. tests/h1/mix-transition-host.js:19–24 en js/core/h1/mix-transition-evidence.js:145–150 verwachten de oorspronkelijke dispatch direct aan de actuele frontier. Een tweede gekoppelde vier-eventlezing met behoud van de eerste blocked-lezing ontbreekt. Geen terugspoelen of herschrijven.
 - §86.2 stap 6 verleent geen nieuwe bronbevoegdheid. tests/h1/mix-transition-host.js:102–114 weigert source en js/core/h1/mix-transition-evidence.js:149 zet de bron-ACK op null. Beslis afzonderlijk of een nieuwe exacte eigenaar na volledige P één expliciete CAS op de oorspronkelijke bronintentie mag uitvoeren en welk onafhankelijk bewijs dat bindt. Geen algemene herbinding of automatisch vervolg.
 - Alle fysieke platform-, duurzaamheid-, procescrash- en providerproeven blijven NOT RUN binnen dit bewijs. H1-R01 FAIL (108/38), H1-AC 0 PASS / 1 FAIL / 7 NOT RUN, PT 22%, R08, beide R09, G5, D33 M5, capaciteit en formele poorten blijven ongewijzigd.
+
+## Cyclus 12
+
+PT-HARM-CODEX-20261214-12 · [reservering](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7714042629) · [ontwerpvoorstellen](H1-GROUP-CONTRACT.md#9525-g-mix-matrix-r1--vier-afzonderlijke-toetsvoorstellen). Deze aanvulling vervangt de open status uitsluitend per genoemde deelproef. N verwijst hier naar mix-native.mjs op de huidige kandidaat. PASS vereist het bijbehorende succesvolle record in het eindrapport op exact deze tree. Een ontbrekend record is NOT RUN en een mislukte assertie FAIL. Onafhankelijke acceptatie blijft open.
+
+| §85.3 | Status | Proef, eerste grens en controle | Bewijs |
+|---|---|---|---|
+| T01 950 | PASS | Eén en twee kluizen. Na pensionering ontbrekende scope geweigerd vóór prepare, origineel voorbereid, approval deny en not-dispatched zonder DB-delta. Alle klassen inclusief deze uitgifte geweigerd bij reserve, verse CAS in hetzelfde slot slaagt. | N902 retired, M12 retired 1/2, issued plan denied, retired allocations, F2 |
+| T02 951 | PASS | Elke eerdere manipulatie opnieuw tegen de onafhankelijke kopie en afzonderlijk als synthetisch origineel. Suffix zonder laatste denial-observatie is structureel incomplete. Intacte replay en preflight slagen. | N902 deny, retained denial, structural replay denied, incomplete prefix |
+| T02 951 | PASS | Geldige tweede domeinrij in eerste positie bij twee kluizen, ontbrekende genesis en objectreferentie. G4.5-achtstoreprojectie slaagt bij verifyRetiredInventory en faalt als MIX-origineel. | M12 retired, G4.5 |
+| T02 951 | PASS | Consistente stage-ACK-vervanging inclusief objecten en keten is structureel geldig met gelijke terminale digests. Alleen het bewaarde origineel sluit die vervanging uit. | N1668 substitute |
+| T02 951 | NOT RUN | Iedere manipulatie afzonderlijk door alle projectie-, admission- en readbackfuncties. Een vroege weigering levert geen bewijs voor een latere grens. | §§85–86 |
+| T03 952 | PASS | Oude echte fysieke kop bij prepare, oude scope bij audit, fork en losse node bij historische vergelijking, zelfcyclus bij witness-decodering. Inspectie weigert tussenrevisies uit A en C, vers ID slaagt. | N820 graph, N879 auditCases, M12 graph |
+| T04 953 | PASS | Echte ontbrekende of verkeerde B-index bij admission en A/B-index bij stage. Preflight weigert vóór allocatie, gewijzigde fixture blijft exact staan. Positieve keten met beide eigenaars. | N1195 ordinaryIndex, M12 T04 |
+| T04 953 | PASS | Per reguliere stap de exacte inventarisvergelijker op kopieën van de beginscan na prepare. Ontbrekende rij, verkeerde sleutel en waar beschikbaar andere waarde. Intacte stap slaagt. | N109, N1645 variations, M12 preflight copies |
+| T04 953 | NOT RUN | Afzonderlijke fysieke indexingrepen op iedere vervolgpositie en in beide richtingen. | Kopieproeven zijn geen fixturewrites |
+| T05 954 | PASS | Onbekende B-cursor, ongeldige B-intentie en verkeerde eigen/vreemde index na stage. Eén fixturewrite, settled blocked, geen herstelwrite. | N674, M12 T05 T08 en vier M12 modeltests |
+| T05 954 | NOT RUN | Expliciete B-voortzetting na classificatie en P. | R1-B |
+| T06 955 | PASS | Bestaande eerste ACK met stop en afzonderlijke tweede rollback blijven vereist. | M11 T06 en T06 second promotion rollback |
+| T06 955 | NOT RUN | Doorlopende tweede promotie na herstel. | R1-B |
+| T07 956 | PASS | Alle 32 M11-ketens met vervanging door echte vreemde cursor-, receipt- en archiefrijen, weglaten en verkeerde sleutel waar aanwezig. Geldige eerdere binding of oude frontier bij prepare. Elke bronobservatie afzonderlijk weggelaten bij origineelvergelijking en replay. Intacte keten slaagt. | N1086 chain, N1645, M12 stale valid en missing source check positions |
+| T07 956 | NOT RUN | Alle verwisselingen als fysieke ingreep met gelijktijdig levende meerdere archieven. | Vergelijker op kopieën |
+| T08 957 | PASS | Per beschikbare scan en rij ontbrekende rij, verkeerde sleutel en waar beschikbaar verwisselde waarde in eigen of vreemde lezing tegen onveranderd readbewijs. Intact origineel slaagt. Ontbrekende aangeboden kopie geweigerd. | N256 resolve, M12 read proof mismatches |
+| T08 957 | FAIL | Heronderzoek na blocked is niet beschikbaar. | R1-A, veilige freeze behouden |
+| T08 957 | NOT RUN | Heronderzoek uitvoeren, verdwenen privaat origineel, alle fysieke combinaties en inhoudelijke A1 na prior. Verse bron-ACK blijft uitgesloten. | R1-A/C, priorCancel stopt bij owner |
+| T09 958 | PASS | 256/257 en 32768/32769 in pure replay vanaf native genesis. Byte- en eventbudget exact en +1 inclusief synthetische UTF-8-vervolgkosten bij beide marges. Host en DB intact. | N1030 M12 T09 capacity |
+| T09 958 | PASS | Native abort bij admission, geen doorstart. Zuivere replay weigert hergebruik van elke klasse en accepteert vers. Extra store apart in registry en drie fysieke genesisbeelden. | N1006 M12 T09 aborted plan, vier M12 exact genesis Node-tests |
+| T09 958 | NOT RUN | Volledig gevuld authentiek native log op 128 MiB en bewijs van worst-case kosten voor alle takken. | R1-D |
+
+Het veld costs bevat per meetpunt fase, actuele bytes inclusief log, events, byte- en eventmarge en gemeten bytegroei tot het volgende meetpunt of rapport. Dat interval kan ook de volgende allocatie omvatten. De controle bewijst geen universele bovengrens. De synthetische setup vermeldt één fixture-ingreep met voor- en nahash. De vier modelproeven tellen writes onafhankelijk. De scanvarianten gebruiken geen fixturewrites. De sleutel in hun label is registry of het unieke viercijferige kluissuffix binnen deze fixture.

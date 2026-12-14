@@ -209,7 +209,9 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const p=prefix??capture(),c=JSON.parse(capture()),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
-    const next=raw(c);await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});prefix=p;original=next;return attempt;
+    const next=raw(c);
+    inputs.environment?.beforeReserve?.(next,seq+1);
+    await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});prefix=p;original=next;return attempt;
    }finally{busy=false;}
   },
   investigate,authorize,acquireSuccessor,

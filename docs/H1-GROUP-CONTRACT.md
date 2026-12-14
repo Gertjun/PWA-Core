@@ -1163,3 +1163,33 @@ The private host survives only within one test process. One integrated resolutio
 ### 95.2.4 Synthetic MIX matrix checkpoint · review candidate
 
 [Cycle 11](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7711353581) follows [G-MIX-NATIVE-4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7708030253) at 9be3c2ff178a1c4fad19b0bf5ef1ced691f1b395. The [trace matrix](H1-MIX-MATRIX.md) records §85.3 subcases, test labels, remaining gaps and the source authority question. Eight added model tests and 48 additional Chromium scenarios target the existing verifier. Separate fresh sessions for new post-retirement intents are declared at genesis. Synthetic destructive interventions affect disposable contexts only. All previous reviews retain their scope. No authority, schema, runtime or oracle change. Full MX-T01–09 acceptance remains NOT RUN pending missing evidence and independent review.
+
+### 95.2.5 G-MIX-MATRIX-R1 — vier afzonderlijke toetsvoorstellen
+
+[Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7712945251) en [traceermatrix](H1-MIX-MATRIX.md). §§85–86.2 blijven leidend. Geen van de volgende voorstellen verleent bevoegdheid. Elk vereist een afzonderlijke beoordeling, acceptatie en uitvoeringsopdracht. De weigering van een verse bron-ACK blijft gelden.
+
+#### R1-A · Heronderzoek na blocked
+
+Behoud H0/H1, oorspronkelijke dispatch en frontier D onveranderd. Laat een nieuwe expliciete lezing aan actuele frontier F uitsluitend toe wanneer D→F volledig bestaat uit geauthenticeerde prepare/approve/observe/resolve-vierlingen voor diezelfde dispatch met uitkomst blocked. Bewaar alle scans, settlementbewijzen en attestaties. Vereis een nieuwe onafhankelijke bewijsbron of aantoonbaar nieuwe settlementinformatie. Een nieuw tijdstip, nieuw ticket of kopie alleen volstaat niet. Bind nieuwe waarnemer, epoch, exacte locks, gate, uniek leesticket, D en F. Lees B apart en verifieer F opnieuw onder dezelfde gate vóór append. Onvoldoende ruimte of bewijs laat de freeze intact.
+
+Acceptatieproeven voor beide hypotheses omvatten blocked→blocked→terminaal, blijvende afwijking, ontbrekende of verwisselde lezing, veranderd F, herhaald ticket, gelijk bewijs en tweede terminale uitkomst. Verwacht nul DB-writes, volledige prefixgelijkheid, hoogstens één terminale uitkomst en daarna volledige P. Geen reparatie of automatische hervatting.
+
+#### R1-B · Vervolg na classificatie
+
+Maak na prior of successor volledige P op de nieuwe frontier noodzakelijk voor iedere afzonderlijke actie. Blocked houdt ook B stil. Overweeg voor B uitsluitend de eerstvolgende reguliere stap onder B’s oorspronkelijke nog levende eigenaar, eigen plan, actuele inventaris, verse gate en toestemming. Voor A blijft de al toegestane afzonderlijke groeps-ACK na bewezen successor een stopgrens. Beoordeel een volgende groepsstap apart op het oorspronkelijke plan en bewijs van bevoegdheid. Een nieuwe waarnemer erft die bevoegdheid niet.
+
+Toets prior/successor × A/B met ontbrekende P, gewijzigde B-rij, oude epoch, verlopen gate, kopie en geldige verse bevestiging. Eis nul impliciete dispatches en hoogstens één exact toegestane delta per besluit. Herhaal volledige P na iedere delta. Voor T06 moet de eerste ACK afzonderlijk eindigen vóór enige tweede promotie. Behoud de afzonderlijke rollbackproef. Geen bron-ACK of algemene eigenaarswissel.
+
+#### R1-C · A1 na prior
+
+Laat een zuivere, alleen-lezen beoordeling de volledige originele ledger van precies de intentie controleren, inclusief iedere poging en de classificatie. Een eerder verboden dispatch blijft aanwezig na prior en na abort. Ontbrekend bewijs sluit toestemming uit. Geen ticket, reservering, mutator of wijziging van de volgorde van eigenaarstoetsen.
+
+Vergelijk changed en no-change met identieke zichtbare voorafgaande bytes waar mogelijk. Een volledig bewezen prepared-intentie vóór verboden dispatch is de positieve controle. Promotie→prior, onbekende uitkomst, afgekorte historie en verwisselde intentie moeten elk afzonderlijk weigeren. Andere intenties mogen de eigen historie niet vervangen. De bestaande owner-weigering blijft apart meetbaar.
+
+#### R1-D · Integrale capaciteit vooraf
+
+§85.2 vereist nu al begrenzing. De testhost telt kandidaat plus native log en bewaakt een fixturemarge. De factor 32 en 65536 bytes zijn geen bewezen universele bovengrens. Voorstel voor een exact bewijs per operatietype volgt hieronder.
+
+Bereken onder de gate bij reserve en opnieuw bij dispatch de canonieke UTF-8-omvang van de volledige kandidaat inclusief objecttabel, checks, sessies, log en alle vereiste vervolggegevens. Neem per mogelijke tak de som van gelijktijdig behouden bewijs, inclusief beide hypotheses, native resultaat, B-scan, settlement, gekoppelde vierling, escaping, frontiers en onverbruikte verplichtingen van andere plannen. Neem vervolgens per dimensie het maximum over takken. Tel allocaties voor geweigerde en afgebroken plannen mee. Bind de berekening aan frontier, gate en concrete delta. Onbekende kosten blokkeren. Geen pruning of vrijgave op basis van timeout.
+
+Toets bij beide grenzen afzonderlijk en gecombineerd 256/257 intenties, 32768/32769 events en 134217728/134217729 bytes. Varieer UTF-8, escaping, gedeelde objecten en interleaving. Laat ook een passend ledger met te groot native vervolg weigeren vóór de betreffende handeling. Vergelijk werkelijke piek en berekening per tak, oorspronkelijke ledger en DB byte voor byte. Iedere onderschatting is FAIL. Een nieuw heronderzoek vraagt eigen dekking zonder eerder bewijs te verwijderen.

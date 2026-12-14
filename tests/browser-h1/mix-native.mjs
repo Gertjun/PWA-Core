@@ -1,3 +1,5 @@
+import {verifyRetiredInventory} from '../../js/core/h1/retired-history.js';
+import {createProfileCatalog} from '../../js/core/h1/profile.js';
 import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -12,13 +14,31 @@ const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 export async function controller(ctx,origin,recovery,overlap=false){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
- let interleave=null;
+ let interleave=null,donor;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,beforeReserve}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
  const vaults=i=>f.profiles[i].domains.map(d=>d.vaultId);
+ // Candidate already contains the allocation. Include prepare, approval,
+ // dispatch and a complete four-event read. Never prune to make it fit.
+ function budget(bytes,events,extra,count){
+  assert([bytes,events,extra,count].every(x=>Number.isSafeInteger(x)&&x>=0));
+  assert(bytes+extra<=limits.bytes&&events+count<=limits.events,'MIX capacity');
+ }
+ const size=value=>Buffer.byteLength(raw(value));
+ const samples=[];
+ // Fixture margin, checked against actual growth below. Not a general
+ // upper bound for arbitrary payloads or additional recovery rounds.
+ function account(point,capture,events,images,count){
+  const bytes=Buffer.byteLength(capture)+size(log),extra=65536+32*size(images);
+  budget(bytes,events,extra,count);
+  samples.push([point,bytes,events,extra,count]);
+ }
+ function beforeReserve(candidate,count){
+  account('reserve',candidate,count,[f.reg(),...f.db],7);
+ }
  function expected(i){
   return {registry:f.reg(),...Object.fromEntries(vaults(i).map(v=>[physical(v),f.db.get(v)]))};
  }
@@ -65,9 +85,12 @@ export async function controller(ctx,origin,recovery,overlap=false){
   }
   return evidence;
  }
+ function matchInventory(state,i){
+  assert.deepEqual(state,expected(i));
+ }
  async function preflight(s){
   const state=await call(s.handle,'scan');
-  assert.deepEqual(state,expected(s.i));
+  matchInventory(state,s.i);
   await foreign(s.i);
   await verify();
   await call(s.handle,'check');
@@ -87,6 +110,15 @@ export async function controller(ctx,origin,recovery,overlap=false){
   const {s,before}=active;
   assert.equal(s.i,which);
   const name=local?physical(target):'registry',after={...before,[name]:image};
+  if(!recovery&&donor){
+   const probes=[];
+   variations(before,[],donor,(label,copy)=>{
+    assert.throws(()=>matchInventory(copy,which),assert.AssertionError);
+    probes.push(label);
+   });
+   matchInventory(before,which);
+   checks.push(['M12 preflight copies',which,step,probes]);
+  }
   assert.deepEqual(after.registry,registry);
   assert.notDeepEqual(before,after);
   const event=JSON.parse(snapshot().events.at(-1));
@@ -101,6 +133,14 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(proposal[3],hash(before.registry));
   assert.deepEqual(proposal[4],digestSet(before,event[10]));
   assert.deepEqual(proposal[proposal.length===12?9:15],local?digestSet(after,event[10]):hash(registry));
+  if(fault==='deny-plan'){
+   assert.equal(step,'admission');
+   await append('approve',[prep,epoch,'deny']);
+   await append('observe',[prep,'not-dispatched',hash(before.registry),digestSet(before,event[10]),null]);
+   assert.deepEqual(await preflight(s),before);
+   fault=null;
+   return {committed:false,denied:true};
+  }
   await unlock(s);
   await append('approve',[prep,epoch,'allow']);
   const approval=frontier()[2];
@@ -124,9 +164,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.deepEqual(current,before);
   assert.equal(frontier()[2],approval);
   // Reserve for both hypotheses, native observation and resolver before dispatch.
-  const ceiling=Buffer.byteLength(h.snapshot())+Buffer.byteLength(raw(log))+
-   4*Buffer.byteLength(raw([before,after,...f.db]))+65536;
-  assert(ceiling<limits.bytes&&frontier()[3]+6<=limits.events);
+  account('dispatch',h.snapshot(),frontier()[3],[before,after,...f.db],6);
   await append('dispatch',[approval,name,delta,true]);
   const link=frontier()[2];
   pending={s,original:h.snapshot(),event,link,prior:raw(before),successor:raw(after)};
@@ -219,6 +257,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert(pending&&!pending.started&&!busy);
   pending.started=true;
   const {s,original,event,link,prior,successor}=pending;
+  await assert.rejects(h.verify(undefined),/overgangsbewijs/);
   const dispatch=JSON.parse(snapshot().events.at(-1));
   assert.equal(dispatch[6],'dispatch');
   assert.equal(hash(dispatch),link);
@@ -366,6 +405,14 @@ export async function controller(ctx,origin,recovery,overlap=false){
    ]){
     const copy=JSON.parse(bytes);change(copy);
     assert.throws(()=>audit(raw(copy)));
+   }
+   if(scan){
+    const labels=[];
+    variations(image,other,null,(label,copy,others)=>{
+     assert.throws(()=>verifyRead(bytes,subject,raw([copy,others])),assert.AssertionError);
+     labels.push(label);
+    });
+    checks.push(['M12 read proof mismatches',labels]);
    }
    assert.equal(audit(bytes),result);
    await binding.check(observer,true);
@@ -631,7 +678,18 @@ export async function controller(ctx,origin,recovery,overlap=false){
   const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(3-owner).map(v=>[v,f.db.get(v)])];
   const [image,other]=structuredClone(baseline);
   let name,store,key,value=null;
-  if(kind==='artifact'||kind==='mixed'){
+  if(['unknown-metadata','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind)){
+   if(kind==='unknown-metadata'){
+    name=physical(vaults(2)[0]);store='source-cursor';key=['unknown','unknown'];value='unknown';
+    other[0][1][store].push([key,value]);
+   }else{
+    name='registry';store=kind==='invalid-ledger'?'source-intent':'unresolved-index';
+    const rows=image.registry[store];
+    const row=rows.find(([k])=>store==='source-intent'||k===vaults(kind==='wrong-index'?1:2)[0]);
+    key=row[0];value=store==='source-intent'?'[]':rows.find(([k])=>k!==key)[1];
+    row[1]=value;
+   }
+  }else if(kind==='artifact'||kind==='mixed'){
    name=physical(vaults(owner)[0]);store=kind==='artifact'?'staged-candidate':'receipt';
    const rows=image[name][store];
    assert.equal(rows.length,1);
@@ -661,7 +719,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
   const bytes=raw([image,other]);
   assert.notEqual(bytes,raw(baseline));
   const catalog=([own,others])=>({...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))});
-  const [before,after]=await mutate({name,store,key,value},catalog(baseline));
+  const replace=['invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
+  const [before,after]=await mutate({name,store,key,value,replace},catalog(baseline));
   assert.equal(raw(before),raw(catalog(baseline)));
   assert.equal(raw(after),raw(catalog([image,other])));
   checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash([image,other])]);
@@ -686,7 +745,12 @@ export async function controller(ctx,origin,recovery,overlap=false){
   const events=snapshot().events.map(JSON.parse);
   const bytes=Buffer.byteLength(h.snapshot())+Buffer.byteLength(raw(log));
   assert(bytes<=limits.bytes);
-  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,events:events.length+(pending?.classification?0:extension?.events.length??0),
+  const costs=samples.map(([point,start,n,extra,count],i)=>{
+   const end=samples[i+1]?.[1]??bytes;
+   assert(end-start<=extra);
+   return [point,start,n,extra,count,end-start];
+  });
+  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,costs,events:events.length+(pending?.classification?0:extension?.events.length??0),
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
    phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
@@ -753,13 +817,14 @@ export async function controller(ctx,origin,recovery,overlap=false){
    }
   });
  }
- async function graph(){
+ async function graph(extended=false){
   const a=f.operation(1);
   await a.complete();
   const [v1,v2]=vaults(1);
   assert.equal(vaults(0)[0],v2);
   assert.notEqual(f.profiles[0].domains[0].domainRef,f.profiles[1].domains[1].domainRef);
   const scope=f.reg()['scope-anchor'][0][1],first=raw(f.db.get(v1));
+  const oldVault=f.reg()['vault-anchor'].find(([k])=>k===v2)[1];
   await switchProfile(1,0,0);
   const c=f.operation(0,true,false);
   await c.complete();
@@ -772,6 +837,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const q=await next.plan('admission'),before=h.snapshot();
    assert.deepEqual(q.payload[10],heads);
    for(const [label,change] of [
+    ...(extended?[['valid old physical',p=>p[10][1][1][1]=oldVault]]:[]),
     ['stale physical',p=>p[10][1][1][1]=null],
     ['missing scope',p=>p[10][0]=null],
     ['swapped heads',p=>p[10][1].reverse()],
@@ -794,8 +860,46 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.deepEqual(w[10],JSON.parse(scope).slice(-3));
   assert.deepEqual(w[12].map(row=>row[11]),heads[1].map(([,x])=>JSON.parse(x).slice(-3)));
   await step(1,verify);
+  if(extended)await step(1,async()=>{
+   const proof=await verify(),original=h.snapshot();
+   for(const id of [a.id,c.id]){
+    const revisions=proof.allocationProof.allocations.filter(r=>r[1]===id&&r[3]==='journal-revision');
+    assert(revisions.length);
+    for(const [rev] of revisions){
+     await assert.rejects(f.reserve(1,a.id,[[rev,'temporary-inspect',[0,0]]],'inspect'));
+     assert.equal(h.snapshot(),original);
+    }
+    checks.push(['cross-kind inspect denied',id,revisions.length]);
+   }
+   await f.reserve(1,a.id,[[crypto.randomUUID(),'temporary-inspect',[0,0]]],'inspect');
+   await auditCases([a.id,c.id,next.id],scope);
+   assert.deepEqual(await preflight(active.s),active.before);
+  });
  }
- async function retired(i){
+ async function auditCases(finalized,oldScope){
+  const {auditHistory}=await import('../../js/core/h1/mix-history.js');
+  const genesis=JSON.parse(snapshot().events[0])[13],objects=new Map(snapshot().objects);
+  const read=k=>JSON.parse(objects.get(k));
+  const audit=reg=>auditHistory({reg,live:new Map(),read,profiles:f.profiles,genesis,
+   physical:new Map([...f.db].map(([v,x])=>[v,hash(x)])),finalized,abandoned:[]});
+  // Physical map in this projection is addressed by digest.
+  const actual=structuredClone(f.reg()),rows=actual['completion-witness'];
+  const witness=n=>JSON.parse(rows.find(r=>r[0]===finalized[n])[1]);
+  const pointer=(n,i)=>[witness(n)[12][i][12],finalized[n],hash(witness(n))];
+  for(const [label,edit] of [
+   ['fork',w=>w[12][1][11]=pointer(0,1)],
+   ['cycle',w=>w[12][1][11]=pointer(2,1)],
+   ['disconnected',w=>w[12][1][11]=null],
+   ['stale scope',(_,r)=>r['scope-anchor'].find(x=>raw(x[0])===raw(witness(2).slice(3,6)))[1]=oldScope]
+  ]){
+   const reg=structuredClone(actual),w=witness(2);edit(w,reg);
+   reg['completion-witness'].find(r=>r[0]===finalized[2])[1]=raw(w);
+   await assert.rejects(audit(reg),label==='cycle'?/afsluitbewijs/:/historie/);
+   checks.push(['audit denied',label]);
+  }
+  await audit(actual);
+ }
+ async function retired(i,extended=false){
   const group=f.operation(i,true,false);
   await group.run('admission');
   await step(i,async()=>{
@@ -804,12 +908,26 @@ export async function controller(ctx,origin,recovery,overlap=false){
   });
   for(const k of vaults(i).keys())for(const phase of ['stage','stage-ack'])await group.run(phase,k);
   await group.run('enter-committing');await group.finish();
+  if(extended)await step(i,async()=>{
+   const denied=f.operation(i,true,false),plan=await denied.plan('admission');
+   const retained=h.snapshot(),bad=structuredClone(plan);
+   bad.payload[10][0]=null;
+   await assert.rejects(denied.execute(bad),/overgangsbewijs/);
+   assert.equal(h.snapshot(),retained);
+   assert.deepEqual(await preflight(active.s),active.before);
+   fault='deny-plan';
+   assert.equal((await denied.execute(plan)).denied,true);
+   const trail=snapshot().events.map(JSON.parse).filter(e=>e[12]===plan.attempt);
+   assert.deepEqual(trail.map(e=>e[6]),['allocate','prepare','approve','observe']);
+   assert.equal(trail.at(-1)[13][1],'not-dispatched');
+   checks.push(['issued plan denied at approval',denied.id,plan.attempt]);
+  });
   const original=h.snapshot(),c=snapshot(),events=c.events.map(JSON.parse);
   const proof=await verify();
   assert.equal(f.reg().journal.length,0);
   assert.equal(f.reg()['unresolved-index'].length,0);
   assert.equal(f.reg()['completion-witness'][0][0],group.id);
-  const ids=proof.allocationProof.allocations.filter(row=>row[1]===group.id);
+  const ids=proof.allocationProof.allocations.filter(row=>extended||row[1]===group.id);
   assert(ids.some(row=>row[3]==='temporary-inspect'));
   await step(i,async()=>{
    async function deny(label,edit){
@@ -824,6 +942,14 @@ export async function controller(ctx,origin,recovery,overlap=false){
     copy.events=rows.map(raw);
     copy.frontier=[c.frontier[0],rows.length-1,hash(rows.at(-1)),rows.length];
     assert.notEqual(raw(copy),original);
+    if(extended){
+     // Independent malformed synthetic originals for the pure verifier only.
+     if(label==='suffix'){
+      assert.equal((await verifyMixTransitionEvidence(raw(copy),raw(copy),h.prefix(),options)).status,'mix-transition-incomplete');
+      checks.push(['incomplete prefix without denial observation',label]);
+     }else await assert.rejects(verifyMixTransitionEvidence(raw(copy),raw(copy),h.prefix(),options),label);
+     if(label!=='suffix')checks.push(['structural replay denied',label]);
+    }
     await assert.rejects(h.verify(raw(copy)),/overgangsbewijs/);
     assert.equal(h.snapshot(),original);
     assert.equal(raw(await call(active.s.handle,'scan')),raw(active.before));
@@ -838,6 +964,29 @@ export async function controller(ctx,origin,recovery,overlap=false){
     }
    }
    const n=events.findIndex(e=>e[6]==='prepare');
+   if(extended){
+    // Substitute an intermediate ACK consistently, including nested JSON,
+    // inventory digests and every event backlink. It is structurally valid
+    // but cannot replace the independent original.
+    const at=events.findIndex(e=>e[6]==='prepare'&&e[11]==='stage-ack');
+    const changed=substitute(c,events[at-1][13][0][0][0]);
+    const alternate=await verifyMixTransitionEvidence(changed,changed,h.prefix(),options);
+    assert.equal(alternate.registryDigest,proof.registryDigest);
+    assert.deepEqual(alternate.physicalDigests,proof.physicalDigests);
+    await assert.rejects(h.verify(changed),/overgangsbewijs/);
+    checks.push(['consistent replacement denied by original only',at]);
+    const catalog=createProfileCatalog(f.profiles);
+    const legacy=Object.fromEntries(['abandon-progress','completion-progress','completion-witness',
+     'journal','scope-anchor','source-intent','unresolved-index','vault-anchor'].map(k=>[k,f.reg()[k]]));
+    await verifyRetiredInventory(legacy,f.profiles.map(p=>catalog.resolve(p)));
+    await assert.rejects(h.verify(raw(legacy)),/overgangsbewijs/);
+    checks.push(['G4.5 retired inventory valid, original absent',hash(legacy)]);
+    const donor=events.find(e=>e[6]==='prepare'&&e[11]==='admission')[13][11];
+    if(donor.length>1)await deny('valid other domain row',r=>r[n][13][11][0]=donor[1]);
+    await deny('missing object',r=>r[n][13][1]='0'.repeat(64));
+    await deny('missing genesis',r=>r.shift());
+    await verifyMixTransitionEvidence(original,original,h.prefix(),options);
+   }
    for(const [label,edit] of [
     ['reorder',r=>r.splice(n,2,r[n+1],r[n])],['suffix',r=>r.pop()],
     ['terminal only',r=>r.splice(1,r.length-5)],['foreign scope',r=>r[n][7][0]=crypto.randomUUID()],
@@ -853,6 +1002,69 @@ export async function controller(ctx,origin,recovery,overlap=false){
   await next.run('admission');
   await revision(next,ids[0][0],1,'enter-committing',ids.slice(1).map(row=>row[0]),i===1?0:2);
   await next.finish();
+ }
+ async function aborted(){
+  const op=f.operation(1);
+  fault='abort';
+  assert.equal((await op.run('admission')).committed,false);
+  const original=h.snapshot(),c=snapshot(),proof=await verify();
+  assert.equal(JSON.parse(c.events.at(-1))[13][1],'abort');
+  // Controller stays halted. Only pure replay may examine a continuation.
+  await assert.rejects(op.run('admission'),/blocked/);
+  const allocation=JSON.parse(c.events[1]);
+  async function replay(id){
+   const copy=structuredClone(c),e=structuredClone(allocation);
+   e[4]=c.events.length;e[5]=c.frontier[2];e[11]='inspect';e[12]=crypto.randomUUID();
+   e[13]=[[[id,'temporary-inspect',[0,0]]],c.frontier];
+   copy.events.push(raw(e));copy.frontier=[e[3],e[4],hash(e),e[4]+1];
+   return verifyMixTransitionEvidence(raw(copy),raw(copy),h.prefix(),options);
+  }
+  for(const [id,,,kind] of proof.allocationProof.allocations){
+   await assert.rejects(replay(id));checks.push(['aborted reuse denied',kind,id]);
+  }
+  await replay(crypto.randomUUID());
+  assert.equal(h.snapshot(),original);
+  const s=sessions.get(1);await lock(s);
+  try{await preflight(s);}finally{await unlock(s);}
+ }
+ async function capacity(){
+  await step(1,async()=>{
+   const original=h.snapshot(),prefix=h.prefix(),c=snapshot(),[owner,scope]=c.sessions[1];
+   const replay=()=>verifyMixTransitionEvidence(raw(c),raw(c),prefix,options);
+   let intent;
+   function add(fresh){
+    const seq=c.events.length,id=crypto.randomUUID();
+    if(fresh)intent=id;
+    const batch=[[id,fresh?'intent':'temporary-inspect',[null,0]]];
+    const e=['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],
+     'allocate',scope,owner,intent,vaults(1),fresh?'plan':'inspect',crypto.randomUUID(),[batch,c.frontier]];
+    c.events.push(raw(e));c.frontier=[e[3],seq,hash(e),seq+1];
+   }
+   for(let n=0;n<limits.intents;n++)add(true);
+   assert.equal((await replay()).allocationProof.intentCount,limits.intents);
+   const saved=c.frontier;add(true);await assert.rejects(replay());
+   c.events.pop();c.frontier=saved;intent=JSON.parse(c.events.at(-1))[9];
+   while(c.events.length<limits.events)add(false);
+   assert.equal((await replay()).eventCount,limits.events);
+   const measured=size(c);add(false);await assert.rejects(replay(),/overgangsbewijs/);
+   checks.push(['structural limits',limits.intents,limits.events,measured]);
+   for(const [phase,count] of [['reserve',7],['dispatch',6]]){
+    const bytes=Buffer.byteLength(original)+size(log),events=limits.events-count;
+    // Count actual UTF-8 bytes of a synthetic canonical continuation,
+    // streamed as chunks to avoid holding another 128 MiB in memory.
+    const chunk=raw(['synthetic','é'.repeat(524270)]);
+    let extra=0;
+    while(limits.bytes-bytes-extra>=size(chunk)+2)extra+=size(chunk);
+    extra+=size('x'.repeat(limits.bytes-bytes-extra-2));
+    assert.equal(bytes+extra,limits.bytes);
+    budget(bytes,events,extra,count);
+    assert.throws(()=>budget(bytes,events,extra+1,count),/capacity/);
+    assert.throws(()=>budget(bytes,events+1,extra,count),/capacity/);
+    checks.push(['budget exact and +1',phase,bytes,limits.bytes-bytes,events,count]);
+   }
+   assert.equal(h.snapshot(),original);
+   assert.deepEqual(await preflight(active.s),active.before);
+  });
  }
  async function reservations(){
   const a=crypto.randomUUID(),b=crypto.randomUUID(),x=crypto.randomUUID();
@@ -883,6 +1095,17 @@ export async function controller(ctx,origin,recovery,overlap=false){
    await step(i,async()=>{
     const q=await op.plan(phase),original=h.snapshot();
     const admission=phase==='admission';
+    if(donor){
+     const copy=structuredClone(q);
+     if(admission){
+      const old=snapshot().events.map(JSON.parse).find(e=>e[9]===first.id&&e[6]==='prepare');
+      copy.payload[8]=old[13][8];
+      assert.notEqual(copy.payload[8],q.payload[8]);
+     }else copy.payload[18][0]=JSON.parse(h.prefix()).frontier;
+     await assert.rejects(op.execute(copy),/testhost/);
+     assert.equal(h.snapshot(),original);
+     checks.push(['M12 stale valid '+(admission?'binding':'frontier'),phase]);
+    }
     const cases=admission?['previewDrift','binding']:['badCopy','badProof','frontier'];
     for(const key of [...cases,'markerDrift','publication']){
      const copy=structuredClone(q),saved=f.control[key];
@@ -931,6 +1154,18 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(f.reg()['unresolved-index'].length,0);
   const proof=await step(i,verify);
   for(const op of [first,group,next])assert(proof.allocationProof.excludedIds.includes(op.id));
+  if(donor)await step(i,async()=>{
+   const original=h.snapshot(),copy=snapshot(),n=copy.checks.length;
+   assert(n>0);
+   for(let j=0;j<n;j++){
+    const partial=structuredClone(copy);partial.checks.splice(j,1);
+    await assert.rejects(h.verify(raw(partial)),/overgangsbewijs/);
+    await assert.rejects(verifyMixTransitionEvidence(raw(partial),raw(partial),h.prefix(),options));
+   }
+   assert.equal(h.snapshot(),original);
+   assert.deepEqual(await preflight(active.s),active.before);
+   checks.push(['M12 missing source check positions',Array.from({length:n},(_,j)=>j)]);
+  });
   checks.push(['chain',first.id,group.id,next.id,hash(prior),hash(metadata()),hash(archive)]);
  }
  async function priorCancel(changed){
@@ -957,7 +1192,30 @@ export async function controller(ctx,origin,recovery,overlap=false){
    checks.push(['prior promotion cancellation allocation denied',pending.link]);
   }finally{await unlock(s);}
  }
- return {priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ async function ordinaryIndex(phase,own,wrong,mutate){
+  const a=f.operation(1),b=f.operation(2);
+  await b.run('admission');
+  if(phase==='stage')await a.run('admission');
+  const original=h.snapshot(),catalog={...expected(1),...expected(2)};
+  const store='unresolved-index',key=vaults(own?1:2)[0],rows=catalog.registry[store];
+  const other=rows.find(([v])=>v!==key)?.[1]??JSON.parse(b.current())[3];
+  const value=wrong?other:null;
+  const [before,after]=await mutate({name:'registry',store,key,value,replace:true},catalog);
+  assert.deepEqual(before,catalog);
+  const target=structuredClone(before),index=target.registry[store],n=index.findIndex(([v])=>v===key);
+  assert(n>=0);
+  if(wrong)index[n][1]=value;else index.splice(n,1);
+  assert.deepEqual(after,target);
+  await assert.rejects(a.run(phase),assert.AssertionError);
+  assert.equal(h.snapshot(),original);
+  for(const [i,s] of sessions){
+   await lock(s);
+   try{assert.deepEqual(await call(s.handle,'scan'),{...expected(i),registry:target.registry});}
+   finally{await unlock(s);}
+  }
+  checks.push(['synthetic setup',phase,own?'own':'foreign',1,hash(before),hash(after)]);
+ }
+ return {ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1123,7 +1381,9 @@ export async function runMix(context,origin){
    await test(host,ctx);host.report(label);
   }finally{await ctx.close();}
  }
- await matrix(scenario,origin);
+ const donor=await foreignRows();
+ await revisionMatrix(scenario,origin,donor);
+ await matrix(scenario,origin,donor);
  await scenario('T01/02/04/05/07 group + live source, first source',async h=>{
   const group=h.operation(1),b=h.operation(2);
   await b.run('admission');
@@ -1310,10 +1570,10 @@ export function driftFault(h,mode,target,mutate){
  return mode==='group'?groupFault(h,target,'loss',false,{kind:'B',mutate}):sourceFault(h,mode,target,'loss',mutate);
 }
 
-export async function matrix(scenario,origin){
+export async function matrix(scenario,origin,donor){
  for(const overlap of [false,true])for(const mode of ['changed','unchanged'])for(const changed of [false,true])
   await scenario('M11 T07 group first '+(overlap?'overlap ':'same ')+mode+' to '+(changed?'changed':'unchanged'),
-   h=>h.chain(mode,changed,true),false,overlap);
+   h=>{h.setDonor(donor);return h.chain(mode,changed,true);},false,overlap);
  await scenario('M11 T04 abandon with original live group',async h=>{
   const a=h.operation(2),b=h.operation(1);
   await b.run('admission');await a.run('admission');await a.run('stage');
@@ -1329,7 +1589,7 @@ export async function matrix(scenario,origin){
    {kind,mutate:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
  for(const overlap of [false,true])for(const mode of Object.keys(sourcePaths))for(const changed of [false,true])
   await scenario('M11 T07 '+(overlap?'overlap ':'same ')+mode+' to '+(changed?'changed':'unchanged'),
-   h=>h.chain(mode,changed),false,overlap);
+   h=>{h.setDonor(donor);return h.chain(mode,changed);},false,overlap);
  await scenario('M11 T09 concurrent reservations',h=>h.reservations());
  for(const i of [2,1])await scenario('M11 T01 T02 retired '+(3-i)+' vault',h=>h.retired(i));
  await scenario('M11 T03 A C A independent heads',h=>h.graph(),false,true);
@@ -1350,3 +1610,81 @@ export const extraFaults=[
  ['promote','mixed'],['finalize','artifact'],['stage','foreign-index'],['stage','foreign-intent'],
  ['commit-ack','index'],['retire','foreign-index']
 ];
+
+export const inventoryFaults=['unknown-metadata','invalid-ledger','wrong-index','wrong-foreign-index'];
+async function revisionMatrix(scenario,origin,donor){
+ for(const [phase,own] of [['admission',false],['stage',true],['stage',false]])for(const wrong of [false,true])
+  await scenario('M12 T04 '+phase+' '+(own?'own':'foreign')+(wrong?' wrong':' missing'),
+   (h,ctx)=>h.ordinaryIndex(phase,own,wrong,(change,catalog)=>nativeFault(ctx,origin,change,catalog)));
+ await scenario('M12 T04 ordinary both owners',async h=>{
+  h.setDonor(donor);
+  const a=h.operation(1),b=h.operation(2);
+  await b.run('admission');await a.complete();
+  await b.run('stage');await b.run('stage-ack');await b.run('enter-committing');await b.finish();
+ });
+ for(const kind of inventoryFaults)
+  await scenario('M12 T05 T08 '+kind,(h,ctx)=>groupFault(h,'stage','loss',false,
+   {kind,mutate:(change,catalog)=>nativeFault(ctx,origin,change,catalog)}),true);
+ await scenario('M12 T09 aborted plan',h=>h.aborted());
+ await scenario('M12 T09 capacity',h=>h.capacity());
+ for(const i of [1,2])await scenario('M12 retired '+(3-i),h=>h.retired(i,true));
+ await scenario('M12 graph',h=>h.graph(true),false,true);
+}
+
+// A real independent synthetic lineage in another scope. Only rows, never
+// authority, are copied into challenges. No fixture or application writes.
+async function foreignRows(){
+ const f=await fixture();
+ const cancelled=f.operation(0);
+ for(const step of ['admission','abandon-register','abandon-retire'])await cancelled.run(step);
+ await f.operation(0).complete();
+ await f.h.verify(f.h.snapshot());
+ return {...f.reg(),...f.db.get(f.profiles[0].domains[0].vaultId)};
+}
+
+function variations(image,others,donor,probe){
+ const entries=[...Object.entries(image),...others.map(([v,x])=>[physical(v),x])];
+ for(const [name,db] of entries){
+  for(const [store,rows] of Object.entries(db)){
+   if(donor&&!['unresolved-index','source-cursor','source-receipt','abandon-archive'].includes(store))continue;
+   const challenge=(kind,index,edit)=>{
+    const [copy,foreign]=structuredClone([image,others]);
+    const target=copy[name]??foreign.find(([v])=>physical(v)===name)[1];
+    edit(target[store]);
+    probe([name==='registry'?name:name.slice(-4),store,index,kind],copy,foreign);
+   };
+   for(const [i,row] of rows.entries()){
+    challenge('missing',i,x=>x.splice(i,1));
+    challenge('wrong key',i,x=>x[i][0]='unknown');
+    const other=rows.find(r=>r[1]!==row[1]);
+    if(other)challenge('swapped value',i,x=>x[i][1]=other[1]);
+   }
+   if(donor?.[store]?.length&&raw(rows)!==raw(donor[store]))
+    challenge('foreign',0,x=>x.splice(0,x.length,...donor[store]));
+  }
+ }
+}
+
+function substitute(original,revision){
+ const c=structuredClone(original),replace=new Map([[revision,crypto.randomUUID()]]);
+ const apply=s=>s.replace(/[0-9a-f]{64}|[0-9a-f-]{36}/g,id=>replace.get(id)??id);
+ for(let pass=0;;pass++){
+  assert(pass<=c.objects.length);
+  let changed=false;
+  for(const entry of c.objects){
+   const value=apply(entry[1]);
+   if(value===entry[1])continue;
+   const digest=hash(JSON.parse(value));
+   replace.set(entry[0],digest);entry.splice(0,2,digest,value);changed=true;
+  }
+  if(!changed)break;
+ }
+ c.objects.sort(([a],[b])=>a<b?-1:1);
+ c.events=c.events.map(s=>{
+  const next=apply(s);
+  if(s!==next)replace.set(hash(JSON.parse(s)),hash(JSON.parse(next)));
+  return next;
+ });
+ c.frontier[2]=hash(JSON.parse(c.events.at(-1)));
+ return raw(c);
+}

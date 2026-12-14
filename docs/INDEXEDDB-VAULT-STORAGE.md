@@ -1,6 +1,6 @@
 # D33 / PT-D15 – transactionele opslag
 
-14 december 2026 — [G-MIX-NATIVE-4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7708030253) gaf GO voor de beproefde deelgevallen. De [MIX-acceptatiematrix](H1-MIX-MATRIX.md) koppelt de nieuwe synthetische proeven aan §85.3. Integrale acceptatie blijft NOT RUN. Onafhankelijke G-MIX-MATRIX-beoordeling staat open.
+14 december 2026 — [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7712945251) gaf GO voor synthetisch deelbewijs. [G-MIX-MATRIX-R1](H1-MIX-MATRIX.md) breidt de proeven uit. Integrale acceptatie blijft NOT RUN. Vier ontwerpvoorstellen wachten op afzonderlijke beoordeling.
 
 ## Basis en inventarisatie
 Officiële immutable v1.11.0 373d9587cb36ff03c7bde0dd0182d989de860904. Project Tracker capaciteit CI 47348716805/47349135747: 4.197.132 plaintext bytes, 5.596.504 envelope bytes, localStorage quota; vorige durable bytes intact, pending/recovery only. Geen acceptatie op karakterisering. 

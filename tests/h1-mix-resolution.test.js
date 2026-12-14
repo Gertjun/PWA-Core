@@ -60,7 +60,7 @@ import {createProfileCatalog,sessionLockNames,physicalVaultName} from '../js/cor
 function model(){
  const db={},writes=[];
  const setupWrites=[];
- function mutate({name,store,key,value},catalog){
+ function mutate({name,store,key,value,replace},catalog){
   const snapshot=()=>structuredClone(Object.fromEntries(Object.keys(catalog).map(k=>[k,db[k]])));
   const before=snapshot();
   const rows=db[name][store];
@@ -68,6 +68,7 @@ function model(){
    const index=rows.findIndex(([k])=>k===key);
    assert(index>=0);rows.splice(index,1);
   }else{
+   if(replace)rows.splice(rows.findIndex(([k])=>k===key),1);
    assert(!rows.some(([k])=>k===key));
    rows.push([key,value]);rows.sort(([a],[b])=>a<b?-1:1);
   }
@@ -214,4 +215,12 @@ for(const changed of [true,false])
   await h.priorCancel(changed);
   assert.equal(ctx.writes.at(-1)[1].some(([store])=>store==='source-receipt'),true);
   assert.equal(ctx.setupWrites.length,0);
+ });
+
+import {inventoryFaults} from './browser-h1/mix-native.mjs';
+for(const kind of inventoryFaults)
+ test('M12 model blocked stage '+kind,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true);
+  assert.equal(await groupFault(h,'stage','loss',false,{kind,mutate:ctx.mutate}),ctx.writes.length);
+  assert.equal(ctx.setupWrites.length,1);
  });

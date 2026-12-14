@@ -127,3 +127,13 @@ test('MIX actual intent-count bound rejects 257 independently reserved intent de
  const valid=c;valid.events.pop();await rechain(valid);
  assert.equal((await verifyMixAllocationPrefix(valid,valid)).intentCount,MIX_PREFIX_BOUNDS.intents);
 });
+
+for(const location of ['registry',0,1,2])
+ test('M12 exact genesis inventory rejects extra store at '+location,async()=>{
+  const initial=inputs(),valid=await createMixEvidenceHost(initial);
+  const original=valid.snapshot(),copy=structuredClone(initial);
+  (location==='registry'?copy.registry:copy.vaults[location][1]).unknown=[];
+  await assert.rejects(createMixEvidenceHost(copy));
+  assert.deepEqual(valid.snapshot(),original);
+  assert.equal((await valid.verify(original)).eventCount,1);
+ });
