@@ -19,7 +19,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  async function investigate(before,nextOwner){
   if(busy||investigation||!mixedHistory||!acquire||before!==capture()||!prefix)fail();
   const c=JSON.parse(before),d=JSON.parse(c.events.at(-1)),o=owners.get(nextOwner);
-  if(d[6]!=='dispatch'||d[11]!=='stage'||!o||raw(o.scope)!==raw(d[7])||
+  if(d[6]!=='dispatch'||!['stage','promote','admission','stage-ack','enter-committing','commit-ack',
+   'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'].includes(d[11])||!o||raw(o.scope)!==raw(d[7])||
    raw(o.vaults)!==raw(d[10])||c.events.some(x=>JSON.parse(x)[8]===o.sessionId))fail();
   busy=true;
   try{
@@ -42,12 +43,15 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   if(raw([subject.scope,subject.intent,subject.vs,subject.attempt,subject.link,subject.frontier,
    subject.profile,subject.locks])!==raw([d[7],d[9],d[10],d[12],q.identity[2],
    JSON.parse(q.before).frontier,binding.profile,binding.locks]))fail();
-  // Check both hypotheses against the retained stage before issuing permission.
+  // Check both hypotheses against the retained prepare before issuing permission.
   const c=JSON.parse(q.before),objects=new Map(c.objects);
   const proposal=c.events.map(JSON.parse).find(e=>e[6]==='prepare'&&e[12]===d[12])[13];
-  const image=rows=>raw({...Object.fromEntries([...rows].reverse().map(([v,h])=>
-   ['pwa-core-h1-v1-vault:'+v,JSON.parse(objects.get(h))])),registry:JSON.parse(objects.get(proposal[3]))});
-  if(subject.prior!==image(proposal[4])||subject.successor!==image(proposal[15]))fail();
+  const local=['stage','promote'].includes(d[11]),after=proposal[proposal.length===12?9:15];
+  if(proposal.length===19||d[11]==='promote'&&proposal[0]!==0)fail();
+  const image=(rows,registry)=>raw({...Object.fromEntries([...rows].reverse().map(([v,h])=>
+   ['pwa-core-h1-v1-vault:'+v,JSON.parse(objects.get(h))])),registry:JSON.parse(objects.get(registry))});
+  if(subject.prior!==image(proposal[4],proposal[3])||
+   subject.successor!==(local?image(after,proposal[3]):image(proposal[4],after)))fail();
   const authority=readAuthority(binding,subject,()=>{
    if(capture()!==q.before)fail();
    return raw(subject);
@@ -92,7 +96,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   }finally{busy=false;}
  }
  async function checkAck(owner,gate,inventory=true){
-  if(!successor||owner!==retained.nextOwner||retained.result!=='successor')deny('owner');
+  if(!successor||owner!==retained.nextOwner||retained.result!=='successor'||
+   !['stage','promote'].includes(retained.d[11]))deny('owner');
   const {s,binding,live}=successor,{identity,subject,scan}=retained;
   if(s.session!==identity[0]||s.epoch!==identity[1])deny('identity');
   await binding.check(s,gate);

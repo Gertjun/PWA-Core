@@ -102,35 +102,64 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
  let previous=initial.frontier[2],registryHash=genesis[2],active=null,outstanding=null;
  const audit=()=>auditHistory({reg:read(registryHash),live:admitted,read,profiles,
   genesis,physical:originalPhysical,finalized,abandoned});
+ // Both ordinary completion and a proven successor apply the original verified delta.
+ function fold(intent,physical){
+  registryHash=active.after;
+  if(active.step==='finalize')finalized.push(intent);
+  if(active.step==='abandon-register')abandoned.push(intent);
+  if(active.source&&active.step!=='admission'){
+   const original=admitted.get(intent);
+   original.currentJournalHash=active.journalHash;
+   if(active.step==='promote')original.promoted=true;
+   for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+   if(active.journalHash===null)admitted.delete(intent);
+  }else if(active.step==='admission')admitted.set(intent,{...active,currentJournalHash:active.journalHash});
+  else if(active.step==='stage'){
+   stageObserved.add(domainKey(intent,active.domain));
+   for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+  }else if(active.step==='promote'){
+   const original=admitted.get(intent);
+   (original.promotedDomains??=new Set()).add(active.domain);
+   promoteObserved.add(domainKey(intent,active.domain));for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+  }else if(['stage-ack','enter-committing','commit-ack','domain-ack','complete'].includes(active.step))admitted.get(intent).currentJournalHash=active.journalHash;
+  else if(cleanupSteps.includes(active.step)){
+   for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
+   if(active.step==='retire')admitted.delete(intent);
+  }else fail();
+ }
  for(let seq=n;seq<full.events.length;seq++){
   const s=full.events[seq],e=array(parse(s),14),kind=e[6],attempt=e[12],payload=e[13],a=attempts.get(attempt);
   if(!same(e.slice(0,6),['pwa-core','h1-mix-fixture-event',1,full.frontier[0],seq,previous])||outstanding)fail();
   const h=await mixHash(s);
-  // A classified stage is terminal in this probe except for one explicit
+  // A classified dispatch is terminal in this probe except for one explicit
   // fresh-owner journal ACK. Never let the old session resume the plan.
   if(recovery){
-   if(!recovery.attested||recovery.result!=='successor'||e[8]!==recovery.owner||e[9]!==recovery.intent||
+   if(!recovery.ack||!recovery.attested||recovery.result!=='successor'||e[8]!==recovery.owner||e[9]!==recovery.intent||
     !same(e[7],recovery.scope)||!same(e[10],recovery.vaults))fail();
    if(seq===recovery.next){
     if(kind!=='allocate'||e[11]!=='plan')fail();
     recovery.attempt=attempt;
-   }else if(attempt!==recovery.attempt||e[11]!=='stage-ack')fail();
+   }else if(attempt!==recovery.attempt||e[11]!==recovery.ack)fail();
   }
   // The host retains the observer proof separately from the supplied ledger.
-  // Only an outstanding physical group stage can enter this bounded route.
+
   if(e[11]==='resolve-readback'){
-   if(!mixedHistory||active?.phase!=='dispatched'||active.source||active.step!=='stage'||
+   if(!mixedHistory||active?.phase!=='dispatched'||active.source||recovery||
     active.dispatch!==previous||!readProof||seq+4>full.events.length)fail();
-   const binding=stageAttempts.get(active.attempt),[key,,intent,vs]=binding;
+   const ack=active.step==='stage'?'stage-ack':active.step==='promote'?'commit-ack':null;
+   if(active.step==='promote'&&active.domain!==0)fail();
+   if(!ack&&(active.db!=='registry'||!['admission','stage-ack','enter-committing','commit-ack',
+    'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'].includes(active.step)))fail();
+   const binding=parse(full.events[seq-1]).slice(7,11),[key,,intent,vs]=binding;
    const observer=e[8],run=e[3],link=previous;
    for(const id of [observer,attempt]){
     if(typeof id!=='string'||id.length!==36||!uuid.test(id)||hostIds.has(id))fail();
     hostIds.add(id);
    }
    // Match the exact native scan order, including registry last.
-   const image=rows=>({...Object.fromEntries(
-    [...rows].reverse().map(([v,digest])=>[physicalVaultName(v),read(digest)])),registry:read(active.before)});
-   const prior=image(active.physical),successor=image(active.afterPhysical);
+   const image=(rows,registry)=>({...Object.fromEntries(
+    [...rows].reverse().map(([v,digest])=>[physicalVaultName(v),read(digest)])),registry:read(registry)});
+   const prior=image(active.physical,active.before),successor=image(active.afterPhysical,active.after);
    const other=[...originalPhysical].filter(([v])=>!vs.includes(v)).map(([v,d])=>[v,read(d)]);
    const hashes=await Promise.all([prior,successor,other].map(value=>mixHash(raw(value))));
    const [a0,a1,foreign]=hashes;
@@ -150,7 +179,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
    const attested=same(attestation,[owner,epoch,link,observer,key,vs]);
    if(!sessions.has(owner)||!same(sessions.get(owner).key,key)||owner===binding[1]||
     full.events.slice(0,seq).some(value=>parse(value)[8]===owner))fail();
-   recovery={result,attested,owner,intent,scope:key,vaults:vs,next:seq+4};
+   recovery={ack,result,attested,owner,intent,scope:key,vaults:vs,next:seq+4};
    if(!['prior','successor','blocked'].includes(result))fail();
    const physical=result==='successor'?active.afterPhysical:active.physical;
    const pending=[active.attempt,link],start=[run,seq-1,link,seq];
@@ -164,15 +193,14 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
    await expect(1,'approve',[previous,...pending,observer,'read-only','allow']);
    if(result!=='blocked'&&!same(read(foreign),other))fail();
    await expect(2,'observe',[previous,...pending,observer,...(result==='blocked'?
-    ['unproved',null,null,null]:['settled',active.before,physical,foreign])]);
+    ['unproved',null,null,null]:['settled',result==='successor'?active.after:active.before,physical,foreign])]);
    await expect(3,'resolve',[previous,...pending,observer,a0,a1,result]);
    if(result==='blocked')outstanding=active.attempt;
    else{
     completed.add(active.attempt);
     if(result==='successor'){
-     stageObserved.add(domainKey(intent,active.domain));
-     for(const [v,digest] of physical)originalPhysical.set(v,digest);
-     admitted.get(intent).recoveredDomain=active.domain;
+     fold(intent,physical);
+     if(ack)admitted.get(intent).recoveredDomain=active.domain;
     }
    }
    results.push(Object.freeze([active.attempt,result]));
@@ -308,7 +336,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
     const original=admitted.get(e[9]),key=domainKey(e[9],domain),step=e[11];
     const recovered=original?.recoveredDomain!==undefined;
     if(!original||original.attempt!==admissionAttempt||
-     (recovered?(step!=='stage-ack'||domain!==original.recoveredDomain||e[8]===original.binding[1]||
+     (recovered?(step!==recovery.ack||domain!==original.recoveredDomain||e[8]===original.binding[1]||
       epoch===original.epoch||!same(e.slice(7,11),[original.binding[0],e[8],...original.binding.slice(2)])):
       (!same(e.slice(7,11),original.binding)||epoch!==original.epoch))||
      (step==='stage-ack'?(!Number.isInteger(domain)||domain<0||domain>=e[10].length||!stageObserved.has(key)||ackStarted.has(key)):
@@ -412,28 +440,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
       if(actual!==(committed?active.after:active.before)||!same(physical,committed?active.afterPhysical:active.physical)||
        journal!==(committed?active.journalHash:active.priorJournal))fail();
       if(committed){
-       registryHash=active.after;
-       if(active.step==='finalize')finalized.push(e[9]);
-       if(active.step==='abandon-register')abandoned.push(e[9]);
-       if(active.source&&active.step!=='admission'){
-        const original=admitted.get(e[9]);
-        original.currentJournalHash=active.journalHash;
-        if(active.step==='promote')original.promoted=true;
-        for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
-        if(active.journalHash===null)admitted.delete(e[9]);
-       }else if(active.step==='admission')admitted.set(e[9],{...active,currentJournalHash:active.journalHash});
-       else if(active.step==='stage'){
-        stageObserved.add(domainKey(e[9],active.domain));
-        for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
-       }else if(active.step==='promote'){
-        const original=admitted.get(e[9]);
-        (original.promotedDomains??=new Set()).add(active.domain);
-        promoteObserved.add(domainKey(e[9],active.domain));for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
-       }else if(['stage-ack','enter-committing','commit-ack','domain-ack','complete'].includes(active.step))admitted.get(e[9]).currentJournalHash=active.journalHash;
-       else if(cleanupSteps.includes(active.step)){
-        for(const [vault,digest] of physical)originalPhysical.set(vault,digest);
-        if(active.step==='retire')admitted.delete(e[9]);
-       }else fail();
+       fold(e[9],physical);
       }
      }else fail();
     }else fail();

@@ -208,7 +208,7 @@ export async function controller(ctx,origin,recovery){
  }
  // Terminal read-only evidence extension. Never feed an inferred mutation
  // observation back into the ordinary verifier or resume this fixture.
- async function resolve(){
+ async function resolve(probe){
   assert(pending&&!pending.started&&!busy);
   pending.started=true;
   const {s,original,event,link,prior,successor}=pending;
@@ -232,12 +232,14 @@ export async function controller(ctx,origin,recovery){
   assert.deepEqual([profile.scopeId,profile.profileId,profile.roleId],scope);
   assert.deepEqual(vaults(i),vs);
   assert.notEqual(observer.page,s.page);
-  // Only the original physical stage is eligible in these probes.
-  assert.equal(event[11],'stage');
+  const local=['stage','promote'].includes(event[11]);
+  if(!recovery)assert.equal(event[11],'stage');
   assert.equal(event[13][3],hash(JSON.parse(prior).registry));
   assert.deepEqual(event[13][4],digestSet(JSON.parse(prior),vs));
-  assert.deepEqual(event[13][15],digestSet(JSON.parse(successor),vs));
-  assert.deepEqual(JSON.parse(prior).registry,JSON.parse(successor).registry);
+  const next=JSON.parse(successor);
+  assert.deepEqual(event[13][event[13].length===12?9:15],local?digestSet(next,vs):hash(next.registry));
+  if(local)assert.deepEqual(JSON.parse(prior).registry,next.registry);
+  else assert.deepEqual(event[13][4],digestSet(next,vs));
   const otherExpected=[...f.db].filter(([v])=>!vs.includes(v));
   const external=raw(otherExpected);
   let [,,previous,count]=frontier();
@@ -272,6 +274,22 @@ export async function controller(ctx,origin,recovery){
     assert.equal(count,subject.frontier[3]+events.length);
     return raw({...subject,frontier:frontier(),link:pending.link,prior:pending.prior,successor:pending.successor});
    };
+   if(recovery){
+    for(const key of ['prior','successor'])assert.throws(()=>h.authorize({...subject,[key]:external}));
+    // Rebuild every affected link so a broken hash cannot mask the error.
+    for(const mutate of [
+     (approval,dispatch)=>dispatch[13][2].pop(),
+     (approval,dispatch)=>dispatch[8]=sessions.get(2).session,
+     approval=>approval[13][1]++
+    ]){
+     const changed=JSON.parse(original),[approval,dispatch]=changed.events.slice(-2).map(JSON.parse);
+     mutate(approval,dispatch);
+     dispatch[5]=dispatch[13][0]=hash(approval);
+     changed.events.splice(-2,2,raw(approval),raw(dispatch));
+     changed.frontier[2]=hash(dispatch);
+     await assert.rejects(verifyMixTransitionEvidence(raw(changed),raw(changed),h.prefix(),options),/overgangsbewijs/);
+    }
+   }
    const authority=recovery?h.authorize(subject):readAuthority(binding,subject,currentRead);
    assert.equal(currentRead(false),raw(subject));
    await unlock(observer);
@@ -378,6 +396,37 @@ export async function controller(ctx,origin,recovery){
     checks.push(['integration denied: missing, copied, substituted, forged, foreign, stale frontier',result]);
     await assert.rejects(h.integrate(original,bytes,ticket,{...f.recovery}),/recovery: reservation/);
     assert.equal(h.snapshot(),original);
+    // Rehash a partial own index and a missing foreign inventory. Neither
+    // can replace the independently settled scan, even with the real ticket.
+    for(const foreignMismatch of [false,true]){
+     const partial=JSON.parse(successor),foreignRows=JSON.parse(external);
+     if(foreignMismatch)foreignRows.pop();
+     else{
+      const index=partial.registry['unresolved-index'];
+      const row=index.findIndex(([v])=>vs.includes(v));
+      if(row<0)index.push(JSON.parse(prior).registry['unresolved-index'].find(([v])=>vs.includes(v)));
+      else index.splice(row,1);
+     }
+     const bad=JSON.parse(bytes),objects=new Map(bad.objects.slice(0,2));
+     const put=x=>{objects.set(hash(x),raw(x));return hash(x);};
+     const obs=JSON.parse(bad.events[2]),end=JSON.parse(bad.events[3]);
+     obs[13]=[approval,attempt,link,session,'settled',put(partial.registry),
+      vs.map(v=>[v,put(partial[physical(v)])]),put(foreignRows)];
+     bad.events[2]=raw(obs);end[5]=end[13][0]=hash(obs);end[13][6]='successor';
+     bad.events[3]=raw(end);bad.frontier[2]=hash(end);bad.objects=[...objects];
+     await assert.rejects(h.integrate(original,raw(bad),ticket,f.recovery),assert.AssertionError);
+     assert.equal(h.snapshot(),original);
+    }
+    if(pairs.has(probe)){
+     const otherTicket=await pairs.get(probe)(ticket);
+     await assert.rejects(h.integrate(original,bytes,otherTicket,f.recovery),/recovery: approval/);
+     await unlock(observer);await lock(observer);
+     await assert.rejects(h.integrate(original,bytes,ticket,f.recovery),/recovery: stale gate/);
+     assert.equal(h.snapshot(),original);
+     assert.equal((await verify()).outstanding,attempt);
+     assert.equal(raw([await call(observer.handle,'scan'),await foreign(i)]),scan);
+     return 'stale';
+    }
     const integrated=await h.integrate(original,bytes,ticket,f.recovery);
     assert.deepEqual(integrated.results.at(-1),[attempt,result]);
     assert.equal(integrated.outstanding,result==='blocked'?attempt:null);
@@ -399,7 +448,7 @@ export async function controller(ctx,origin,recovery){
     assert.equal(h.snapshot(),exact);
     pending.classification=result;
     pending.observer=observer;
-    checks.push(['integrated stage',result,link,previous]);
+    checks.push(['integrated '+event[11],result,link,previous]);
    }
    pending.audit=audit;pending.read=bytes;
    log.push(raw(subject),scan,bytes);
@@ -415,7 +464,7 @@ export async function controller(ctx,origin,recovery){
   const s=await h.acquireSuccessor(f.recovery);
   assert.deepEqual([s.session,s.epoch],[snapshot().sessions[3][0],snapshot().sessions[3][2]]);
   assert.notEqual(s.session,event[8]);
-  assert.notEqual(s.epoch,event[13][16]);
+  assert.notEqual(s.epoch,event[13][event[13].length===12?10:16]);
   await lock(s);
   try{
    await call(s.handle,'open');
@@ -431,18 +480,18 @@ export async function controller(ctx,origin,recovery){
    checks.push(['fresh full P',s.session,s.epoch,classification]);
    if(classification==='successor'){
     for(const v of event[10])f.db.set(v,actual[physical(v)]);
-    pending.ready=true;
+    pending.ready=event[11]==='stage'?'stage-ack':event[11]==='promote'?'commit-ack':null;
    }
   }finally{await unlock(s);}
  }
  async function acknowledge(op,revoke=false){
   assert(pending?.ready&&op.id===pending.event[9]&&halted&&!busy);
-  const count=frontier()[3];
+  const count=frontier()[3],ack=pending.ready;
   pending=null;fault=null;halted=false;
   try{
    op.recover();
    const result=await step(1,async()=>{
-    const q=await op.plan('stage-ack'),s=active.s;
+    const q=await op.plan(ack),s=active.s;
     const before=h.snapshot(),proof=await verify();
     async function denied(change,pattern){
      const copy=structuredClone(q);change(copy);
@@ -453,7 +502,9 @@ export async function controller(ctx,origin,recovery){
     }
     const foreignIntent=snapshot().events.map(JSON.parse).find(e=>e[8]===sessions.get(2).session)[9];
     await denied(x=>x.payload[13][0][1]=foreignIntent,/overgangsbewijs/);
-    await assert.rejects(h.startStageAck({...f.recovery},q.attempt,q.payload,q.values),/testhost/);
+    const copied={...f.recovery};
+    await assert.rejects(ack==='stage-ack'?h.startStageAck(copied,q.attempt,q.payload,q.values):
+     h.startCommitStep(copied,q.attempt,ack,q.payload,q.values),/testhost/);
     const handle=s.handle;
     s.handle=sessions.get(2).handle;
     await assert.rejects(op.execute(q),/foreign reader/);
@@ -497,10 +548,10 @@ export async function controller(ctx,origin,recovery){
    const trail=snapshot().events.slice(count).map(JSON.parse);
    assert.deepEqual(trail.map(e=>e[6]),['allocate','prepare','approve','dispatch','observe']);
    assert(trail.every(e=>e[8]===sessions.get(1).session&&e[9]===op.id));
-   assert.equal(trail[3][11],'stage-ack');
+   assert.equal(trail[3][11],ack);
    assert.equal(trail[3][13][1],'registry');
    assert.equal((await verify()).outstanding,null);
-   checks.push(['separate stage ACK',trail[3][12]]);
+   checks.push(['separate '+(ack==='stage-ack'?'stage':'commit')+' ACK',trail[3][12]]);
   }finally{halted=true;}
  }
  function report(label){
@@ -553,6 +604,58 @@ export async function controller(ctx,origin,recovery){
    await assert.rejects(h.verify(raw(c)));
    await step(1,verify);
   }};
+}
+
+// Each fault uses a fresh context. Stop at the first occurrence of the
+// selected phase, leaving B live throughout the original and recovery reads.
+export const recoverySteps=['admission','stage-ack','enter-committing','promote','commit-ack',
+ 'domain-ack','complete','finalize','record-delete-intent','acknowledge-deletion','retire'];
+export async function groupFault(h,target,fault,revokeAck=false){
+ const a=h.operation(1),b=h.operation(2);
+ await b.run('admission');
+ const path=[['admission']];
+ for(const i of [0,1])path.push(['stage',i],['stage-ack',i]);
+ path.push(['enter-committing']);
+ for(const i of [0,1])path.push(['promote',i],['commit-ack',i],['domain-ack',i]);
+ path.push(['complete'],['finalize']);
+ for(const i of [0,1])for(let n=0;n<2;n++)
+  path.push(['record-delete-intent',i],['remove-artifact',i],['acknowledge-deletion',i]);
+ path.push(['retire']);
+ const index=path.findIndex(([step])=>step===target);
+ assert(index>=0);
+ for(const args of path.slice(0,index))assert((await a.run(...args)).committed);
+ h.inject(fault);
+ await assert.rejects(a.run(...path[index]),/owner lost/);
+ await assert.rejects(b.run('stage'),/blocked/);
+ await assert.rejects(h.acknowledge(a));
+ assert.equal(await h.resolve(),{revoke:'prior',loss:'successor',withhold:'blocked'}[fault]);
+ await assert.rejects(h.resolve());
+ await assert.rejects(a.run('promote',1),/blocked/);
+ if(fault==='withhold')await assert.rejects(h.inspect());
+ else await h.inspect();
+ await assert.rejects(h.acknowledge(b));
+ if(fault==='loss'&&target==='promote')await h.acknowledge(a,revokeAck);
+ await assert.rejects(h.acknowledge(a));
+ await assert.rejects(a.run('promote',1),/blocked/);
+ await assert.rejects(b.run('stage'),/blocked/);
+ return index+2;
+}
+const pairs=new WeakMap();
+export async function crossHost(first,second){
+ const token={};
+ let waiting;
+ pairs.set(token,ticket=>new Promise(resolve=>{
+  if(!waiting)waiting={ticket,resolve};
+  else{waiting.resolve(ticket);resolve(waiting.ticket);}
+ }));
+ await Promise.all([first,second].map(async h=>{
+  const a=h.operation(1),b=h.operation(2);
+  await b.run('admission');await a.run('admission');
+  h.inject('loss');await assert.rejects(a.run('stage'),/owner lost/);
+  assert.equal(await h.resolve(token),'stale');
+  await assert.rejects(b.run('stage'),/blocked/);
+  await assert.rejects(h.inspect());
+ }));
 }
 
 export async function runMix(context,origin){
@@ -668,4 +771,16 @@ export async function runMix(context,origin){
   await h.operation(2,true,false).complete();
   await h.operation(2).complete();
  });
+ const revoked=await context();
+ try{
+  await groupFault(await controller(revoked,origin,true),'promote','loss',true);
+  console.log('H1_MIX_COMMIT_ACK_REVOKED PASS');
+ }finally{await revoked.close();}
+ const pair=[await context(),await context()];
+ try{
+  await crossHost(...await Promise.all(pair.map(ctx=>controller(ctx,origin,true))));
+  console.log('H1_MIX_FOREIGN_TICKET_GATE_CHANGE PASS');
+ }finally{await Promise.all(pair.map(ctx=>ctx.close()));}
+ for(const phase of recoverySteps)for(const fault of ['revoke','loss','withhold'])
+  await scenario('T06/08 group '+phase+' '+fault,h=>groupFault(h,phase,fault),true);
 }

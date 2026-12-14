@@ -55,7 +55,7 @@ test('MIX readback refuses a forged successor even with a recomputed terminal di
 
 // Exercise the same controller and host boundaries with a deterministic
 // transport. Only the Playwright run establishes actual locks and IDB.
-import {controller} from './browser-h1/mix-native.mjs';
+import {controller,recoverySteps,groupFault,crossHost} from './browser-h1/mix-native.mjs';
 import {createProfileCatalog,sessionLockNames,physicalVaultName} from '../js/core/h1/profile.js';
 function model(){
  const db={},writes=[];
@@ -117,4 +117,28 @@ test('MIX model: revoked successor reaches reserved ACK without a fourth write',
  assert.equal(await h.resolve(),'successor');
  await h.inspect();await h.acknowledge(a,true);
  assert.equal(ctx.writes.length,3);
+});
+
+for(const phase of recoverySteps)for(const fault of ['loss','revoke','withhold']){
+ test('MIX model: group '+phase+' '+fault,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true);
+  const original=await groupFault(h,phase,fault);
+  const ack=phase==='promote'&&fault==='loss';
+  assert.equal(ctx.writes.length,original+Number(ack));
+  if(ack){
+   const [db,delta]=ctx.writes.at(-1);
+   assert.equal(db,'registry');
+   assert.equal(delta.length,1);
+   assert.equal(delta[0][0],'journal');
+  }
+ });
+}
+test('MIX model: two hosts reject exchanged tickets and changed gates',async()=>{
+ const contexts=[model(),model()];
+ await crossHost(...await Promise.all(contexts.map(ctx=>controller(ctx,'model',true))));
+ assert.deepEqual(contexts.map(ctx=>ctx.writes.length),[3,3]);
+});
+test('MIX model: revoked promotion successor cannot dispatch its commit ACK',async()=>{
+ const ctx=model(),h=await controller(ctx,'model',true);
+ assert.equal(await groupFault(h,'promote','loss',true),ctx.writes.length);
 });
