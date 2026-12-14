@@ -1,3 +1,4 @@
+import {groupPath,routes,positions} from '../h1/mix-r2.mjs';
 import {verifyRetiredInventory} from '../../js/core/h1/retired-history.js';
 import {createProfileCatalog} from '../../js/core/h1/profile.js';
 import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
@@ -9,12 +10,17 @@ import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
 const raw=JSON.stringify,hash=x=>createHash('sha256').update(raw(x)).digest('hex');
 const physical=v=>'pwa-core-h1-v1-vault:'+v;
-const call=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
+const invoke=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 export async function controller(ctx,origin,recovery,overlap=false){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
- let interleave=null,donor;
+ let controllerScans=0;
+ const call=(handle,key,arg)=>{
+  if(key==='scan')controllerScans++;
+  return invoke(handle,key,arg);
+ };
+ let interleave=null,donor,retiredGate;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
  const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,beforeReserve}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
@@ -42,8 +48,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
  function expected(i){
   return {registry:f.reg(),...Object.fromEntries(vaults(i).map(v=>[physical(v),f.db.get(v)]))};
  }
- async function acquire(i,seed=null,reader=false,identity){
-  const page=await ctx.newPage();
+ async function acquire(i,seed=null,reader=false,identity,browserContext=ctx){
+  const page=await browserContext.newPage();
   await page.goto(origin);
   const handle=await page.evaluateHandle(realm,{profiles:f.profiles,index:i,seed,reader,identity});
   return {page,handle,i};
@@ -74,9 +80,9 @@ export async function controller(ctx,origin,recovery,overlap=false){
  }
  // Initial full catalog under disjoint owners, once in a fresh context.
  await bind(1,expected(1));await bind(2,{[physical(vaults(2)[0])]:f.db.get(vaults(2)[0])});
- async function foreign(i,settling=false){
+ async function foreign(i,settling=false,owners=sessions){
   const evidence=[];
-  for(const [j,s] of sessions)if(j!==i){
+  for(const [j,s] of owners)if(j!==i){
    const image=await call(s.handle,'scan');
    for(const v of vaults(j)){
     if(!settling)assert.deepEqual(image[physical(v)],f.db.get(v));
@@ -88,10 +94,10 @@ export async function controller(ctx,origin,recovery,overlap=false){
  function matchInventory(state,i){
   assert.deepEqual(state,expected(i));
  }
- async function preflight(s){
+ async function preflight(s,owners=sessions){
   const state=await call(s.handle,'scan');
   matchInventory(state,s.i);
-  await foreign(s.i);
+  await foreign(s.i,false,owners);
   await verify();
   await call(s.handle,'check');
   return state;
@@ -129,6 +135,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(epoch,s.epoch);
   assert.equal(event[11],step);
   assert.equal(frontier()[2],prep);
+  if(retiredGate)await retiredGate('admission',s,before);
   const proposal=event[13];
   assert.equal(proposal[3],hash(before.registry));
   assert.deepEqual(proposal[4],digestSet(before,event[10]));
@@ -201,6 +208,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   }
   const proof=await append('observe',[link,tx.outcome,hash(actual.registry),digestSet(actual,event[10]),journal?hash(journal):null]);
   await call(s.handle,'check');
+  if(retiredGate)await retiredGate('readback',s,actual);
   log.push(raw([link,actual]));
   pending=null;
   if(!committed)halted=true;
@@ -697,7 +705,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   }else if(kind==='foreign-index'||kind==='foreign-intent'){
    name='registry';store=kind==='foreign-index'?'unresolved-index':'source-intent';
    const rows=image.registry[store];
-   const index=rows.findIndex(([v])=>store==='source-intent'||v===vaults(2)[0]);
+   const index=rows.findIndex(([v])=>store==='source-intent'||v===vaults(3-owner)[0]);
    assert(index>=0);
    key=rows.splice(index,1)[0][0];
   }else if(kind==='index'){
@@ -750,7 +758,12 @@ export async function controller(ctx,origin,recovery,overlap=false){
    assert(end-start<=extra);
    return [point,start,n,extra,count,end-start];
   });
-  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,costs,events:events.length+(pending?.classification?0:extension?.events.length??0),
+  const setups=checks.filter(c=>c[0]==='synthetic setup');
+  const metrics={controllerScans,readQuartets:events.filter(e=>e[11]==='resolve-readback'&&e[6]==='resolve').length,
+   setupTransactions:setups.length,setupRequests:setups.length+setups.filter(c=>c[2]?.[2]==='swap').length,
+   originalComparisons:checks.filter(c=>c[0]==='original comparison').length,
+   sampledPeak:Math.max(bytes,...samples.map(s=>s[1])),reservedWorstCase:null};
+  console.log('H1_MIX_NATIVE '+raw({label,bytes,checks,costs,metrics,events:events.length+(pending?.classification?0:extension?.events.length??0),
    dispatches:events.filter(e=>e[6]==='dispatch').length,frontier:frontier()[2],
    phases:events.filter(e=>e[6]==='dispatch').map(e=>e[11]),readFrontier:extension?.frontier,resolution:pending?.read&&extension.frontier}));
  }
@@ -897,6 +910,28 @@ export async function controller(ctx,origin,recovery,overlap=false){
    await assert.rejects(audit(reg),label==='cycle'?/afsluitbewijs/:/historie/);
    checks.push(['audit denied',label]);
   }
+  // Keep the terminal graph internally bound even for a wrong parent.
+  for(const [label,parent] of [['correct',pointer(1,0)],['fork',pointer(0,1)],['disconnected',null]]){
+   const reg=structuredClone(actual),w=witness(2),id=finalized[2];
+   w[12][1][11]=parent;
+   const digest=hash(w);
+   reg['completion-witness'].find(r=>r[0]===id)[1]=raw(w);
+   const progress=reg['completion-progress'].find(r=>r[0]===id),g=JSON.parse(progress[1]);
+   g[5]=digest;progress[1]=raw(g);
+   let updated=0;
+   for(const store of ['scope-anchor','vault-anchor'])for(const row of reg[store]){
+    const anchor=JSON.parse(row[1]);
+    if(anchor.at(-2)===id){anchor[anchor.length-1]=digest;row[1]=raw(anchor);updated++;}
+   }
+   assert.equal(updated,3);
+   if(label==='correct'){assert.deepEqual(reg,actual);await audit(reg);}
+   else{
+    assert.notDeepEqual(parent,pointer(1,0));
+    // The error text is shared. Pin the caller of check to the physical comparison.
+    await assert.rejects(audit(reg),e=>/historie/.test(e.message)&&/auditHistory .*mix-history.js:58:/.test(e.stack));
+   }
+   checks.push(['F1 physical parent',label,digest]);
+  }
   await audit(actual);
  }
  async function retired(i,extended=false){
@@ -927,6 +962,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(f.reg().journal.length,0);
   assert.equal(f.reg()['unresolved-index'].length,0);
   assert.equal(f.reg()['completion-witness'][0][0],group.id);
+  const variants=[];
   const ids=proof.allocationProof.allocations.filter(row=>extended||row[1]===group.id);
   assert(ids.some(row=>row[3]==='temporary-inspect'));
   await step(i,async()=>{
@@ -943,6 +979,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
     copy.frontier=[c.frontier[0],rows.length-1,hash(rows.at(-1)),rows.length];
     assert.notEqual(raw(copy),original);
     if(extended){
+     variants.push([label,raw(copy)]);
      // Independent malformed synthetic originals for the pure verifier only.
      if(label==='suffix'){
       assert.equal((await verifyMixTransitionEvidence(raw(copy),raw(copy),h.prefix(),options)).status,'mix-transition-incomplete');
@@ -970,6 +1007,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
     // but cannot replace the independent original.
     const at=events.findIndex(e=>e[6]==='prepare'&&e[11]==='stage-ack');
     const changed=substitute(c,events[at-1][13][0][0][0]);
+    variants.push(['consistent replacement',changed]);
     const alternate=await verifyMixTransitionEvidence(changed,changed,h.prefix(),options);
     assert.equal(alternate.registryDigest,proof.registryDigest);
     assert.deepEqual(alternate.physicalDigests,proof.physicalDigests);
@@ -980,7 +1018,9 @@ export async function controller(ctx,origin,recovery,overlap=false){
      'journal','scope-anchor','source-intent','unresolved-index','vault-anchor'].map(k=>[k,f.reg()[k]]));
     await verifyRetiredInventory(legacy,f.profiles.map(p=>catalog.resolve(p)));
     await assert.rejects(h.verify(raw(legacy)),/overgangsbewijs/);
-    checks.push(['G4.5 retired inventory valid, original absent',hash(legacy)]);
+    variants.push(['legacy',raw(legacy)]);
+    await assert.rejects(verifyMixTransitionEvidence(raw(legacy),raw(legacy),h.prefix(),options));
+    checks.push(['G4.5 retired inventory valid, original retained',hash(legacy)]);
     const donor=events.find(e=>e[6]==='prepare'&&e[11]==='admission')[13][11];
     if(donor.length>1)await deny('valid other domain row',r=>r[n][13][11][0]=donor[1]);
     await deny('missing object',r=>r[n][13][1]='0'.repeat(64));
@@ -996,10 +1036,34 @@ export async function controller(ctx,origin,recovery,overlap=false){
    ])await deny(label,edit);
    assert.deepEqual(await preflight(active.s),active.before);
   });
+  // Keep the retired prefix as a distinct trust boundary. Subsequent
+  // admission and readback use the real host capture at that point.
+  if(extended){
+   retiredGate=async (point,s,inventory)=>{
+    const current=h.snapshot();
+    const intact=await verify();
+    assert.equal(intact.status,point==='admission'?'mix-transition-incomplete':'mix-transition-evidence-verified');
+    for(const [label,candidate] of variants){
+     const full=JSON.parse(current),bad=JSON.parse(candidate);
+     if(bad.events){
+      full.events.splice(0,events.length,...bad.events);
+      if(point==='projection')assert.notEqual(candidate,original);
+     }
+     const offered=point==='projection'||!bad.events?candidate:raw(full);
+     await assert.rejects(h.verify(offered),e=>/overgangsbewijs/.test(e.message)&&/mix-transition-evidence.js:38:/.test(e.stack));
+     assert.equal(h.snapshot(),current);
+     assert.deepEqual(await call(s.handle,'scan'),inventory);
+     await foreign(s.i);
+     checks.push(['original comparison',point,label]);
+    }
+   };
+   await step(i,()=>retiredGate('projection',active.s,active.before));
+  }
   checks.push(['retired allocations',ids.map(([id,,,kind,slot])=>[id,kind,slot])]);
   if(i===1){await drop(1);await bind(0);}
   const next=f.operation(i===1?0:2,false);
   await next.run('admission');
+  retiredGate=undefined;
   await revision(next,ids[0][0],1,'enter-committing',ids.slice(1).map(row=>row[0]),i===1?0:2);
   await next.finish();
  }
@@ -1215,7 +1279,138 @@ export async function controller(ctx,origin,recovery,overlap=false){
   }
   checks.push(['synthetic setup',phase,own?'own':'foreign',1,hash(before),hash(after)]);
  }
- return {ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ // Each destructive probe gets an independent IDB replica of this exact
+ // native prefix. No restore writes, no owner transfer, no new host events.
+ async function challengeRoute(route,context,rows){
+  const {mode,path,prefix}=route,source=!mode.startsWith('group'),i=mode==='group2'?1:2;
+  const lineage=overlap?0:2;
+  if(overlap)await switchProfile(1,0,0);
+  for(let n=0;n<2;n++){
+   const cancel=f.operation(lineage);
+   for(const phase of ['admission','abandon-register','abandon-retire'])await cancel.run(phase);
+  }
+  await f.operation(lineage,false).complete();
+  if(overlap)await switchProfile(0,1,3);
+  const prior=snapshot().events.map(JSON.parse).find(e=>e[11]==='abandon-register'&&e[6]==='prepare')[13][18][0];
+  const b=f.operation(3-i);
+  await b.run('admission');
+  const op=f.operation(i,!mode.startsWith('unchanged'),source,overlap);
+  for(const phase of prefix)await op.run(phase);
+  for(const [at,args] of path.entries()){
+   const id=mode+'-'+at+'-'+args[0],original=h.snapshot();
+   const base={...expected(1),...expected(2)};
+   async function probe(name,store,row,value,kind){
+    const isolated=await context();
+    try{
+     const owners=new Map();
+     for(const j of [1,2]){
+      const s=await acquire(j,base,false,undefined,isolated);
+      owners.set(j,s);
+      await lock(s);
+      try{await call(s.handle,'open');assert.deepEqual(await call(s.handle,'scan'),expected(j));}
+      finally{await unlock(s);}
+     }
+     const target=structuredClone(base),list=target[name][store],key=list[row][0];
+     const swap=kind==='swap'?list[1][0]:undefined;
+     if(swap!==undefined)list[1][1]=list[0][1];
+     if(value===null)list.splice(row,1);else list[row][1]=value;
+     assert.notDeepEqual(base,target);
+     const [before,after]=await nativeFault(isolated,origin,{name,store,key,value,replace:true,swap},base);
+     assert.deepEqual(before,base);assert.deepEqual(after,target);
+     const s=owners.get(i);
+     await lock(s);
+     try{
+      const boundary=name==='registry'||Object.hasOwn(expected(i),name)?'matchInventory':'foreign';
+      await assert.rejects(preflight(s,owners),e=>e instanceof assert.AssertionError&&e.stack.includes('at '+boundary+' '));
+      checks.push(['synthetic setup',id,[store,row,kind,boundary],1,hash(before),hash(after)]);
+     }finally{await unlock(s);}
+     for(const [j,owner] of owners){
+      await lock(owner);
+      try{
+       const seen=await call(owner.handle,'scan');
+       for(const k of Object.keys(expected(j)))assert.deepEqual(seen[k],target[k]);
+      }finally{await unlock(owner);}
+     }
+     assert.equal(h.snapshot(),original);
+    }finally{await isolated.close();}
+   }
+   const index=base.registry['unresolved-index'];
+   for(const [n,[key]] of index.entries()){
+    const role=vaults(i).includes(key)?'own':'foreign';
+    await probe('registry','unresolved-index',n,null,role+' missing');
+    await probe('registry','unresolved-index',n,index.find(([v])=>v!==key)?.[1]??b.id,role+' wrong');
+   }
+   for(const store of ['source-cursor','source-receipt','abandon-archive']){
+    const name=store==='abandon-archive'?'registry':physical(vaults(lineage)[0]);
+    if(base[name][store].length===2)
+     await probe(name,store,0,base[name][store][1][1],'swap');
+    for(const [n,[,value]] of base[name][store].entries()){
+     await probe(name,store,n,null,'missing');
+     const other=base[name][store].find(r=>r[1]!==value)?.[1]??rows[store][0][1];
+     await probe(name,store,n,other,'substitution');
+    }
+   }
+   if(source)await step(i,async()=>{
+    const q=await op.plan(...args),start=h.snapshot();
+    for(const kind of ['publication','markerDrift',...(args[0]==='admission'?['previewDrift']:[]),
+     ...(args[0]==='abandon-register'?['foreign frontier']:[])]){
+     const copy=structuredClone(q),saved=f.control[kind];
+     if(kind==='foreign frontier'){
+      assert.notDeepEqual(copy.payload[18][0],prior);
+      copy.payload[18][0]=prior;
+     }else f.control[kind]=kind==='publication'?null:true;
+     try{await assert.rejects(op.execute(copy),/testhost/);}
+     finally{if(kind in f.control)f.control[kind]=saved;}
+     assert.equal(h.snapshot(),start);
+     assert.deepEqual(await preflight(active.s),active.before);
+     checks.push(['prepare refused',id,kind]);
+    }
+    assert((await op.execute(q)).committed);
+   });
+   else assert((await op.run(...args)).committed);
+  }
+  await verify();
+ }
+ async function unknownStore(context,location){
+  const isolated=await context(),original=h.snapshot();
+  try{
+   const i=location===2?2:1,base=expected(i),name=location<0?'registry':physical([...f.db.keys()][location]);
+   const s=await acquire(i,base,false,undefined,isolated);
+   const inspect=seed=>s.page.evaluate(({name,image,seed})=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
+    req.onupgradeneeded=()=>{
+     if(!seed)return req.transaction.abort();
+     for(const [k,rows] of Object.entries({...image,unknown:[]})){
+      const store=req.result.createObjectStore(k);
+      for(const [key,value] of rows)store.add(value,key);
+     }
+    };
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction([...db.objectStoreNames]),result={};
+     tx.onabort=()=>reject(tx.error);
+     tx.oncomplete=()=>{db.close();resolve(result);};
+     for(const k of db.objectStoreNames){
+      result[k]=[];
+      const cursor=tx.objectStore(k).openCursor();
+      cursor.onsuccess=()=>{
+       const c=cursor.result;
+       if(c){result[k].push([c.key,c.value]);c.continue();}
+      };
+     }
+    };
+   }),{name,image:base[name],seed});
+   const before=await inspect(true);
+   assert.deepEqual(before,{...base[name],unknown:[]});
+   await lock(s);
+   try{await assert.rejects(call(s.handle,'open'),/MIX CAS/);}finally{await unlock(s);}
+   assert.deepEqual(await inspect(false),before);
+   assert.equal(h.snapshot(),original);
+   await step(i,async()=>assert.deepEqual(active.before,base));
+   checks.push(['extra store at open',name,hash(before)]);
+  }finally{await isolated.close();}
+ }
+ return {unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1294,7 +1489,7 @@ async function nativeFault(ctx,origin,change,catalog){
    return result;
   },Object.entries(catalog).map(([name,db])=>[name,Object.keys(db)]));
   const baseline=await snapshot();
-  await page.evaluate(({name,store,key,value,replace})=>new Promise((resolve,reject)=>{
+  await page.evaluate(({name,store,key,value,replace,swap})=>new Promise((resolve,reject)=>{
    const open=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
    open.onupgradeneeded=()=>open.transaction.abort();
    open.onerror=()=>reject(open.error);
@@ -1302,6 +1497,10 @@ async function nativeFault(ctx,origin,change,catalog){
     const db=open.result,tx=db.transaction(store,'readwrite'),table=tx.objectStore(store);
     tx.onabort=()=>{db.close();reject(tx.error);};
     tx.oncomplete=()=>{db.close();resolve();};
+    if(swap!==undefined){
+     const prior=table.get(key);
+     prior.onsuccess=()=>table.put(prior.result,swap);
+    }
     if(value===null)table.delete(key);
     else if(replace)table.put(value,key);
     else table.add(value,key);
@@ -1316,14 +1515,7 @@ export const anomalies=[
 export async function groupFault(h,target,fault,revokeAck=false,setup){
  const a=h.operation(1),b=h.operation(2);
  await b.run('admission');
- const path=[['admission']];
- for(const i of [0,1])path.push(['stage',i],['stage-ack',i]);
- path.push(['enter-committing']);
- for(const i of [0,1])path.push(['promote',i],['commit-ack',i],['domain-ack',i]);
- path.push(['complete'],['finalize']);
- for(const i of [0,1])for(let n=0;n<2;n++)
-  path.push(['record-delete-intent',i],['remove-artifact',i],['acknowledge-deletion',i]);
- path.push(['retire']);
+ const path=groupPath();
  const [phase,occurrence=1]=target.split('#');
  const index=path.map(([step],i)=>step===phase?i:-1).filter(i=>i>=0)[occurrence-1];
  assert(index>=0);
@@ -1382,6 +1574,7 @@ export async function runMix(context,origin){
   }finally{await ctx.close();}
  }
  const donor=await foreignRows();
+ await r2(scenario,origin,context);
  await revisionMatrix(scenario,origin,donor);
  await matrix(scenario,origin,donor);
  await scenario('T01/02/04/05/07 group + live source, first source',async h=>{
@@ -1530,7 +1723,7 @@ export const sourcePaths={
  prepared:['abandon-register','abandon-retire'],
  ...Object.fromEntries(['ahead','staged'].map(mode=>[mode,['abandon-register','abandon-delete-intent','abandon-remove-stage','abandon-ack','abandon-retire']]))
 };
-export async function sourceFault(h,mode,target,fault,mutate){
+export async function sourceFault(h,mode,target,fault,mutate,kind='B'){
  const mixed=mode==='mixed';
  let previous=0;
  if(mixed){
@@ -1548,7 +1741,7 @@ export async function sourceFault(h,mode,target,fault,mutate){
  h.inject(fault);
  await assert.rejects(a.run(target.split('#')[0]),/owner lost/);
  await assert.rejects(a.run('abandon-register'),/blocked/);
- const changed=mutate&&await h.prepareFault('B',mutate);
+ const changed=mutate&&await h.prepareFault(kind,mutate);
  const result=changed?'blocked':{revoke:'prior',loss:'successor',withhold:'blocked'}[fault];
  assert.equal(await h.resolve(),result);
  if(changed)h.checkFault(changed);
@@ -1687,4 +1880,26 @@ function substitute(original,revision){
  });
  c.frontier[2]=hash(JSON.parse(c.events.at(-1)));
  return raw(c);
+}
+
+export async function r2(scenario,origin,context){
+ for(const {mode,at,path,phase,id} of positions(sourcePaths)){
+  // Single-vault group replay has no bound group successor in this harness.
+  if(mode==='group1')continue;
+  const group=mode==='group2',kind='foreign-index';
+  await scenario('M13 T05 T08 '+id,async(h,ctx)=>{
+   const mutate=(change,catalog)=>nativeFault(ctx,origin,change,catalog);
+   if(group){
+    const occurrence=path.slice(0,at+1).filter(([step])=>step===phase).length;
+    await groupFault(h,phase+'#'+occurrence,'loss',false,{kind,mutate});
+   }else await sourceFault(h,mode,sourcePaths[mode][at],'loss',mutate,kind);
+  },group?true:2);
+ }
+ for(const location of [-1,0,1,2])
+  await scenario('M13 T09 extra store '+location,h=>h.unknownStore(context,location));
+ const rows=await foreignRows();
+ for(const route of routes(sourcePaths))
+  await scenario('M13 inventory '+route.mode,h=>h.challengeRoute(route,context,rows));
+ const group=routes(sourcePaths).next().value;
+ await scenario('M13 inventory overlap',h=>h.challengeRoute(group,context,rows),false,true);
 }

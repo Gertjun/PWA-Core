@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 14 december 2026 — [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7712945251) gaf GO voor synthetisch deelbewijs. [G-MIX-MATRIX-R1](docs/H1-MIX-MATRIX.md) breidt de proeven uit. Integrale acceptatie blijft NOT RUN. Vier ontwerpvoorstellen wachten op afzonderlijke beoordeling.
+- [G-MIX-MATRIX-R2](docs/H1-MIX-MATRIX.md#cyclus-13) verwerkt [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7716717556) met synthetische historie-, inventaris- en reserveringsproeven. T01 en T06 behouden technisch PASS binnen scope. Nieuwe herstelcontracten zijn uitsluitend ontwerp. Integrale acceptatie blijft NOT RUN.
 
 - 13 december 2026 — Na [R1 GO](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7679829313) koppelt [§95.2](docs/H1-GROUP-CONTRACT.md#952-integrated-group-stage-evidence-and-disjoint-approval) synthetisch groepsherstel aan de oorspronkelijke historie. Afzonderlijke stage-ACK, verouderde goedkeuring, gelijktijdige gate-aanvraag en twee langere MIX-ketens zijn lokaal beproefd. [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) bevat de exacte CI en beoordelingsstatus. H1-R01 blijft FAIL.
 
