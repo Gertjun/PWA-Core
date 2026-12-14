@@ -20,7 +20,7 @@ export async function fixture(third=U(802),native=null){
   migrationId:U(101+i*2),sourceKind:'fresh'}]]}]);
  const db=new Map(vaults),copies=new Map(),observations=new Map();
  const control={publication:'positively-none',badCopy:false,badProof:false,markerDrift:false,previewDrift:false};
- const h=await createMixTransitionHost({profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
+ const h=await createMixTransitionHost({environment:native?.environment,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
   readSourcePreview:id=>control.previewDrift?null:observations.get(id).preview,
   readSourceMarker:id=>control.markerDrift?null:observations.get(id).marker,
   readPublication:()=>control.publication,

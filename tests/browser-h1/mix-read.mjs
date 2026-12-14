@@ -18,7 +18,7 @@ export function readIds(capture,proof,session=randomUUID(),read=randomUUID()){
 
 // Distinct page/frame/realm and a non-serializable witness to the live
 // owner closure. Keep these references independently of the event bytes.
-export async function bindReader(observer,profiles,index){
+export async function bindReader(observer,profiles,index,identity){
  const {page,handle}=observer,frame=page.mainFrame();
  const profile=createProfileCatalog(profiles).resolve(profiles[index]);
  const locks=sessionLockNames(profile);
@@ -28,7 +28,7 @@ export async function bindReader(observer,profiles,index){
   assert(candidate===observer&&candidate.page===page&&candidate.handle===handle&&
    page.mainFrame()===frame&&!page.isClosed()&&!frame.isDetached(),'foreign reader');
   const facts=await frame.evaluate(([api,key])=>api.attest(key),[handle,witness]);
-  assert.deepEqual(facts,[profile,locks,gate]);
+  assert.deepEqual(facts,[profile,locks,gate,...(identity?[identity]:[])]);
   assert(!page.isClosed()&&page.mainFrame()===frame);
  }
  await check(observer,false);

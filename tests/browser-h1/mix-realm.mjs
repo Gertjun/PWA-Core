@@ -1,5 +1,5 @@
 // Playwright retains the only JSHandle. No global command or page binding.
-export async function realm({profiles,index,seed,reader}){
+export async function realm({profiles,index,seed,reader,identity}){
  const {createProfileCatalog,sessionLockNames}=await import('/js/core/h1/profile.js');
  const {createOwnerCoordinator}=await import('/js/core/h1/owner.js');
  const {MIX_PHYSICAL_STORES,MIX_REGISTRY_STORES}=await import('/js/core/h1/mix-evidence-prefix.js');
@@ -9,7 +9,7 @@ export async function realm({profiles,index,seed,reader}){
  const check=()=>manager.assertCurrent(owner,epoch);
  const names=['registry',...p.required.map(ref=>'pwa-core-h1-v1-vault:'+p.domains.find(d=>d.domainRef===ref).vaultId)];
  const connections=new Map();
- let gate,release;
+ let gate,release,held=false,generation=0;
  const equal=(x,y)=>{if(JSON.stringify(x)!==JSON.stringify(y))throw Error('MIX CAS');};
  // Reject structured-clone values that could collapse to the same JSON.
  function validate(value){
@@ -29,14 +29,14 @@ export async function realm({profiles,index,seed,reader}){
   if(gate)throw Error('reentrant');
   const ready=Promise.withResolvers(),hold=Promise.withResolvers();
   gate=navigator.locks.request('pwa-core:h1:mix-fixture-step',{ifAvailable:true},lock=>{
-   ready.resolve(!!lock);
+   held=!!lock;if(held)generation++;ready.resolve(held);
    if(lock)return hold.promise;
   });
   release=hold.resolve;
   if(!await ready.promise){await gate;gate=null;throw Error('busy');}
   check();
  }
- async function leave(){release();await gate;gate=null;}
+ async function leave(){held=false;release();await gate;gate=null;}
  const stores=name=>name==='registry'?MIX_REGISTRY_STORES:MIX_PHYSICAL_STORES;
  async function open(){
   for(const name of names){
@@ -133,13 +133,14 @@ export async function realm({profiles,index,seed,reader}){
  }};
  // A private JSHandle pins this realm's exact owner and epoch by closure.
  // Neither the owner nor the epoch is serialized across Playwright.
- if(reader){
+ if(reader||identity){
   const witness=Object.freeze({});
   api.witness=()=>witness;
+  api.generation=()=>{check();return held?generation:null;};
   api.attest=credential=>{
    check();
    if(credential!==witness)throw Error('foreign witness');
-   return [p,sessionLockNames(p),!!gate];
+   return [p,sessionLockNames(p),held,...(identity?[identity]:[])];
   };
   api.revoke=()=>manager.revoke(owner);
  }
@@ -153,7 +154,7 @@ export async function realm({profiles,index,seed,reader}){
   };
  };
  if(!reader)api.write=cmd=>{
-  if(!gate||!connections.has(cmd.name))throw Error('outside gate');
+  if(!held||!connections.has(cmd.name))throw Error('outside gate');
   return transaction(cmd.name,cmd);
  };
  return Object.freeze(api);

@@ -52,3 +52,69 @@ test('MIX readback refuses a forged successor even with a recomputed terminal di
  assert.throws(()=>verifyRead(bytes,subject,raw([image,[]])));
 
 });
+
+// Exercise the same controller and host boundaries with a deterministic
+// transport. Only the Playwright run establishes actual locks and IDB.
+import {controller} from './browser-h1/mix-native.mjs';
+import {createProfileCatalog,sessionLockNames,physicalVaultName} from '../js/core/h1/profile.js';
+function model(){
+ const db={},writes=[];
+ return {writes,async newPage(){
+  let closed=false,gate=false,revoked=false,generation=0;
+  const frame={isDetached:()=>closed,evaluate:(fn,args)=>fn(args.map(x=>x.value))};
+  return {goto(){},mainFrame:()=>frame,isClosed:()=>closed,close(){closed=true;},
+   evaluateHandle(fn,{profiles,index,seed,reader,identity}){
+    Object.assign(db,structuredClone(seed));
+    const profile=createProfileCatalog(profiles).resolve(profiles[index]),key={};
+    const names=profile.domains.map(d=>physicalVaultName(d.vaultId)).reverse();
+    const api={
+     check(){if(revoked)throw Error('niet meer geldig');},
+     generation:()=>gate?generation:null,enter(){gate=true;generation++;},leave(){gate=false;},open(){},close(){},revoke(){revoked=true;},
+     witness:()=>key,attest(k){
+      api.check();assert.equal(k,key);
+      return [profile,sessionLockNames(profile),gate,identity];
+     },
+     scan:()=>structuredClone(Object.fromEntries([...names,'registry'].map(k=>[k,db[k]])))
+    };
+    if(!reader)api.write=({name,delta,before,fault})=>{
+     assert(gate);api.check();assert.deepEqual(db[name],before);
+     writes.push([name,structuredClone(delta)]);
+     if(fault!=='revoke')for(const [store,k,old,value] of delta){
+      const rows=db[name][store],i=rows.findIndex(([a])=>raw(a)===raw(k));
+      assert.deepEqual(rows[i]?.[1]??null,old);
+      if(i>=0)rows.splice(i,1);
+      if(value!==null)rows.push([k,value]);
+      rows.sort(([a],[b])=>raw(a)<raw(b)?-1:1);
+     }
+     return {image:before,revoked:fault==='revoke',requests:delta.length,outcome:fault==='revoke'?'abort':'complete'};
+    };
+    return {value:api,evaluate:(f,x)=>f(api,x),evaluateHandle:f=>({value:f(api)})};
+   }};
+ }};
+}
+for(const [fault,result] of [['loss','successor'],['revoke','prior'],['withhold','blocked']]){
+ test('MIX model: live dispatch rejects substituted, forged and stale proof before '+result,async()=>{
+  const ctx=model(),h=await controller(ctx,'model',true),a=h.operation(1),b=h.operation(2);
+  await b.run('admission');await a.run('admission');
+  h.inject(fault);await assert.rejects(a.run('stage'),/owner lost/);
+  assert.equal(ctx.writes.length,3);
+  assert.equal(await h.resolve(),result);
+  if(result!=='blocked')await h.inspect();
+  assert.equal(ctx.writes.length,3);
+  if(result==='successor'){
+   await h.acknowledge(a);
+   assert.equal(ctx.writes.length,4);
+   const [target,delta]=ctx.writes[3];
+   assert.equal(target,'registry');assert.equal(delta.length,1);
+   assert.deepEqual(delta[0].slice(0,2),['journal',a.id]);
+  }else await assert.rejects(h.acknowledge(a));
+ });
+}
+test('MIX model: revoked successor reaches reserved ACK without a fourth write',async()=>{
+ const ctx=model(),h=await controller(ctx,'model',true),a=h.operation(1),b=h.operation(2);
+ await b.run('admission');await a.run('admission');
+ h.inject('loss');await assert.rejects(a.run('stage'),/owner lost/);
+ assert.equal(await h.resolve(),'successor');
+ await h.inspect();await h.acknowledge(a,true);
+ assert.equal(ctx.writes.length,3);
+});

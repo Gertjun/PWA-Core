@@ -1,3 +1,4 @@
+import {bindReader,readAuthority,readIds,verifyRead} from '../browser-h1/mix-read.mjs';
 // Independent Node test controller, not an actual transaction observer.
 // Only the test harness owns this interface; no released writer uses it.
 import {createMixEvidenceHost} from './mix-evidence-host.js';
@@ -8,10 +9,99 @@ const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
 export async function createMixTransitionHost(inputs,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
  const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication}=inputs;
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
- let retained=null;
- function readProof(link,events){
-  if(!retained||link!==retained.link||raw(events)!==raw(JSON.parse(retained.bytes).events))fail();
-  return {result:retained.audit(retained.bytes),owner:retained.owner};
+ // Only the fixture bootstrap supplies the browser transport. Neither a
+ // proposed extension nor an ACK can select a reader, scan or verifier.
+ const profiles=clone(inputs.profiles),{acquire,foreign}=inputs.environment??{};
+ let investigation,retained,successor,readProof=null;
+ const deny=reason=>{throw Error('MIX recovery: '+reason);};
+ const generation=s=>s.handle.evaluate(api=>api.generation());
+ const scanPage=s=>s.handle.evaluate(api=>api.scan());
+ async function investigate(before,nextOwner){
+  if(busy||investigation||!mixedHistory||!acquire||before!==capture()||!prefix)fail();
+  const c=JSON.parse(before),d=JSON.parse(c.events.at(-1)),o=owners.get(nextOwner);
+  if(d[6]!=='dispatch'||d[11]!=='stage'||!o||raw(o.scope)!==raw(d[7])||
+   raw(o.vaults)!==raw(d[10])||c.events.some(x=>JSON.parse(x)[8]===o.sessionId))fail();
+  busy=true;
+  try{
+   const proof=await verifyMixTransitionEvidence(before,before,prefix,{interleaved,groupStage,groupStageAck,
+    groupPromote,groupComplete,groupCleanup,mixedHistory});
+   if(proof.outstanding!==d[12])fail();
+   const identity=[o.sessionId,o.epoch,c.frontier[2],...readIds(c,proof)];
+   const reader=await acquire(1,null,true,clone(identity));
+   const binding=await bindReader(reader,profiles,1,identity);
+   const live=Object.freeze({...reader});
+   investigation={before,nextOwner,reader,live,binding,identity,d};
+   return {reader,identity:clone(identity)};
+  }finally{busy=false;}
+ }
+ function authorize(description){
+  const q=investigation;
+  if(!q||q.authority||capture()!==q.before)fail();
+  const subject=clone(description),{binding,d,live}=q;
+  if(subject.session!==q.identity[3]||subject.read!==q.identity[4])fail();
+  if(raw([subject.scope,subject.intent,subject.vs,subject.attempt,subject.link,subject.frontier,
+   subject.profile,subject.locks])!==raw([d[7],d[9],d[10],d[12],q.identity[2],
+   JSON.parse(q.before).frontier,binding.profile,binding.locks]))fail();
+  // Check both hypotheses against the retained stage before issuing permission.
+  const c=JSON.parse(q.before),objects=new Map(c.objects);
+  const proposal=c.events.map(JSON.parse).find(e=>e[6]==='prepare'&&e[12]===d[12])[13];
+  const image=rows=>raw({...Object.fromEntries([...rows].reverse().map(([v,h])=>
+   ['pwa-core-h1-v1-vault:'+v,JSON.parse(objects.get(h))])),registry:JSON.parse(objects.get(proposal[3]))});
+  if(subject.prior!==image(proposal[4])||subject.successor!==image(proposal[15]))fail();
+  const authority=readAuthority(binding,subject,()=>{
+   if(capture()!==q.before)fail();
+   return raw(subject);
+  });
+  q.authority=authority;q.subject=subject;
+  return Object.freeze({...authority,
+   async settle(candidate,ticket,withhold){
+    await authority.consume(candidate,ticket);
+    const lease=await generation(live);
+    if(!lease)fail();
+    let scan=null;
+    if(!withhold){
+     const image=await scanPage(live),other=await foreign(1);
+     if(raw(other)!==subject.foreign||raw(await scanPage(live))!==raw(image))fail();
+     scan=raw([image,other]);
+    }
+    await authority.finish(candidate,ticket);
+    authority.verify(ticket,subject);
+    if(await generation(live)!==lease)deny('stale gate');
+    q.scan=scan;q.ticket=ticket;q.lease=lease;
+    return scan;
+   }
+  });
+ }
+ function evidence(attestation=null){
+  const {identity,scan,events}=retained;
+  return raw([identity[2],events,identity[0],identity[1],scan,attestation]);
+ }
+ async function acquireSuccessor(owner){
+  if(!retained||retained.nextOwner!==owner||!retained.live.page.isClosed()||
+   retained.result==='blocked'||successor||busy)fail();
+  busy=true;
+  try{
+   const {identity}=retained;
+   const credential=[...identity,crypto.randomUUID()];
+   const s=await acquire(1,null,false,clone(credential));
+   if(s.page===retained.live.page)fail();
+   const binding=await bindReader(s,profiles,1,credential);
+   successor={s,binding,live:Object.freeze({...s})};
+   [s.session,s.epoch]=identity;
+   return s;
+  }finally{busy=false;}
+ }
+ async function checkAck(owner,gate,inventory=true){
+  if(!successor||owner!==retained.nextOwner||retained.result!=='successor')deny('owner');
+  const {s,binding,live}=successor,{identity,subject,scan}=retained;
+  if(s.session!==identity[0]||s.epoch!==identity[1])deny('identity');
+  await binding.check(s,gate);
+  if(inventory){
+   const image=await scanPage(live),other=await foreign(1);
+   if(raw([image,other])!==scan||raw(await scanPage(live))!==raw(image))deny('inventory');
+   await binding.check(s,gate);
+  }
+  readProof=evidence([s.session,s.epoch,identity[2],subject.session,subject.scope,subject.vs]);
  }
  let prefix=null,original=null,busy=false;
  const genesis=allocation.snapshot(),sessions=[],reserved=new Set([genesis.frontier[0]]);
@@ -26,6 +116,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
    const o=owners.get(owner);if(!o||busy)fail();busy=true;
    try{
+    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
     const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
     const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
     if(!a||a[8]!==o.sessionId)fail();
@@ -87,6 +178,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
        (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
     }
     const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    if(retained)await checkAck(owner,kind!=='approve',false);
     prefix=p;original=next;return checked;
    }finally{busy=false;}
  }
@@ -103,6 +195,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   async reserve(owner,intentId,allocations,step='plan'){
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
    try{
+    if(retained)await checkAck(owner,true);
     if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
     const p=prefix??capture(),c=JSON.parse(capture()),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
@@ -110,13 +203,24 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const next=raw(c);await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});prefix=p;original=next;return attempt;
    }finally{busy=false;}
   },
-  async integrate(before,bytes,audit,nextOwner){
-   if(busy||retained||!mixedHistory||before!==capture()||!prefix)fail();
+  investigate,authorize,acquireSuccessor,
+  async integrate(before,bytes,ticket,nextOwner){
+   if(busy||!mixedHistory||!prefix)fail();
+   if(retained)deny('consumed');
+   if(before!==capture())deny('stale frontier');
    busy=true;
    try{
     const c=JSON.parse(before),extension=JSON.parse(bytes);
     if(extension.events.length!==4||JSON.parse(c.events.at(-1))[6]!=='dispatch')fail();
-    retained={link:c.frontier[2],bytes,audit,owner:owners.get(nextOwner)?.sessionId};
+    const q=investigation;
+    if(!q||!q.ticket||ticket!==q.ticket)deny('approval');
+    if(q.before!==before||nextOwner!==q.nextOwner)deny('reservation');
+    await q.binding.check(q.reader,true);
+    if(await generation(q.live)!==q.lease)deny('stale gate');
+    q.authority.verify(ticket,q.subject);
+    const result=verifyRead(bytes,q.subject,q.scan);
+    retained={...q,result,events:extension.events};
+    readProof=evidence();
     c.events.push(...extension.events);
     c.frontier=extension.frontier;
     const objects=new Map(c.objects);
@@ -128,8 +232,10 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const next=raw(c);
     const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
      groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    await q.binding.check(q.reader,true);
+    if(await generation(q.live)!==q.lease)deny('stale gate');
     original=next;return proof;
-   }catch(error){retained=null;throw error;}finally{busy=false;}
+   }catch(error){retained=null;readProof=null;throw error;}finally{busy=false;}
   },
   snapshot:capture,
   prefix:()=>prefix??capture(),

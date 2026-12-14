@@ -109,7 +109,7 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
   // A classified stage is terminal in this probe except for one explicit
   // fresh-owner journal ACK. Never let the old session resume the plan.
   if(recovery){
-   if(recovery.result!=='successor'||e[8]!==recovery.owner||e[9]!==recovery.intent||
+   if(!recovery.attested||recovery.result!=='successor'||e[8]!==recovery.owner||e[9]!==recovery.intent||
     !same(e[7],recovery.scope)||!same(e[10],recovery.vaults))fail();
    if(seq===recovery.next){
     if(kind!=='allocate'||e[11]!=='plan')fail();
@@ -136,10 +136,21 @@ export async function verifyMixTransitionEvidence(candidate,trusted,prefix,{inte
    const [a0,a1,foreign]=hashes;
    if(a0===a1||!same(read(a0),prior)||!same(read(a1),successor))fail();
    const rows=full.events.slice(seq,seq+4);
-   const {result,owner}=readProof(link,rows);
+   // The trusted host supplies canonical retained facts, never executable policy.
+   const [dispatch,events,owner,epoch,scan,attestation]=array(parse(readProof),6);
+   if(dispatch!==link||!same(events,rows)||sessions.get(owner)?.epoch!==epoch||
+    epoch===sessions.get(binding[1]).epoch)fail();
+   let result='blocked';
+   if(scan!==null){
+    const [actual,foreignRows]=array(parse(scan),2);
+    if(!same(foreignRows,other))fail();
+    result=same(actual,prior)?'prior':same(actual,successor)?'successor':'blocked';
+    if(result==='blocked')fail();
+   }
+   const attested=same(attestation,[owner,epoch,link,observer,key,vs]);
    if(!sessions.has(owner)||!same(sessions.get(owner).key,key)||owner===binding[1]||
     full.events.slice(0,seq).some(value=>parse(value)[8]===owner))fail();
-   recovery={result,owner,intent,scope:key,vaults:vs,next:seq+4};
+   recovery={result,attested,owner,intent,scope:key,vaults:vs,next:seq+4};
    if(!['prior','successor','blocked'].includes(result))fail();
    const physical=result==='successor'?active.afterPhysical:active.physical;
    const pending=[active.attempt,link],start=[run,seq-1,link,seq];
