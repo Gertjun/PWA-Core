@@ -72,3 +72,93 @@ export function capacityPlan(initial,routes,limits=capacityLimits){
  requireCapacity(peak,limits);
  return Object.freeze({base,peak:Object.freeze(peak),booking:Object.freeze(remaining(peak,base)),branches:Object.freeze(branches)});
 }
+
+// D2a: finite, concrete booking model. The trusted route provider and native
+// gate/ledger transaction are still separate proof obligations. This model
+// neither verifies hashes nor issues write permission.
+function frontierOf(frame){
+ const c=parse(frame.capture),f=c.frontier;
+ if(!Array.isArray(f)||f.length!==4||typeof f[0]!=='string'||typeof f[2]!=='string'||
+  f[1]!==c.events.length-1||f[3]!==c.events.length)fail();
+ return f;
+}
+function prefixOf(a,b){return a.length<=b.length&&a.every((v,i)=>raw(v)===raw(b[i]));}
+function checkAppend(before,step){
+ const {binding,frame}=step??{},f=frontierOf(before);
+ if(!Array.isArray(binding)||binding.length!==6||!binding.every(x=>typeof x==='string'&&x.length)||
+  binding[0]!==f[0]||binding[3]!==f[2])fail();
+ measureEvidence(frame);
+ const a=parse(before.capture),b=parse(frame.capture),next=frontierOf(frame),event=parse(b.events.at(-1));
+ if(next[0]!==f[0]||next[3]!==f[3]+1||!prefixOf(a.events,b.events)||
+  event[3]!==f[0]||event[5]!==f[2]||event[9]!==binding[1]||event[12]!==binding[2]||
+  !prefixOf(parse(before.log),parse(frame.log))||!prefixOf(before.privateRecords,frame.privateRecords))fail();
+ for(const field of ['sessions','checks'])if(field in a&&
+  (!Array.isArray(a[field])||!Array.isArray(b[field])||!prefixOf(a[field],b[field])))fail();
+ const objects=new Map(b.objects);
+ if(a.objects.some(([h,s])=>objects.get(h)!==s))fail();
+}
+export function createCapacityBook(initial,routes,limits=capacityLimits){
+ const original=raw(initial),plan=raw(routes),bound=Object.freeze([...vector(limits)]);
+ measureEvidence(initial);frontierOf(initial);
+ if(!Array.isArray(routes)||!routes.length)fail();
+ const parsed=parse(plan),ids=new Set();
+ for(const route of parsed){
+  if(!route||typeof route.id!=='string'||!route.id||ids.has(route.id)||
+   !Array.isArray(route.steps)||!route.steps.length||route.steps.length>capacityLimits[1])fail();
+  ids.add(route.id);let previous=parse(original);
+  for(const step of route.steps){checkAppend(previous,step);previous=step.frame;}
+ }
+ // Store the entire route description as a retained copy; do not make room
+ // by deleting it. The model's bookkeeping fields have fixed widths.
+ const record=(live,pos)=>raw([live.map(x=>x?'1':'0').join(''),String(pos).padStart(5,'0')]);
+ const cost=(frame,live,pos,extra=[])=>measureEvidence({...frame,privateRecords:[...frame.privateRecords,plan,record(live,pos),...extra]});
+ let current=original,position=0,live=parsed.map(()=>true),tickets=new WeakMap(),issued=new Map();
+ function evaluate(bytes,mask,pos){
+  const frame=parse(bytes),base=cost(frame,mask,pos);let peak=[...base];
+  requireCapacity(base,bound);
+  for(const [i,route] of parsed.entries())if(mask[i]){
+   let previous=frame;
+   for(let j=pos;j<route.steps.length;j++){
+    const candidate=route.steps[j].frame;
+    // Old image, candidate copy and proposed bookkeeping coexist before
+    // replacement; then the new committed image is charged separately.
+    const transient=cost(previous,mask,j,[raw(candidate),record(mask,j+1)]);
+    const durable=cost(candidate,mask,j+1);
+    requireCapacity(transient,bound);requireCapacity(durable,bound);
+    peak=maximum(maximum(peak,transient),durable);previous=candidate;
+   }
+  }
+  return Object.freeze({current:base,peak:Object.freeze(peak),remaining:Object.freeze(remaining(peak,base))});
+ }
+ let accounting=evaluate(current,live,position);
+ const snapshot=()=>Object.freeze({frame:current,position,live:Object.freeze(live.map((v,i)=>v?parsed[i].id:null).filter(Boolean)),...accounting});
+ return Object.freeze({snapshot,
+  prepare(binding,candidate){
+   const frame=parse(raw(candidate)),key=raw(binding);
+   // An exact shared prefix preserves every still possible continuation.
+   // A terminal path is not a license to extend it without a new booking.
+   if(parsed.some((route,i)=>live[i]&&route.steps.length===position))fail();
+   checkAppend(parse(current),{binding,frame});
+   const next=parsed.map((route,i)=>live[i]&&raw(route.steps[position])===raw({binding:parse(key),frame}));
+   if(!next.some(Boolean))fail();
+   const selected=next.indexOf(true);
+   if(issued.has(selected))fail();
+   const ticket=Object.freeze({});
+   tickets.set(ticket,selected);issued.set(selected,ticket);
+   return ticket;
+  },
+  commit(ticket,binding,observed){
+   const selected=tickets.get(ticket);if(selected===undefined)fail();
+   tickets.delete(ticket);issued.delete(selected);
+   // Recheck the exact prestate and gate/delta binding after the caller's
+   // await. A stale attempt cannot publish a new model state.
+   const step=parsed[selected].steps[position];
+   if(raw(step.binding)!==raw(binding)||current!==raw(observed))fail();
+   const bytes=raw(step.frame),next=parsed.map((route,i)=>live[i]&&raw(route.steps[position])===raw(step));
+   const nextAccounting=evaluate(bytes,next,position+1);
+   current=bytes;live=next;position++;accounting=nextAccounting;
+   tickets=new WeakMap();issued=new Map();
+   return snapshot();
+  }
+ });
+}

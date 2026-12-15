@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {capacityLimits,capacityPlan,measureEvidence,requireCapacity} from './h1/mix-r3.mjs';
+import {capacityLimits,capacityPlan,measureEvidence,requireCapacity,createCapacityBook} from './h1/mix-r3.mjs';
 const raw=JSON.stringify;
 const event=(i,kind,intent=null,body=null)=>raw(['pwa-core','h1-mix-fixture-event',1,'run',i,null,kind,null,null,intent,[],null,null,body]);
 const genesis=event(0,'genesis');
@@ -48,4 +48,111 @@ test('M14 D1 missing routes or images fail closed; no inferred zero cost',()=>{
  const a=frame();
  for(const routes of [[],[null],[{id:'A',frames:[]}],[{id:'A',frames:[null]}],[{id:'A',frames:new Array(1)}],[{id:'A',frames:[a]},{id:'A',frames:[a]}]])assert.throws(()=>capacityPlan(a,routes),/capacity/);
  for(const f of [{...a,log:undefined},{...a,capture:' {}'},{...a,privateRecords:[undefined]},{...a,privateRecords:new Array(1)}])assert.throws(()=>measureEvidence(f),/capacity/);
+});
+
+// Model frames are intentionally not native receipts. Each step is bound to
+// the exact preceding frontier and candidate bytes, not just its cost vector.
+function bookedFrame(events,log=[],privateRecords=[],objects=[]){
+ const frontier=['run',events.length-1,'f'+(events.length-1),events.length];
+ return {capture:raw({frontier,events,objects}),log:raw(log),privateRecords};
+}
+function bookedStep(before,intent,attempt,gate='g1',note=''){
+ const c=JSON.parse(before.capture),f=c.frontier;
+ const e=raw(['pwa-core','h1-mix-fixture-event',1,'run',f[3],f[2],'prepare',null,null,intent,[],null,attempt,note]);
+ const next=bookedFrame([...c.events,e],[...JSON.parse(before.log),note],[...before.privateRecords,note],c.objects);
+ return {binding:['run',intent,attempt,f[2],gate,'delta-'+attempt],frame:next};
+}
+function bookingFixture(){
+ const initial=bookedFrame([genesis]);
+ const a=bookedStep(initial,'A','a'),b=bookedStep(initial,'B','b');
+ const ab=bookedStep(a.frame,'B','b'),ba=bookedStep(b.frame,'A','a');
+ const stale=bookedStep(ab.frame,'A','stale','g2','é"\\'.repeat(100));
+ const deny=bookedStep(ab.frame,'A','deny','g2','denied');
+ return {initial,a,b,ab,ba,stale,deny,routes:[{id:'AB-stale',steps:[a,ab,stale]},{id:'AB-deny',steps:[a,ab,deny]},{id:'BA',steps:[b,ba]}]};
+}
+
+test('M14 D2a joint book preserves shared branches and exact stale-observe rest',()=>{
+ const {initial,a,ab,stale,routes}=bookingFixture(),book=createCapacityBook(initial,routes);
+ const start=book.snapshot();assert.deepEqual(start.live,['AB-stale','AB-deny','BA']);
+ const first=book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
+ assert.deepEqual(first.live,['AB-stale','AB-deny']);
+ const second=book.commit(book.prepare(ab.binding,ab.frame),ab.binding,a.frame);
+ assert.deepEqual(second.live,first.live);assert.ok(second.remaining[3]>0);
+ const end=book.commit(book.prepare(stale.binding,stale.frame),stale.binding,ab.frame);
+ assert.deepEqual(end.live,['AB-stale']);assert.deepEqual(end.remaining,[0,0,0,0]);
+ assert.equal(end.frame,raw(stale.frame));
+ assert.throws(()=>book.prepare(stale.binding,stale.frame),/capacity/);
+ const other=bookingFixture(),reverse=createCapacityBook(other.initial,other.routes);
+ reverse.commit(reverse.prepare(other.b.binding,other.b.frame),other.b.binding,other.initial);
+ assert.deepEqual(reverse.commit(reverse.prepare(other.ba.binding,other.ba.frame),other.ba.binding,other.b.frame).remaining,[0,0,0,0]);
+});
+
+test('M14 D2a preflight rejects short budget and unknown concrete candidate',()=>{
+ const {initial,a,routes}=bookingFixture(),book=createCapacityBook(initial,routes),before=book.snapshot();
+ assert.deepEqual(createCapacityBook(initial,routes,before.peak).snapshot().peak,before.peak);
+ for(let i=0;i<4;i++)if(before.peak[i]>0)assert.throws(()=>createCapacityBook(initial,routes,before.peak.map((v,j)=>v-Number(i===j))),/capacity/);
+ const changed={...a.frame,privateRecords:['different']};
+ assert.throws(()=>book.prepare(a.binding,changed),/capacity/);
+ assert.throws(()=>book.prepare([...a.binding.slice(0,5),'different delta'],a.frame),/capacity/);
+ assert.deepEqual(book.snapshot(),before);
+});
+
+test('M14 D2a stale recheck and competing tickets cannot advance the book',async()=>{
+ const {initial,a,b,routes}=bookingFixture(),book=createCapacityBook(initial,routes),before=book.snapshot();
+ const lost=book.prepare(a.binding,a.frame);
+ await Promise.resolve();
+ assert.throws(()=>book.commit(lost,[...a.binding.slice(0,4),'revoked',a.binding[5]],initial),/capacity/);
+ assert.throws(()=>book.commit(lost,a.binding,initial),/capacity/);
+ assert.deepEqual(book.snapshot(),before);
+ const foreign=book.prepare(a.binding,a.frame);
+ assert.throws(()=>book.commit(foreign,a.binding,{...initial,log:raw(['new evidence'])}),/capacity/);
+ const one=book.prepare(a.binding,a.frame),two=book.prepare(b.binding,b.frame);
+ const committed=book.commit(one,a.binding,initial);
+ assert.throws(()=>book.commit(two,b.binding,initial),/capacity/);
+ assert.deepEqual(book.snapshot(),committed);
+});
+
+test('M14 D2a malformed or pruning routes cannot enter a booking',()=>{
+ const {initial,a,ab,routes}=bookingFixture();
+ for(const frame of [{...ab.frame,log:'[]'},{...ab.frame,privateRecords:[]},initial]){
+  assert.throws(()=>createCapacityBook(initial,[{id:'bad',steps:[a,{...ab,frame}]}]),/capacity/);
+ }
+ assert.throws(()=>createCapacityBook(initial,[{id:'bad',steps:[{...a,binding:a.binding.map((x,i)=>i===3?'wrong':x)}]}]),/capacity/);
+ assert.throws(()=>createCapacityBook(initial,[...routes,routes[0]]),/capacity/);
+});
+
+test('M14 D2b actual fixture inspect preflight rejects one byte shortage before allocation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let f,enabled=false,short=true,prepared;
+ const frameOf=capture=>({capture,log:'[]',privateRecords:[f.h.prefix()]});
+ const beforeReserve=candidate=>{
+  if(!enabled)return;
+  const initial=frameOf(f.h.snapshot()),frame=frameOf(candidate),c=JSON.parse(candidate),e=JSON.parse(c.events.at(-1));
+  assert.equal(e[11],'inspect');
+  // The host supplies the exact allocation candidate, not an estimate.
+  // This is a Node inspection-only probe; gate/delta labels are synthetic.
+  const binding=[e[3],e[9],e[12],e[5],'fixture-gate','inspect-only'];
+  const routes=[{id:'inspect',steps:[{binding,frame}]}];
+  const peak=createCapacityBook(initial,routes).snapshot().peak;
+  const limits=peak.map((v,i)=>v-Number(short&&i===3));
+  const book=createCapacityBook(initial,routes,limits);
+  prepared={book,initial,frame,binding,ticket:book.prepare(binding,frame)};
+ };
+ f=await fixture(undefined,{environment:{beforeReserve}});
+ const id=crypto.randomUUID();
+ await f.reserve(1,id,[[id,'intent',[null,0]]]);
+ const original=f.h.snapshot(),db=raw([f.reg(),...f.db]),prefix=f.h.prefix();
+ const inspect=()=>f.reserve(1,id,[[crypto.randomUUID(),'temporary-inspect',[null,0]]],'inspect');
+ enabled=true;
+ await assert.rejects(inspect(),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.prefix(),prefix);assert.equal(raw([f.reg(),...f.db]),db);
+ assert.equal(prepared,undefined);
+ short=false;await inspect();
+ const proof=await f.h.verify(f.h.snapshot());
+ assert.equal(proof.eventCount,JSON.parse(original).events.length+1);
+ assert.equal(f.h.snapshot(),prepared.frame.capture);
+ // The actual host append has already happened; this comparison is not
+ // an atomic publication of the host ledger and the capacity book.
+ const end=prepared.book.commit(prepared.ticket,prepared.binding,prepared.initial);
+ assert.deepEqual(end.remaining,[0,0,0,0]);assert.equal(raw([f.reg(),...f.db]),db);
 });
