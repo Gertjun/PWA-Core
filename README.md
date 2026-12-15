@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 15 december 2026 — M14 D1 [CI 49500121174/job 152388157077](https://github.com/Gertjun/PWA-Core/actions/runs/49500121174/job/152388157077) 1092/1092 Node, overige 17 stappen groen en 408 native MIX-labels. [D2a/b](docs/H1-MIX-MATRIX.md#cyclus-14--d2a-en-d2b-tussenstand): afgebakend boekingsmodel, lokale D1/D2a 8/8; gerichte Node-testhost-inspectie voorbereid, nieuwe CI vereist. Geen volledige native boeking of F2-sluiting. R2 [onafhankelijk GO binnen scope](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7725233169); MIX NO-GO; bundel-CI en onafhankelijke beoordeling open.
+- 15 december 2026 — M14 D2a/b [CI 49546642503/job 152549556087](https://github.com/Gertjun/PWA-Core/actions/runs/49546642503/job/152549556087) 1097/1097 Node, 17/17 stappen, 408 native MIX-labels. [D3a](docs/H1-MIX-MATRIX.md#cyclus-14--d3a-tussenstand) voorafgaande gesloten boeking voor eerste synthetische Node-groepsopname, drie toegestane modeluitkomsten; zes nieuwe tests voorbereid, CI vereist. Geen native boeking of F2-sluiting. R2 [onafhankelijk GO binnen scope](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7725233169); MIX NO-GO; bundel-CI en onafhankelijke beoordeling open.
 
 - [G-MIX-MATRIX-R2](docs/H1-MIX-MATRIX.md#cyclus-13) verwerkt [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7716717556) met synthetische historie-, inventaris- en reserveringsproeven. T01 en T06 behouden technisch PASS binnen scope. Nieuwe herstelcontracten zijn uitsluitend ontwerp. Integrale acceptatie blijft NOT RUN.
 

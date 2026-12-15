@@ -11,7 +11,8 @@ const empty=names=>Object.fromEntries(names.map(k=>[k,[]]));
 const get=(rows,key)=>rows.find(r=>raw(r[0])===raw(key))?.[1]??null;
 const pointer=s=>s?JSON.parse(s).slice(-3):null;
 export const options={interleaved:true,groupStage:true,groupStageAck:true,groupPromote:true,groupComplete:true,groupCleanup:true,mixedHistory:true};
-export async function fixture(third=U(802),native=null){
+export async function fixture(third=U(802),native=null,capacityAdmission=null){
+ if(capacityAdmission&&native)throw Error('MIX capacity: Node admission only');
  const A=makeDomain(10,20,'Personal'),B=makeDomain(11,21,'shared'),C=makeDomain(12,22,'third');
  const profiles=[profile({domains:[native?.overlap?{...B,domainRef:U(14)}:A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
  let reg=empty(MIX_REGISTRY_STORES),serial=1000;
@@ -20,7 +21,7 @@ export async function fixture(third=U(802),native=null){
   migrationId:U(101+i*2),sourceKind:'fresh'}]]}]);
  const db=new Map(vaults),copies=new Map(),observations=new Map();
  const control={publication:'positively-none',badCopy:false,badProof:false,markerDrift:false,previewDrift:false};
- const h=await createMixTransitionHost({environment:native?.environment,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
+ const h=await createMixTransitionHost({environment:native?.environment,capacityAdmission,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
   readSourcePreview:id=>control.previewDrift?null:observations.get(id).preview,
   readSourceMarker:id=>control.markerDrift?null:observations.get(id).marker,
   readPublication:()=>control.publication,
@@ -70,6 +71,7 @@ export async function fixture(third=U(802),native=null){
   }
   const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
+   if(capacityAdmission&&(which!==1||source||!changed||newSession||step!=='admission'||i!==0))throw Error('MIX capacity: Node admission only');
    if(!prepared)await initialize();
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
    const registry=structuredClone(reg),physical=vs.map(k=>[k,hash(db.get(k))]),after=structuredClone(physical);
@@ -152,7 +154,7 @@ export async function fixture(third=U(802),native=null){
    // Native negative probes and their positive CAS controls call the
    // identical reservation primitive for this exact revision slot.
    const revision=native&&batch.length===1&&batch[0][1]==='source-intent-revision';
-   const attempt=local?null:revision?await reserveId(batch[0][0],batch[0][2][1]):await h.reserve(owner,id,batch);
+   let attempt=local||capacityAdmission?null:revision?await reserveId(batch[0][0],batch[0][2][1]):await h.reserve(owner,id,batch);
    if(step==='admission')origin=attempt;
    if(step==='abandon-register')cancel=[frontier(),hash(marker),hash(copy),'positively-none'];
    const values=[image];
@@ -173,9 +175,11 @@ export async function fixture(third=U(802),native=null){
     if(source||step!=='admission')payload.push(origin);
     if(source)payload.push(cancel);
    }
+   if(capacityAdmission){attempt=await h.reserve(owner,id,batch,'plan',{payload,values});origin=attempt;}
    return {step,payload,values,attempt,delta,registry,local,after,next,image,target};
   }
   async function execute(q,outcome='complete',tamper=x=>x){
+   if(capacityAdmission&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
    const {step,payload,values,local,delta,next,registry,after,target}=q;
    let a=q.attempt;
    if(source)a=await h.startSource(owner,a,step,payload,values);
@@ -199,8 +203,10 @@ export async function fixture(third=U(802),native=null){
    if(ok){current=next;reg=registry;if(local)db.set(target,q.image);}
    return result;
   }
-  const run=async(step,i=0,outcome)=>native?
-   native.step(which,()=>plan(step,i).then(q=>execute(q))):execute(await plan(step,i),outcome);
+  const run=async(step,i=0,outcome)=>{
+   if(capacityAdmission&&outcome!==undefined&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
+   return native?native.step(which,()=>plan(step,i).then(q=>execute(q))):execute(await plan(step,i),outcome);
+  };
   async function begin(){
    await run('admission');
    if(changed)for(const i of vs.keys()){await run('stage',i);await run('stage-ack',i);}

@@ -156,3 +156,72 @@ test('M14 D2b actual fixture inspect preflight rejects one byte shortage before 
  const end=prepared.book.commit(prepared.ticket,prepared.binding,prepared.initial);
  assert.deepEqual(end.remaining,[0,0,0,0]);assert.equal(raw([f.reg(),...f.db]),db);
 });
+
+// D3a is deliberately Node-only. The ordinary native fixture is unchanged.
+for(const outcome of ['not-dispatched','abort','complete'])test('M14 D3a exact closed group admission '+outcome,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let booked;
+ const f=await fixture(undefined,null,peak=>{booked=[...peak];return peak;});
+ const before=f.h.snapshot(),registry=raw(f.reg()),db=raw([...f.db]);
+ const op=f.operation(1),proof=await op.run('admission',0,outcome);
+ const end=f.h.capacityStatus(),events=JSON.parse(f.h.snapshot()).events.map(JSON.parse);
+ assert.equal(JSON.parse(end.frame).capture,f.h.snapshot());
+ assert.deepEqual(end.live,[outcome]);assert.deepEqual(end.remaining,[0,0,0,0]);
+ assert.ok(end.current.every((v,i)=>v<=booked[i]));
+ assert.deepEqual(events.slice(0,1),JSON.parse(before).events.map(JSON.parse));
+ assert.deepEqual(events.slice(1).map(e=>e[6]),outcome==='not-dispatched'?
+  ['allocate','prepare','approve','observe']:['allocate','prepare','approve','dispatch','observe']);
+ assert.equal(events.at(-1)[13][1],outcome);
+ assert.equal(proof.eventCount,events.length);assert.equal((await f.h.verify(f.h.snapshot())).eventCount,events.length);
+ assert.equal(raw([...f.db]),db);
+ if(outcome==='complete')assert.notEqual(raw(f.reg()),registry);else assert.equal(raw(f.reg()),registry);
+ const stopped=f.h.snapshot();
+ await assert.rejects(op.run('stage'),/capacity/);
+ assert.equal(f.h.snapshot(),stopped);
+});
+
+test('M14 D3a all four joint peak shortages refuse before allocation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ for(let dimension=0;dimension<4;dimension++){
+  let short=true,peak;
+  const f=await fixture(undefined,null,p=>{peak=p;return p.map((v,i)=>v-Number(short&&i===dimension));});
+  const original=f.h.snapshot(),prefix=f.h.prefix(),db=raw([f.reg(),...f.db]),op=f.operation(1);
+  await assert.rejects(op.run('admission'),/MIX capacity/);
+  assert.ok(peak[dimension]>0);
+  assert.equal(f.h.snapshot(),original);assert.equal(f.h.prefix(),prefix);
+  assert.equal(f.h.capacityStatus(),null);assert.equal(raw([f.reg(),...f.db]),db);
+  short=false;await op.run('admission',0,'not-dispatched');
+  assert.equal(f.h.capacityStatus().remaining[dimension],0);
+  assert.equal(raw([f.reg(),...f.db]),db);
+ }
+});
+
+test('M14 D3a unbooked routes and altered readback cannot advance private book',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,p=>p),original=f.h.snapshot(),db=raw([f.reg(),...f.db]);
+ await assert.rejects(f.operation(0).run('admission'),/capacity/);
+ const op=f.operation(1);
+ await assert.rejects(op.run('admission',0,'unknown'),/capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.capacityStatus(),null);
+ const q=await op.plan('admission');
+ const allocated=f.h.snapshot(),booked=f.h.capacityStatus();
+ assert.deepEqual(booked.live,['not-dispatched','abort','complete']);
+ assert.equal(JSON.parse(booked.frame).capture,allocated);
+ assert.ok(booked.remaining[1]>0);
+ await assert.rejects(op.execute(q,'unknown'),/capacity/);
+ assert.equal(f.h.snapshot(),allocated);assert.deepEqual(f.h.capacityStatus(),booked);
+ await assert.rejects(op.execute(q,'complete',()=>[null,null,null]));
+ const capture=f.h.snapshot(),book=f.h.capacityStatus(),events=JSON.parse(capture).events.map(JSON.parse);
+ assert.equal(events.at(-1)[6],'dispatch');
+ assert.equal(JSON.parse(book.frame).capture,capture);
+ assert.deepEqual(book.live,['abort','complete']);assert.ok(book.remaining[1]>0);
+ assert.equal(raw([f.reg(),...f.db]),db);
+});
+
+test('M14 D3a missing bound is not an implicit full budget',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,()=>undefined),original=f.h.snapshot(),db=raw([f.reg(),...f.db]);
+ await assert.rejects(f.operation(1).run('admission'),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.capacityStatus(),null);
+ assert.equal(raw([f.reg(),...f.db]),db);
+});

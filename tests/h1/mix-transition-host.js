@@ -7,7 +7,7 @@ import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evide
 const raw=JSON.stringify,clone=x=>JSON.parse(raw(x));
 const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
 export async function createMixTransitionHost(inputs,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
- const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication}=inputs;
+ const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication,capacityAdmission}=inputs;
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
  // Only the fixture bootstrap supplies the browser transport. Neither a
  // proposed extension nor an ACK can select a reader, scan or verifier.
@@ -112,7 +112,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   }
   readProof=evidence([s.session,s.epoch,identity[2],subject.session,subject.scope,subject.vs]);
  }
- let prefix=null,original=null,busy=false;
+ let prefix=null,original=null,busy=false,capacityBook=null;
  const genesis=allocation.snapshot(),sessions=[],reserved=new Set([genesis.frontier[0]]);
  if(mixedHistory){
   const proof=await verifyMixAllocationPrefix(genesis,genesis);
@@ -188,7 +188,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     if(retained)await checkAck(owner,kind!=='approve',false);
-    prefix=p;original=next;return checked;
+    if(capacityAdmission){if(!capacityBook||capture()!==before)fail();advanceAdmissionBook(capacityBook,before,next,p);}prefix=p;original=next;return checked;
    }finally{busy=false;}
  }
  return Object.freeze({
@@ -201,17 +201,22 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    if(mixedHistory)sessions.push([sessionId,owners.get(owner).scope,epoch]);
    return owner;
   },
-  async reserve(owner,intentId,allocations,step='plan'){
+  async reserve(owner,intentId,allocations,step='plan',admission=null){
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
    try{
+    if(capacityAdmission&&(typeof capacityAdmission!=='function'||!admission||capacityBook||prefix||!mixedHistory||!interleaved||inputs.environment||step!=='plan'))fail();
     if(retained)await checkAck(owner,true);
     if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
-    const p=prefix??capture(),c=JSON.parse(capture()),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
+    const before=capture(),p=prefix??before,c=JSON.parse(before),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
     const next=raw(c);
     inputs.environment?.beforeReserve?.(next,seq+1);
-    await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});prefix=p;original=next;return attempt;
+    const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
+    const planned=capacityAdmission?await planAdmissionBook(before,next,p,admission,capacityAdmission,opts):null;
+    await verifyMixTransitionEvidence(next,next,p,opts);
+    if(planned){if(capture()!==before)fail();advanceAdmissionBook(planned,before,next,p);capacityBook=planned;}
+    prefix=p;original=next;return attempt;
    }finally{busy=false;}
   },
   investigate,authorize,acquireSuccessor,
@@ -248,6 +253,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     original=next;return proof;
    }catch(error){retained=null;readProof=null;throw error;}finally{busy=false;}
   },
+  capacityStatus:()=>capacityBook?.snapshot()??null,
   snapshot:capture,
   prefix:()=>prefix??capture(),
   async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
@@ -285,4 +291,61 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    const attempt=globalThis.crypto.randomUUID();await record(owner,attempt,'prepare',payload,values,admissionAttempt,'promote');return attempt;
   }
  });
+}
+
+// D3a, isolated Node-only first group admission. The controller builds the
+// complete permitted synthetic routes from the actual allocation and prepare
+// bytes, checks each against the original transition verifier, and admits
+// the allocation only if the joint booking fits. No native dispatch, source
+// route, unresolved outcome, retry or later operation is enabled by this.
+const admissionFrame=(capture,prefix)=>({capture,log:'[]',privateRecords:[prefix]});
+function admissionBinding(capture){
+ const c=JSON.parse(capture),e=JSON.parse(c.events.at(-1));
+ // The last digest binds the complete event, including its exact delta.
+ // The host's busy guard is a model gate, not a Web Lock.
+ return [e[3],e[9],e[12],e[5],'node-busy-guard',c.frontier[2]];
+}
+function advanceAdmissionBook(book,before,next,prefix){
+ const binding=admissionBinding(next),frame=admissionFrame(next,prefix);
+ const ticket=book.prepare(binding,frame);
+ book.commit(ticket,binding,admissionFrame(before,prefix));
+}
+async function planAdmissionBook(before,allocated,prefix,{payload,values},limitsFor,opts){
+ const {createCapacityBook}=await import('./mix-r3.mjs');
+ const a=JSON.parse(JSON.parse(allocated).events.at(-1));
+ if(a[6]!=='allocate'||a[11]!=='plan'||a[10].length!==2||!Array.isArray(payload)||payload.length!==17||
+  payload[2]!==null||!Array.isArray(values)||JSON.parse(before).events.length!==1)fail();
+ const plan=clone(payload),objects=clone(values);
+ async function append(capture,kind,body,newValues=[]){
+  const c=JSON.parse(capture),map=new Map(c.objects);
+  for(const v of newValues){
+   const bytes=raw(v);if(typeof bytes!=='string')fail();
+   const h=await mixHash(bytes);if(map.has(h)&&map.get(h)!==bytes)fail();map.set(h,bytes);
+  }
+  c.objects=[...map].sort(([x],[y])=>x<y?-1:x>y?1:0);
+  const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
+   kind,...a.slice(7,11),'admission',a[12],body]);
+  c.events.push(event);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(event),c.events.length];
+  return raw(c);
+ }
+ const digest=c=>JSON.parse(c).frontier[2];
+ const prepared=await append(allocated,'prepare',plan,objects),prep=digest(prepared),epoch=plan[16];
+ const denied=await append(prepared,'approve',[prep,epoch,'deny']);
+ const refused=await append(denied,'observe',[prep,'not-dispatched',plan[3],plan[4],null]);
+ const allowed=await append(prepared,'approve',[prep,epoch,'allow']);
+ const dispatched=await append(allowed,'dispatch',[digest(allowed),'registry',plan[13],true]);
+ const link=digest(dispatched);
+ const aborted=await append(dispatched,'observe',[link,'abort',plan[3],plan[4],null]);
+ const complete=await append(dispatched,'observe',[link,'complete',plan[15],plan[4],plan[12]]);
+ const paths=[['not-dispatched',[allocated,prepared,denied,refused]],
+  ['abort',[allocated,prepared,allowed,dispatched,aborted]],
+  ['complete',[allocated,prepared,allowed,dispatched,complete]]];
+ for(const [,path] of paths){
+  const terminal=path.at(-1);
+  await verifyMixTransitionEvidence(terminal,terminal,prefix,opts);
+ }
+ const routes=paths.map(([id,path])=>({id,steps:path.map(c=>({binding:admissionBinding(c),frame:admissionFrame(c,prefix)}))}));
+ const initial=admissionFrame(before,prefix),peak=createCapacityBook(initial,routes).snapshot().peak;
+ const bound=limitsFor(peak);if(!Array.isArray(bound))throw Error('MIX capacity: unknown bound');
+ return createCapacityBook(initial,routes,bound);
 }
