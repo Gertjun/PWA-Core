@@ -225,3 +225,70 @@ test('M14 D3a missing bound is not an implicit full budget',async()=>{
  assert.equal(f.h.snapshot(),original);assert.equal(f.h.capacityStatus(),null);
  assert.equal(raw([f.reg(),...f.db]),db);
 });
+
+test('M14 D3b settled booking evidence remains charged during later books',()=>{
+ const {initial,a,ab,routes}=bookingFixture(),book=createCapacityBook(initial,[{id:'one',steps:[a]}]);
+ assert.throws(()=>book.seal(),/capacity/);
+ book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
+ const archive=book.seal(),next=createCapacityBook(a.frame,[{id:'two',steps:[ab]}],undefined,archive);
+ assert.deepEqual(next.evidence().slice(0,archive.length),archive);
+ const noArchive=createCapacityBook(a.frame,[{id:'two',steps:[ab]}]);
+ assert.ok(next.snapshot().peak[3]>noArchive.snapshot().peak[3]);
+ assert.throws(()=>createCapacityBook(a.frame,[{id:'two',steps:[ab]}],noArchive.snapshot().peak,archive),/capacity/);
+ assert.equal(archive.length,2);
+ assert.equal(routes.length,3);
+});
+
+test('M14 D3b complete two-vault group with retained per-transition books',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let count=0;
+ const f=await fixture(undefined,null,p=>{count++;return p;},true),op=f.operation(1);
+ const steps=[['admission'],['stage',0],['stage-ack',0],['stage',1],['stage-ack',1],['enter-committing'],
+  ['promote',0],['commit-ack',0],['domain-ack',0],['promote',1],['commit-ack',1],['domain-ack',1],['complete'],['finalize']];
+ for(let i=0;i<2;i++)for(let n=0;n<2;n++)steps.push(['record-delete-intent',i],['remove-artifact',i],['acknowledge-deletion',i]);
+ steps.push(['retire']);
+ let archived=[];
+ for(const [step,i] of steps){
+  await op.run(step,i);
+  const status=f.h.capacityStatus(),evidence=f.h.capacityEvidence();
+  assert.equal(JSON.parse(status.frame).capture,f.h.snapshot());
+  assert.deepEqual(status.live,['complete']);assert.deepEqual(status.remaining,[0,0,0,0]);
+  assert.deepEqual(evidence.slice(0,archived.length),archived);
+  assert.equal(evidence.length,archived.length+2);archived=evidence;
+ }
+ assert.equal(count,27);assert.equal(archived.length,54);
+ const proof=await f.h.verify(f.h.snapshot());
+ assert.equal(proof.eventCount,JSON.parse(f.h.snapshot()).events.length);
+ assert.equal(f.reg().journal.length,0);assert.equal(f.reg()['unresolved-index'].length,0);
+ assert.equal(f.reg()['completion-witness'].length,1);
+ for(const d of f.profiles[1].domains){const v=f.db.get(d.vaultId);assert.equal(v['staged-candidate'].length,0);assert.equal(v.receipt.length,0);}
+});
+
+for(const [step,i] of [['stage',0],['stage-ack',0]])test('M14 D3b shortage keeps prior book and DB '+step,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let short=false;
+ const f=await fixture(undefined,null,p=>p.map((v,j)=>v-Number(short&&j===3)),true),op=f.operation(1);
+ await op.run('admission');
+ if(step==='stage-ack')await op.run('stage',0);
+ const original=f.h.snapshot(),old=f.h.capacityEvidence(),status=f.h.capacityStatus(),db=raw([f.reg(),...f.db]);
+ short=true;
+ await assert.rejects(op.run(step,i),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.deepEqual(f.h.capacityEvidence(),old);
+ assert.deepEqual(f.h.capacityStatus(),status);assert.equal(raw([f.reg(),...f.db]),db);
+ // Re-run the same legal stage with sufficient bound; no failed allocation
+ // was published. This is a new explicit fixture call, not a mutator retry.
+ short=false;await op.run(step,i);
+ assert.deepEqual(f.h.capacityEvidence().slice(0,old.length),old);
+});
+
+for(const outcome of ['not-dispatched','abort'])test('M14 D3b physical stage '+outcome+' retains evidence and blocks continuation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,p=>p,true),op=f.operation(1);
+ await op.run('admission');const db=raw([f.reg(),...f.db]),old=f.h.capacityEvidence();
+ await op.run('stage',0,outcome);
+ assert.equal(raw([f.reg(),...f.db]),db);
+ const before=f.h.snapshot(),evidence=f.h.capacityEvidence();
+ assert.deepEqual(f.h.capacityStatus().live,[outcome]);assert.deepEqual(evidence.slice(0,old.length),old);
+ await assert.rejects(op.run('stage-ack',0));
+ assert.equal(f.h.snapshot(),before);assert.deepEqual(f.h.capacityEvidence(),evidence);
+});

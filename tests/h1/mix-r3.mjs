@@ -97,7 +97,9 @@ function checkAppend(before,step){
  const objects=new Map(b.objects);
  if(a.objects.some(([h,s])=>objects.get(h)!==s))fail();
 }
-export function createCapacityBook(initial,routes,limits=capacityLimits){
+export function createCapacityBook(initial,routes,limits=capacityLimits,archive=[]){
+ if(!Array.isArray(archive)||!Array.from(archive).every(s=>typeof s==='string'))fail();
+ const history=Object.freeze([...archive]);
  const original=raw(initial),plan=raw(routes),bound=Object.freeze([...vector(limits)]);
  measureEvidence(initial);frontierOf(initial);
  if(!Array.isArray(routes)||!routes.length)fail();
@@ -110,8 +112,8 @@ export function createCapacityBook(initial,routes,limits=capacityLimits){
  }
  // Store the entire route description as a retained copy; do not make room
  // by deleting it. The model's bookkeeping fields have fixed widths.
- const record=(live,pos)=>raw([live.map(x=>x?'1':'0').join(''),String(pos).padStart(5,'0')]);
- const cost=(frame,live,pos,extra=[])=>measureEvidence({...frame,privateRecords:[...frame.privateRecords,plan,record(live,pos),...extra]});
+ const record=(live,pos)=>raw([live.map(x=>x?'1':'0').join(''),String(pos).padStart(5,'0'),bound.map(v=>String(v).padStart(9,'0'))]);
+ const cost=(frame,live,pos,extra=[])=>measureEvidence({...frame,privateRecords:[...frame.privateRecords,...history,plan,record(live,pos),...extra]});
  let current=original,position=0,live=parsed.map(()=>true),tickets=new WeakMap(),issued=new Map();
  function evaluate(bytes,mask,pos){
   const frame=parse(bytes),base=cost(frame,mask,pos);let peak=[...base];
@@ -132,7 +134,12 @@ export function createCapacityBook(initial,routes,limits=capacityLimits){
  }
  let accounting=evaluate(current,live,position);
  const snapshot=()=>Object.freeze({frame:current,position,live:Object.freeze(live.map((v,i)=>v?parsed[i].id:null).filter(Boolean)),...accounting});
- return Object.freeze({snapshot,
+ const evidence=()=>Object.freeze([...history,plan,record(live,position)]);
+ return Object.freeze({snapshot,evidence,
+  seal(){
+   if(!parsed.every((route,i)=>!live[i]||route.steps.length===position)||accounting.remaining.some(Boolean))fail();
+   return evidence();
+  },
   prepare(binding,candidate){
    const frame=parse(raw(candidate)),key=raw(binding);
    // An exact shared prefix preserves every still possible continuation.

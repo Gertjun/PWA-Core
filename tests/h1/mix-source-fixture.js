@@ -11,7 +11,8 @@ const empty=names=>Object.fromEntries(names.map(k=>[k,[]]));
 const get=(rows,key)=>rows.find(r=>raw(r[0])===raw(key))?.[1]??null;
 const pointer=s=>s?JSON.parse(s).slice(-3):null;
 export const options={interleaved:true,groupStage:true,groupStageAck:true,groupPromote:true,groupComplete:true,groupCleanup:true,mixedHistory:true};
-export async function fixture(third=U(802),native=null,capacityAdmission=null){
+export async function fixture(third=U(802),native=null,capacityAdmission=null,capacityGroup=false){
+ if(capacityGroup&&!capacityAdmission)throw Error('MIX capacity: missing group budget');
  if(capacityAdmission&&native)throw Error('MIX capacity: Node admission only');
  const A=makeDomain(10,20,'Personal'),B=makeDomain(11,21,'shared'),C=makeDomain(12,22,'third');
  const profiles=[profile({domains:[native?.overlap?{...B,domainRef:U(14)}:A]}),profile({scope:4,id:5,domains:[{...A,domainRef:U(13)},B]}),profile({scope:6,id:7,domains:[C]})];
@@ -21,7 +22,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null){
   migrationId:U(101+i*2),sourceKind:'fresh'}]]}]);
  const db=new Map(vaults),copies=new Map(),observations=new Map();
  const control={publication:'positively-none',badCopy:false,badProof:false,markerDrift:false,previewDrift:false};
- const h=await createMixTransitionHost({environment:native?.environment,capacityAdmission,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
+ const h=await createMixTransitionHost({environment:native?.environment,capacityAdmission,capacityGroup,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
   readSourcePreview:id=>control.previewDrift?null:observations.get(id).preview,
   readSourceMarker:id=>control.markerDrift?null:observations.get(id).marker,
   readPublication:()=>control.publication,
@@ -71,7 +72,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null){
   }
   const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
-   if(capacityAdmission&&(which!==1||source||!changed||newSession||step!=='admission'||i!==0))throw Error('MIX capacity: Node admission only');
+   if(capacityAdmission&&(which!==1||source||!changed||newSession||(!capacityGroup&&(step!=='admission'||i!==0))))throw Error('MIX capacity: Node group only');
    if(!prepared)await initialize();
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
    const registry=structuredClone(reg),physical=vs.map(k=>[k,hash(db.get(k))]),after=structuredClone(physical);
@@ -175,7 +176,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null){
     if(source||step!=='admission')payload.push(origin);
     if(source)payload.push(cancel);
    }
-   if(capacityAdmission){attempt=await h.reserve(owner,id,batch,'plan',{payload,values});origin=attempt;}
+   if(capacityAdmission&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission')origin=attempt;}
    return {step,payload,values,attempt,delta,registry,local,after,next,image,target};
   }
   async function execute(q,outcome='complete',tamper=x=>x){
