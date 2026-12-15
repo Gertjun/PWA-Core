@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 15 december 2026 — [M14 D1](docs/H1-MIX-MATRIX.md#cyclus-14--d1-tussenstand) start de geautoriseerde synthetische uitwerking van §95.2.6. Vier gerichte lokale Node-proeven geslaagd voor de losse kostenmeting en concrete paden; geen native boeking, geen F2-sluiting. R2 [onafhankelijk GO binnen scope](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7725233169); integrale MIX blijft NO-GO. Bundel-CI en onafhankelijke beoordeling open.
+
 - [G-MIX-MATRIX-R2](docs/H1-MIX-MATRIX.md#cyclus-13) verwerkt [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7716717556) met synthetische historie-, inventaris- en reserveringsproeven. T01 en T06 behouden technisch PASS binnen scope. Nieuwe herstelcontracten zijn uitsluitend ontwerp. Integrale acceptatie blijft NOT RUN.
 
 - 13 december 2026 — Na [R1 GO](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7679829313) koppelt [§95.2](docs/H1-GROUP-CONTRACT.md#952-integrated-group-stage-evidence-and-disjoint-approval) synthetisch groepsherstel aan de oorspronkelijke historie. Afzonderlijke stage-ACK, verouderde goedkeuring, gelijktijdige gate-aanvraag en twee langere MIX-ketens zijn lokaal beproefd. [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) bevat de exacte CI en beoordelingsstatus. H1-R01 blijft FAIL.
