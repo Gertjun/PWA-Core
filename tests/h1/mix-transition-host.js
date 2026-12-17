@@ -122,6 +122,177 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   }
  }
  const capture=()=>original??raw(mixedHistory?{...genesis,sessions,checks:[]}:allocation.snapshot());
+ async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
+   const o=owners.get(owner);if(!o||busy)fail();busy=true;
+   try{
+    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
+    const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
+    const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
+    if(!a||a[8]!==o.sessionId)fail();
+    const step=explicitStep??(stageFrom?'stage':a[6]==='prepare'?a[11]:'admission');
+    const body=clone(payload);
+    if(kind==='prepare'&&body[body.length===12?10:16]!==o.epoch||kind==='approve'&&body[1]!==o.epoch)fail();
+    const bytes=values.map(v=>raw(v)),objects=new Map(c.objects);
+    for(const s of bytes){
+     if(typeof s!=='string')fail();const h=await mixHash(s);
+     if(objects.has(h)&&objects.get(h)!==s)fail();objects.set(h,s);
+    }
+    const proposal=kind==='prepare'?body:a[6]==='prepare'?a[13]:null;
+    const observation=await sourceCheck(c,events,objects,proposal,a[9],o,step,attempt,kind);
+    const e=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],kind,...a.slice(7,11),step,attempt,body]);
+    c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
+    if(observation)c.checks.push([c.frontier[2],...observation]);
+    c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
+    // Both possible readbacks already resolve to retained objects. Reserve
+    // room for the larger link/outcome plus every owned digest before dispatch.
+    if(mixedHistory&&kind==='dispatch'){
+     const maximum=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
+      'observe',...a.slice(7,11),step,attempt,[c.frontier[2],'complete',c.frontier[2],
+       a[10].map(v=>[v,c.frontier[2]]),c.frontier[2]]]);
+     if(c.events.length+1>MIX_PREFIX_BOUNDS.events||
+      new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4+
+       (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
+    }
+    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    if(retained)await checkAck(owner,kind!=='approve',false);
+    if(capacityAdmission){
+     if(!capacityBook||capture()!==before)fail();
+     let book=capacityBook;
+     const newTransition=capacityGroup&&kind==='prepare'&&
+      book.snapshot().remaining.every(v=>v===0);
+     if(newTransition){
+      const event=JSON.parse(next).events.at(-1);
+      const archive=groupContinuation(book,before,event,step);
+      const options={
+       interleaved,
+       groupStage,
+       groupStageAck,
+       groupPromote,
+       groupComplete,
+       groupCleanup,
+       mixedHistory,
+       readProof
+      };
+      book=await planGroupBook(
+       before,next,p,null,capacityAdmission,options,
+       archive,sourceCheck,capacityGroup
+      );
+      if(capture()!==before)fail();
+     }
+     // No await between the verified book advance and publication.
+     advanceAdmissionBook(book,before,next,p);
+     capacityBook=book;
+    }
+    prefix=p;
+    original=next;
+    return checked;
+   }finally{busy=false;}
+ }
+ return Object.freeze({
+  bindOwner(profile,sessionId,epoch=1){
+   if(prefix||busy||!Number.isSafeInteger(epoch)||epoch<=0)fail();
+   if(mixedHistory&&(typeof sessionId!=='string'||sessionId.length!==36||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(sessionId)||reserved.has(sessionId)))fail();
+   const owner=allocation.bindOwner(profile,sessionId);
+   owners.set(owner,{sessionId,epoch,scope:[profile.scopeId,profile.profileId,profile.roleId],vaults:profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)});
+   if(mixedHistory)sessions.push([sessionId,owners.get(owner).scope,epoch]);
+   return owner;
+  },
+
+  // M13 verifies the exact busy rejection at line 205 in both orders.
+  // Keep the rejection before the first await and any allocation.
+  async reserve(owner,intentId,allocations,step='plan',admission=null){
+   const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
+   try{
+    if(capacityAdmission&&(typeof capacityAdmission!=='function'||!admission||(!capacityGroup&&(capacityBook||prefix))||!mixedHistory||!interleaved||inputs.environment||step!=='plan'))fail();
+    if(retained)await checkAck(owner,true);
+    if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
+    const before=capture(),p=prefix??before,c=JSON.parse(before),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
+    const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
+    c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
+    const next=raw(c);
+    inputs.environment?.beforeReserve?.(next,seq+1);
+    const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
+    const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[],sourceCheck,capacityGroup):null;
+    await verifyMixTransitionEvidence(next,next,p,opts);
+    if(planned){if(capture()!==before)fail();advanceAdmissionBook(planned,before,next,p);capacityBook=planned;}
+    prefix=p;original=next;return attempt;
+   }finally{busy=false;}
+  },
+  investigate,authorize,acquireSuccessor,
+  async integrate(before,bytes,ticket,nextOwner){
+   if(busy||!mixedHistory||!prefix)fail();
+   if(retained)deny('consumed');
+   if(before!==capture())deny('stale frontier');
+   busy=true;
+   try{
+    const c=JSON.parse(before),extension=JSON.parse(bytes);
+    if(extension.events.length!==4||JSON.parse(c.events.at(-1))[6]!=='dispatch')fail();
+    const q=investigation;
+    if(!q||!q.ticket||ticket!==q.ticket)deny('approval');
+    if(q.before!==before||nextOwner!==q.nextOwner)deny('reservation');
+    await q.binding.check(q.reader,true);
+    if(await generation(q.live)!==q.lease)deny('stale gate');
+    q.authority.verify(ticket,q.subject);
+    const result=verifyRead(bytes,q.subject,q.scan);
+    retained={...q,result,events:extension.events};
+    readProof=evidence();
+    c.events.push(...extension.events);
+    c.frontier=extension.frontier;
+    const objects=new Map(c.objects);
+    for(const [key,value] of extension.objects){
+     if(objects.has(key)&&objects.get(key)!==value)fail();
+     objects.set(key,value);
+    }
+    c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
+    const next=raw(c);
+    const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
+     groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    await q.binding.check(q.reader,true);
+    if(await generation(q.live)!==q.lease)deny('stale gate');
+    original=next;return proof;
+   }catch(error){retained=null;readProof=null;throw error;}finally{busy=false;}
+  },
+  diagnoseSource,
+  capacityStatus:()=>capacityBook?.snapshot()??null,
+  capacityEvidence:()=>capacityBook?.evidence()??Object.freeze([]),
+  snapshot:capture,
+  prefix:()=>prefix??capture(),
+  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
+  async append(owner,attempt,kind,payload,values=[]){return record(owner,attempt,kind,payload,values,null);},
+  async startSource(owner,attempt,step,payload,values=[]){
+   if(!mixedHistory||!owners.has(owner)||busy||payload.length!==19)fail();
+   const local=['stage','promote','remove-artifact','abandon-remove-stage'].includes(step);
+   if(local)attempt=globalThis.crypto.randomUUID();
+   await record(owner,attempt,'prepare',payload,values,local?payload[17]:null,step);
+   return attempt;
+  },
+  async startStage(owner,admissionAttempt,payload,values=[]){
+   if(!groupStage||!owners.has(owner)||busy)fail();
+   const attempt=globalThis.crypto.randomUUID();
+   if(payload[17]!==admissionAttempt)fail();
+   await record(owner,attempt,'prepare',payload,values,admissionAttempt);return attempt;
+  },
+  async startStageAck(owner,attempt,payload,values=[]){
+   if(!groupStage||!groupStageAck||!owners.has(owner)||busy)fail();
+   return record(owner,attempt,'prepare',payload,values,null,'stage-ack');
+  },
+  async startCommitStep(owner,attempt,step,payload,values=[]){
+   if(!groupPromote||!['enter-committing','commit-ack','domain-ack','complete'].includes(step)||!owners.has(owner)||busy)fail();
+   return record(owner,attempt,'prepare',payload,values,null,step);
+  },
+  async startCleanup(owner,attempt,step,payload,values=[]){
+   if(!groupCleanup||!owners.has(owner)||busy)fail();
+   const remove=step==='remove-artifact';
+   if(remove)attempt=globalThis.crypto.randomUUID();
+   await record(owner,attempt,'prepare',payload,values,remove?payload[11]:null,step);
+   return attempt;
+  },
+  async startPromote(owner,admissionAttempt,payload,values=[]){
+   if(!groupPromote||!owners.has(owner)||busy||payload[17]!==admissionAttempt)fail();
+   const attempt=globalThis.crypto.randomUUID();await record(owner,attempt,'prepare',payload,values,admissionAttempt,'promote');return attempt;
+  }
+ });
  // Diagnostic only. Always scan the private original, even when the
  // presented history fails comparison. Never feed this result into P.
  async function diagnoseSource(id,supplied){
@@ -217,144 +388,6 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     return observation;
  }
- async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
-   const o=owners.get(owner);if(!o||busy)fail();busy=true;
-   try{
-    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
-    const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
-    const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
-    if(!a||a[8]!==o.sessionId)fail();
-    const step=explicitStep??(stageFrom?'stage':a[6]==='prepare'?a[11]:'admission');
-    const body=clone(payload);
-    if(kind==='prepare'&&body[body.length===12?10:16]!==o.epoch||kind==='approve'&&body[1]!==o.epoch)fail();
-    const bytes=values.map(v=>raw(v)),objects=new Map(c.objects);
-    for(const s of bytes){
-     if(typeof s!=='string')fail();const h=await mixHash(s);
-     if(objects.has(h)&&objects.get(h)!==s)fail();objects.set(h,s);
-    }
-    const proposal=kind==='prepare'?body:a[6]==='prepare'?a[13]:null;
-    const observation=await sourceCheck(c,events,objects,proposal,a[9],o,step,attempt,kind);
-    const e=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],kind,...a.slice(7,11),step,attempt,body]);
-    c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
-    if(observation)c.checks.push([c.frontier[2],...observation]);
-    c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
-    // Both possible readbacks already resolve to retained objects. Reserve
-    // room for the larger link/outcome plus every owned digest before dispatch.
-    if(mixedHistory&&kind==='dispatch'){
-     const maximum=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
-      'observe',...a.slice(7,11),step,attempt,[c.frontier[2],'complete',c.frontier[2],
-       a[10].map(v=>[v,c.frontier[2]]),c.frontier[2]]]);
-     if(c.events.length+1>MIX_PREFIX_BOUNDS.events||
-      new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4+
-       (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
-    }
-    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
-    if(retained)await checkAck(owner,kind!=='approve',false);
-    if(capacityAdmission){if(!capacityBook||capture()!==before)fail();let book=capacityBook;if(capacityGroup&&kind==='prepare'&&book.snapshot().remaining.every(v=>v===0)){const archive=groupContinuation(book,before,JSON.parse(next).events.at(-1),step);book=await planGroupBook(before,next,p,null,capacityAdmission,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof},archive,sourceCheck,capacityGroup);if(capture()!==before)fail();}advanceAdmissionBook(book,before,next,p);capacityBook=book;}prefix=p;original=next;return checked;
-   }finally{busy=false;}
- }
- return Object.freeze({
-  bindOwner(profile,sessionId,epoch=1){
-   if(prefix||busy||!Number.isSafeInteger(epoch)||epoch<=0)fail();
-   if(mixedHistory&&(typeof sessionId!=='string'||sessionId.length!==36||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(sessionId)||reserved.has(sessionId)))fail();
-   const owner=allocation.bindOwner(profile,sessionId);
-   owners.set(owner,{sessionId,epoch,scope:[profile.scopeId,profile.profileId,profile.roleId],vaults:profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)});
-   if(mixedHistory)sessions.push([sessionId,owners.get(owner).scope,epoch]);
-   return owner;
-  },
-  async reserve(owner,intentId,allocations,step='plan',admission=null){
-   const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
-   try{
-    if(capacityAdmission&&(typeof capacityAdmission!=='function'||!admission||(!capacityGroup&&(capacityBook||prefix))||!mixedHistory||!interleaved||inputs.environment||step!=='plan'))fail();
-    if(retained)await checkAck(owner,true);
-    if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
-    const before=capture(),p=prefix??before,c=JSON.parse(before),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
-    const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
-    c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
-    const next=raw(c);
-    inputs.environment?.beforeReserve?.(next,seq+1);
-    const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
-    const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[],sourceCheck,capacityGroup):null;
-    await verifyMixTransitionEvidence(next,next,p,opts);
-    if(planned){if(capture()!==before)fail();advanceAdmissionBook(planned,before,next,p);capacityBook=planned;}
-    prefix=p;original=next;return attempt;
-   }finally{busy=false;}
-  },
-  investigate,authorize,acquireSuccessor,
-  async integrate(before,bytes,ticket,nextOwner){
-   if(busy||!mixedHistory||!prefix)fail();
-   if(retained)deny('consumed');
-   if(before!==capture())deny('stale frontier');
-   busy=true;
-   try{
-    const c=JSON.parse(before),extension=JSON.parse(bytes);
-    if(extension.events.length!==4||JSON.parse(c.events.at(-1))[6]!=='dispatch')fail();
-    const q=investigation;
-    if(!q||!q.ticket||ticket!==q.ticket)deny('approval');
-    if(q.before!==before||nextOwner!==q.nextOwner)deny('reservation');
-    await q.binding.check(q.reader,true);
-    if(await generation(q.live)!==q.lease)deny('stale gate');
-    q.authority.verify(ticket,q.subject);
-    const result=verifyRead(bytes,q.subject,q.scan);
-    retained={...q,result,events:extension.events};
-    readProof=evidence();
-    c.events.push(...extension.events);
-    c.frontier=extension.frontier;
-    const objects=new Map(c.objects);
-    for(const [key,value] of extension.objects){
-     if(objects.has(key)&&objects.get(key)!==value)fail();
-     objects.set(key,value);
-    }
-    c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
-    const next=raw(c);
-    const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
-     groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
-    await q.binding.check(q.reader,true);
-    if(await generation(q.live)!==q.lease)deny('stale gate');
-    original=next;return proof;
-   }catch(error){retained=null;readProof=null;throw error;}finally{busy=false;}
-  },
-  diagnoseSource,
-  capacityStatus:()=>capacityBook?.snapshot()??null,
-  capacityEvidence:()=>capacityBook?.evidence()??Object.freeze([]),
-  snapshot:capture,
-  prefix:()=>prefix??capture(),
-  async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
-  async append(owner,attempt,kind,payload,values=[]){return record(owner,attempt,kind,payload,values,null);},
-  async startSource(owner,attempt,step,payload,values=[]){
-   if(!mixedHistory||!owners.has(owner)||busy||payload.length!==19)fail();
-   const local=['stage','promote','remove-artifact','abandon-remove-stage'].includes(step);
-   if(local)attempt=globalThis.crypto.randomUUID();
-   await record(owner,attempt,'prepare',payload,values,local?payload[17]:null,step);
-   return attempt;
-  },
-  async startStage(owner,admissionAttempt,payload,values=[]){
-   if(!groupStage||!owners.has(owner)||busy)fail();
-   const attempt=globalThis.crypto.randomUUID();
-   if(payload[17]!==admissionAttempt)fail();
-   await record(owner,attempt,'prepare',payload,values,admissionAttempt);return attempt;
-  },
-  async startStageAck(owner,attempt,payload,values=[]){
-   if(!groupStage||!groupStageAck||!owners.has(owner)||busy)fail();
-   return record(owner,attempt,'prepare',payload,values,null,'stage-ack');
-  },
-  async startCommitStep(owner,attempt,step,payload,values=[]){
-   if(!groupPromote||!['enter-committing','commit-ack','domain-ack','complete'].includes(step)||!owners.has(owner)||busy)fail();
-   return record(owner,attempt,'prepare',payload,values,null,step);
-  },
-  async startCleanup(owner,attempt,step,payload,values=[]){
-   if(!groupCleanup||!owners.has(owner)||busy)fail();
-   const remove=step==='remove-artifact';
-   if(remove)attempt=globalThis.crypto.randomUUID();
-   await record(owner,attempt,'prepare',payload,values,remove?payload[11]:null,step);
-   return attempt;
-  },
-  async startPromote(owner,admissionAttempt,payload,values=[]){
-   if(!groupPromote||!owners.has(owner)||busy||payload[17]!==admissionAttempt)fail();
-   const attempt=globalThis.crypto.randomUUID();await record(owner,attempt,'prepare',payload,values,admissionAttempt,'promote');return attempt;
-  }
- });
 }
 
 // D3a/b/c: isolated Node-only group and source transitions. Each permitted transition
