@@ -122,27 +122,70 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   }
  }
  const capture=()=>original??raw(mixedHistory?{...genesis,sessions,checks:[]}:allocation.snapshot());
- async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
-   const o=owners.get(owner);if(!o||busy)fail();busy=true;
+ // Diagnostic only. Always scan the private original, even when the
+ // presented history fails comparison. Never feed this result into P.
+ async function diagnoseSource(id,supplied){
+  const before=capture(),c=JSON.parse(before),events=c.events.map(JSON.parse);
+  const end=c.events.length-1,objects=new Map(c.objects);
+  let dispatch=null,incomplete=null,phase=null,known=false,marker=null;
+  const missing=i=>{incomplete=Math.min(incomplete??Infinity,i);};
+  const result=()=>Object.freeze({
+   forbiddenDispatch:dispatch!==null?true:incomplete===null?false:null,
+   incompleteEvidence:incomplete!==null,wrongPhase:known?phase!==null:null,
+   first:Object.freeze({dispatch,incomplete,phase})
+  });
+  if(!original||!mixedHistory||busy){missing(0);return result();}
+  if(supplied!==before){
    try{
-    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
-    const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
-    const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
-    if(!a||a[8]!==o.sessionId)fail();
-    const step=explicitStep??(stageFrom?'stage':a[6]==='prepare'?a[11]:'admission');
-    const body=clone(payload);
-    if(kind==='prepare'&&body[body.length===12?10:16]!==o.epoch||kind==='approve'&&body[1]!==o.epoch)fail();
-    const bytes=values.map(v=>raw(v)),objects=new Map(c.objects);
-    for(const s of bytes){
-     if(typeof s!=='string')fail();const h=await mixHash(s);
-     if(objects.has(h)&&objects.get(h)!==s)fail();objects.set(h,s);
+    const offered=JSON.parse(supplied);
+    const i=c.events.findIndex((e,n)=>e!==offered.events[n]);
+    missing(i<0?end:i);
+    const j=c.checks.findIndex((row,n)=>raw(row)!==raw(offered.checks?.[n]));
+    if(j>=0){
+     const hashes=await Promise.all(c.events.map(e=>mixHash(e)));
+     missing(hashes.indexOf(c.checks[j][0]));
     }
-    const proposal=kind==='prepare'?body:a[6]==='prepare'?a[13]:null;
+   }catch{missing(0);}
+  }
+  try{
+   await verifyMixTransitionEvidence(before,before,prefix,{interleaved,groupStage,groupStageAck,
+    groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+  }catch{missing(0);return result();}
+  const admission=events.find(e=>e[9]===id&&e[6]==='prepare'&&e[11]==='admission'&&e[13].length===19);
+  if(!admission){missing(0);return result();}
+  marker=objects.get(admission[13][7]);
+  for(const e of events){
+   if(e[9]!==id)continue;
+   const kind=e[6],step=e[11],i=e[4];
+   if(kind==='dispatch'){
+    if(!['admission','stage','stage-ack',...sourceSteps.slice(1)].includes(step))dispatch??=i;
+    if(events[i+1]?.[6]!=='observe'||events[i+1][12]!==e[12]){
+     // A classified loss needs its own readback projection.
+     known=false;missing(i);
+    }
+   }
+   if(kind!=='observe'||step==='resolve-readback')continue;
+   const [,outcome,,,digest]=e[13];
+   if(outcome==='unknown'){known=false;missing(i);continue;}
+   const current=digest===null?null:JSON.parse(JSON.parse(objects.get(digest)))[26];
+   known=true;
+   if(!['prepared','staged'].includes(current))phase??=i;
+   else phase=null;
+  }
+  if(!known)missing(end);
+  try{
+   if(raw(await readSourceMarker(id))!==marker)missing(end);
+   if(await readPublication(id)!=='positively-none')missing(end);
+  }catch{missing(end);}
+  if(capture()!==before||busy)missing(end);
+  return result();
+ }
+ async function sourceCheck(c,events,objects,proposal,intent,o,step,attempt,kind){
     let observation=null;
     if(mixedHistory&&proposal?.length===19&&['prepare','dispatch','observe'].includes(kind)){
      // Independent controller observations must agree with the captured
      // proposal. A writer-supplied digest alone never establishes recovery.
-     const value=h=>JSON.parse(objects.get(h)),id=a[9];
+     const value=h=>JSON.parse(objects.get(h)),id=intent;
      if(step==='admission'){
       const preview=await readSourcePreview(id);
       if(raw(preview)!==objects.get(proposal[9])||raw(preview[0])!==objects.get(proposal[8]))fail();
@@ -172,6 +215,25 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       if(reads[0][11]!==reads[1][11])fail();
      }
     }
+    return observation;
+ }
+ async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
+   const o=owners.get(owner);if(!o||busy)fail();busy=true;
+   try{
+    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
+    const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
+    const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
+    if(!a||a[8]!==o.sessionId)fail();
+    const step=explicitStep??(stageFrom?'stage':a[6]==='prepare'?a[11]:'admission');
+    const body=clone(payload);
+    if(kind==='prepare'&&body[body.length===12?10:16]!==o.epoch||kind==='approve'&&body[1]!==o.epoch)fail();
+    const bytes=values.map(v=>raw(v)),objects=new Map(c.objects);
+    for(const s of bytes){
+     if(typeof s!=='string')fail();const h=await mixHash(s);
+     if(objects.has(h)&&objects.get(h)!==s)fail();objects.set(h,s);
+    }
+    const proposal=kind==='prepare'?body:a[6]==='prepare'?a[13]:null;
+    const observation=await sourceCheck(c,events,objects,proposal,a[9],o,step,attempt,kind);
     const e=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],kind,...a.slice(7,11),step,attempt,body]);
     c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
     if(observation)c.checks.push([c.frontier[2],...observation]);
@@ -188,7 +250,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     if(retained)await checkAck(owner,kind!=='approve',false);
-    if(capacityAdmission){if(!capacityBook||capture()!==before)fail();let book=capacityBook;if(capacityGroup&&kind==='prepare'&&book.snapshot().remaining.every(v=>v===0)){const archive=groupContinuation(book,before,JSON.parse(next).events.at(-1),step);book=await planGroupBook(before,next,p,null,capacityAdmission,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof},archive);if(capture()!==before)fail();}advanceAdmissionBook(book,before,next,p);capacityBook=book;}prefix=p;original=next;return checked;
+    if(capacityAdmission){if(!capacityBook||capture()!==before)fail();let book=capacityBook;if(capacityGroup&&kind==='prepare'&&book.snapshot().remaining.every(v=>v===0)){const archive=groupContinuation(book,before,JSON.parse(next).events.at(-1),step);book=await planGroupBook(before,next,p,null,capacityAdmission,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof},archive,sourceCheck,capacityGroup);if(capture()!==before)fail();}advanceAdmissionBook(book,before,next,p);capacityBook=book;}prefix=p;original=next;return checked;
    }finally{busy=false;}
  }
  return Object.freeze({
@@ -213,7 +275,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const next=raw(c);
     inputs.environment?.beforeReserve?.(next,seq+1);
     const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
-    const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[]):null;
+    const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[],sourceCheck,capacityGroup):null;
     await verifyMixTransitionEvidence(next,next,p,opts);
     if(planned){if(capture()!==before)fail();advanceAdmissionBook(planned,before,next,p);capacityBook=planned;}
     prefix=p;original=next;return attempt;
@@ -253,6 +315,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     original=next;return proof;
    }catch(error){retained=null;readProof=null;throw error;}finally{busy=false;}
   },
+  diagnoseSource,
   capacityStatus:()=>capacityBook?.snapshot()??null,
   capacityEvidence:()=>capacityBook?.evidence()??Object.freeze([]),
   snapshot:capture,
@@ -294,12 +357,13 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  });
 }
 
-// D3a/b: isolated Node-only group transitions. Each permitted transition
+// D3a/b/c: isolated Node-only group and source transitions. Each permitted transition
 // is booked before its allocation, or before prepare when no allocation
 // is needed. Earlier settled books remain retained as separate records.
-// No native dispatch, source, uncertain outcome, retry or interleaving.
+// No native dispatch, retry or interleaving.
 const admissionFrame=(capture,prefix)=>({capture,log:'[]',privateRecords:[prefix]});
 const localGroupSteps=['stage','promote','remove-artifact'];
+const sourceSteps=['source-ack','abandon-register','abandon-delete-intent','abandon-remove-stage','abandon-ack','abandon-retire'];
 const groupSteps=['admission','stage','stage-ack','enter-committing','promote','commit-ack','domain-ack','complete','finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'];
 function admissionBinding(capture){
  const c=JSON.parse(capture),e=JSON.parse(c.events.at(-1));
@@ -313,20 +377,27 @@ function advanceAdmissionBook(book,before,next,prefix){
 function groupContinuation(book,before,event,step){
  const prior=JSON.parse(JSON.parse(before).events.at(-1)),next=JSON.parse(event),s=book.snapshot();
  if(prior[6]!=='observe'||prior[13][1]!=='complete'||prior[11]==='retire'||
-  !groupSteps.includes(step)||step==='admission'||raw(prior.slice(7,11))!==raw(next.slice(7,11))||
+  (!groupSteps.includes(step)&&!sourceSteps.includes(step))||step==='admission'||raw(prior.slice(7,11))!==raw(next.slice(7,11))||
   raw(s.live)!==raw(['complete'])||JSON.parse(s.frame).capture!==before)throw Error('MIX capacity: no closed group predecessor');
  return book.seal();
 }
-async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archive=[]){
+async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archive=[],sourceCheck,mode){
  const {createCapacityBook}=await import('./mix-r3.mjs');
  const a=JSON.parse(JSON.parse(first).events.at(-1)),allocated=admission!==null;
  const step=allocated?(admission.step??'admission'):a[11],plan=clone(allocated?admission.payload:a[13]);
  const values=allocated?clone(admission.values):[];
- const local=localGroupSteps.includes(step),cleanup=plan?.length===12;
- if(!groupSteps.includes(step)||a[10].length!==2||!Array.isArray(plan)||!Array.isArray(values)||
+ const source=plan?.length===19,extended=mode==='mixed';
+ const local=localGroupSteps.includes(step)||step==='abandon-remove-stage',cleanup=plan?.length===12;
+ if(!Array.isArray(plan)||!Array.isArray(values)||(!groupSteps.includes(step)&&!(source&&sourceSteps.includes(step)))||
+  (source?(!extended||a[10].length!==1):!(a[10].length===2||extended&&a[10].length===1))||
   (allocated?(a[6]!=='allocate'||a[11]!=='plan'||local):a[6]!=='prepare'||!local)||
-  (step==='admission'?(plan.length!==17||plan[2]!==null||JSON.parse(before).events.length!==1):
-   (cleanup? !['finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'].includes(step):plan.length!==18)))fail();
+  (step==='admission'?(plan[2]!==null||JSON.parse(before).events.length!==1||!source&&plan.length!==17):
+   (cleanup? !['finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'].includes(step):!source&&plan.length!==18)))fail();
+ // These values only exist on the unpublished allocation candidate.
+ if(source&&allocated){
+  if(step==='admission')plan[17]=a[12];
+  if(step==='abandon-register')plan[18][0]=JSON.parse(first).frontier;
+ }
  async function append(capture,kind,body,newValues=[]){
   const c=JSON.parse(capture),map=new Map(c.objects);
   for(const v of newValues){
@@ -334,16 +405,19 @@ async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archiv
    const h=await mixHash(bytes);if(map.has(h)&&map.get(h)!==bytes)fail();map.set(h,bytes);
   }
   c.objects=[...map].sort(([x],[y])=>x<y?-1:x>y?1:0);
+  const check=source?await sourceCheck(c,c.events.map(JSON.parse),map,plan,a[9],
+   {sessionId:a[8],epoch:plan[16]},step,a[12],kind):null;
   const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
    kind,...a.slice(7,11),step,a[12],body]);
   c.events.push(event);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(event),c.events.length];
+  if(check)c.checks.push([c.frontier[2],...check]);
   return raw(c);
  }
  const digest=c=>JSON.parse(c).frontier[2];
  const prepared=allocated?await append(first,'prepare',plan,values):first,prep=digest(prepared),epoch=plan[cleanup?10:16];
  const priorJournal=plan[2],registry=plan[3],physical=plan[4],after=plan[cleanup?9:15];
  const journal=cleanup?(step==='retire'?null:priorJournal):plan[12];
- const target=local?a[10][cleanup?plan[0][0]:plan[0]]:null;
+ const target=local?a[10][source?0:cleanup?plan[0][0]:plan[0]]:null;
  if(local&&!target)fail();
  const denied=await append(prepared,'approve',[prep,epoch,'deny']);
  const refused=await append(denied,'observe',[prep,'not-dispatched',registry,physical,priorJournal]);
@@ -353,6 +427,8 @@ async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archiv
  const complete=await append(dispatched,'observe',[link,'complete',local?registry:after,local?after:physical,journal]);
  const common=allocated?[first,prepared]:[prepared];
  const paths=[['not-dispatched',[...common,denied,refused]],['abort',[...common,allowed,dispatched,aborted]],['complete',[...common,allowed,dispatched,complete]]];
+ if(extended)paths.push(['unknown',[...common,allowed,dispatched,
+  await append(dispatched,'observe',[link,'unknown',null,null,null])]]);
  for(const [,path] of paths){
   const terminal=path.at(-1);
   await verifyMixTransitionEvidence(terminal,terminal,prefix,opts);

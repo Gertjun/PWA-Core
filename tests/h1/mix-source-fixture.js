@@ -72,7 +72,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   }
   const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
-   if(capacityAdmission&&(which!==1||source||!changed||newSession||(!capacityGroup&&(step!=='admission'||i!==0))))throw Error('MIX capacity: Node group only');
+   if(capacityAdmission&&capacityGroup!=='mixed'&&(which!==1||source||!changed||newSession||(!capacityGroup&&(step!=='admission'||i!==0))))throw Error('MIX capacity: Node group only');
    if(!prepared)await initialize();
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
    const registry=structuredClone(reg),physical=vs.map(k=>[k,hash(db.get(k))]),after=structuredClone(physical);
@@ -176,11 +176,15 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
     if(source||step!=='admission')payload.push(origin);
     if(source)payload.push(cancel);
    }
-   if(capacityAdmission&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission')origin=attempt;}
+   if(capacityAdmission&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission'){
+     origin=attempt;if(source)payload[17]=attempt;
+    }
+    if(cancel)cancel[0]=frontier();
+   }
    return {step,payload,values,attempt,delta,registry,local,after,next,image,target};
   }
   async function execute(q,outcome='complete',tamper=x=>x){
-   if(capacityAdmission&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
+   if(capacityAdmission&&!(capacityGroup==='mixed'&&outcome==='unknown')&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
    const {step,payload,values,local,delta,next,registry,after,target}=q;
    let a=q.attempt;
    if(source)a=await h.startSource(owner,a,step,payload,values);
@@ -205,7 +209,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
    return result;
   }
   const run=async(step,i=0,outcome)=>{
-   if(capacityAdmission&&outcome!==undefined&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
+   if(capacityAdmission&&outcome!==undefined&&!(capacityGroup==='mixed'&&outcome==='unknown')&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
    return native?native.step(which,()=>plan(step,i).then(q=>execute(q))):execute(await plan(step,i),outcome);
   };
   async function begin(){

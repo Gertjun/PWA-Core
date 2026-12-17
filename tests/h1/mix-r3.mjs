@@ -113,7 +113,14 @@ export function createCapacityBook(initial,routes,limits=capacityLimits,archive=
  // Store the entire route description as a retained copy; do not make room
  // by deleting it. The model's bookkeeping fields have fixed widths.
  const record=(live,pos)=>raw([live.map(x=>x?'1':'0').join(''),String(pos).padStart(5,'0'),bound.map(v=>String(v).padStart(9,'0'))]);
- const cost=(frame,live,pos,extra=[])=>measureEvidence({...frame,privateRecords:[...frame.privateRecords,...history,plan,record(live,pos),...extra]});
+ // Every retained string adds its outer JSON encoding and one comma
+ // because the fixed-width record always remains in the array.
+ const retained=[...history,plan].reduce((n,s)=>n+encoder.encode(raw(s)).length+1,0);
+ const cost=(frame,live,pos,extra=[])=>{
+  const v=[...measureEvidence({...frame,privateRecords:[...frame.privateRecords,record(live,pos),...extra]})];
+  v[3]+=retained;
+  return Object.freeze(vector(v));
+ };
  let current=original,position=0,live=parsed.map(()=>true),tickets=new WeakMap(),issued=new Map();
  function evaluate(bytes,mask,pos){
   const frame=parse(bytes),base=cost(frame,mask,pos);let peak=[...base];
@@ -168,4 +175,17 @@ export function createCapacityBook(initial,routes,limits=capacityLimits,archive=
    return snapshot();
   }
  });
+}
+
+// Reproducible checkpoint inventory. No native outcome is inferred from
+// Node, the plan, or earlier isolated challenges against another fixture.
+export async function* pendingNativeCases(){
+ const {acceptance}=await import('./mix-r2.mjs');
+ const {sourcePaths}=await import('../browser-h1/mix-native.mjs');
+ for(const row of acceptance(sourcePaths)){
+  const key=[row.id,row.outcome,row.challenge].join('/');
+  yield {...row,key,status:'NOT RUN',reachability:'unknown',firstFailure:null,
+   intactControl:null,evidence:null,dbDiff:null,dispatches:null,
+   reason:'M14 native combined recovery and capacity proof outstanding'};
+ }
 }

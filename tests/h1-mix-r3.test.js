@@ -292,3 +292,117 @@ for(const outcome of ['not-dispatched','abort'])test('M14 D3b physical stage '+o
  await assert.rejects(op.run('stage-ack',0));
  assert.equal(f.h.snapshot(),before);assert.deepEqual(f.h.capacityEvidence(),evidence);
 });
+
+async function mixedFixture(bound=p=>p){
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ return fixture(undefined,null,bound,'mixed');
+}
+for(const [mode,changed,count] of [['group1',true,16],['changed',true,14],['unchanged',false,6],
+ ['prepared',true,3],['prepared-empty',false,3],['ahead',true,7],['staged',true,8]]){
+ test('M14 D3c closed Node path '+mode,async()=>{
+  const f=await mixedFixture(),op=f.operation(0,changed,mode!=='group1');
+  if(['group1','changed','unchanged'].includes(mode))await op.complete();
+  else{
+   await op.run('admission');
+   const stage=['ahead','staged'].includes(mode);
+   if(stage)await op.run('stage');
+   if(mode==='staged')await op.run('stage-ack');
+   await op.run('abandon-register');
+   if(stage)for(const step of ['abandon-delete-intent','abandon-remove-stage','abandon-ack'])await op.run(step);
+   await op.run('abandon-retire');
+  }
+  const c=JSON.parse(f.h.snapshot());
+  await f.h.verify(f.h.snapshot());
+  assert.equal(f.h.capacityEvidence().length,2*count);
+  assert.equal(c.checks.length,mode==='group1'?0:3*count);
+  assert.equal(f.reg()['unresolved-index'].length,0);
+  assert.equal(JSON.parse(f.h.capacityStatus().frame).capture,f.h.snapshot());
+ });
+}
+
+for(const changed of [true,false])test('M14 C independent dispatch and phase '+changed,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),op=f.operation(0,changed),{h}=f;
+ const diagnose=()=>h.diagnoseSource(op.id,h.snapshot());
+ await op.run('admission');
+ if(changed){await op.run('stage');await op.run('stage-ack');}
+ assert.deepEqual((await diagnose()).first,{dispatch:null,incomplete:null,phase:null});
+ const before=h.snapshot();
+ await op.run('enter-committing',0,'abort');
+ const dispatch=JSON.parse(h.snapshot()).events.length-2;
+ assert.deepEqual((await diagnose()).first,{dispatch,incomplete:null,phase:null});
+ assert.deepEqual((await h.diagnoseSource(op.id,before)).first,
+  {dispatch,incomplete:JSON.parse(before).events.length,phase:null});
+ const other=await fixture(),x=other.operation(0,changed);
+ await x.begin();
+ const original=other.h.snapshot(),last=JSON.parse(original).events.length-1;
+ for(const key of ['markerDrift','publication']){
+  const old=other.control[key];other.control[key]=true;
+  const r=await other.h.diagnoseSource(x.id,original);
+  assert.deepEqual(r.first,{dispatch:last-1,incomplete:last,phase:last});
+  other.control[key]=old;
+ }
+ assert.equal(other.h.snapshot(),original);
+ assert.equal((await other.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+});
+
+for(const outcome of ['not-dispatched','abort','unknown'])test('M14 D3c source stop '+outcome,async()=>{
+ const f=await mixedFixture(),x=f.operation(),db=raw([f.reg(),...f.db]);
+ await x.run('admission',0,outcome);
+ assert.deepEqual(f.h.capacityStatus().live,[outcome]);
+ assert.equal(raw([f.reg(),...f.db]),db);
+ const before=f.h.snapshot();
+ await assert.rejects(x.run('stage'));
+ assert.equal(f.h.snapshot(),before);
+});
+
+test('M14 D3c cancellation preflight preserves previous book on missing proof or byte shortage',async()=>{
+ let short=false;
+ const f=await mixedFixture(p=>p.map((v,i)=>v-Number(short&&i===3))),x=f.operation();
+ await x.run('admission');
+ const before=f.h.snapshot(),book=f.h.capacityEvidence(),db=raw([f.reg(),...f.db]);
+ for(const key of ['badCopy','badProof','markerDrift','publication',null]){
+  const old=f.control[key];
+  if(key)f.control[key]=true;else short=true;
+  await assert.rejects(x.run('abandon-register'));
+  if(key)f.control[key]=old;
+  assert.equal(f.h.snapshot(),before);
+  assert.deepEqual(f.h.capacityEvidence(),book);
+  assert.equal(raw([f.reg(),...f.db]),db);
+ }
+ short=false;
+ await x.run('abandon-register');
+});
+
+test('M14 inventory keeps native results separate from Node bookings',async()=>{
+ const {pendingNativeCases}=await import('./h1/mix-r3.mjs');
+ const keys=new Set();
+ for await(const row of pendingNativeCases()){
+  assert.equal(row.status,'NOT RUN');
+  assert.equal(row.evidence,null);
+  assert.equal(keys.has(row.key),false);
+  keys.add(row.key);
+ }
+ assert.equal(keys.size,3234);
+});
+
+for(const changed of [true,false])test('M14 C original survives substituted evidence '+changed,async()=>{
+ const f=await mixedFixture(),x=f.operation(0,changed);
+ await x.begin();
+ await x.run('promote',0,'abort');
+ const original=f.h.snapshot(),c=JSON.parse(original),events=c.events.map(JSON.parse);
+ const dispatch=events.findIndex(e=>e[6]==='dispatch'&&e[11]==='enter-committing');
+ for(const field of ['approve','dispatch','observe']){
+  const i=events.findIndex(e=>e[6]===field);
+  const copy=structuredClone(c);
+  copy.events[i]=copy.events.at(-1);
+  const r=await f.h.diagnoseSource(x.id,raw(copy));
+  assert.deepEqual(r.first,{dispatch,incomplete:i,phase:dispatch+1});
+ }
+ const copy=structuredClone(c);
+ copy.checks.shift();
+ assert.equal((await f.h.diagnoseSource(x.id,raw(copy))).first.incomplete,2);
+ assert.equal((await f.h.diagnoseSource('foreign',original)).forbiddenDispatch,null);
+ assert.equal(f.h.snapshot(),original);
+ assert.equal((await f.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+});

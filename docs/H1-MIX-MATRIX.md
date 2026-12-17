@@ -153,3 +153,18 @@ F2 open, MIX NO-GO. H1-R01 FAIL (108/38), H1-AC 0 PASS / 1 FAIL / 7 NOT RUN, PT 
 - Volgende stap: bron- en annuleringsovergangen met onafhankelijke bronchecks; daarna begrensde verlies-/herstelroutes en vier-eventappend, echte native log, volledige private bewijsregistratie, beide hypotheses en actuele B, gatebinding, atomaire boeking, exacte grenzen en gezamenlijke verweving. Geen C/A/B-uitvoering of integrale matrixacceptatie op grond van dit checkpoint.
 
 F2 open, MIX NO-GO. H1-R01 FAIL (108/38), H1-AC 0 PASS / 1 FAIL / 7 NOT RUN, PT 22%, R08, beide R09, G4/G5, M5, migratie/regressie, fysieke en formele poorten blijven ongewijzigd.
+
+## Cyclus 14 — D3c en C
+
+[Opdracht](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7803379711) en [reservering](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7803815654). D3b op abe0ebcc heeft [groene CI](https://github.com/Gertjun/PWA-Core/actions/runs/49609464263/job/152774468005). De onderstaande uitbreiding betreft het Node-model.
+
+- D3c gebruikt de opt-in `mixed`. De host berekent bij een allocatie de nog ongepubliceerde poging en frontier voor opname en annulering. Hij leest de bronfeiten voor de kandidaat en herhaalt de toepasselijke checks bij prepare, dispatch en observe. Per overgang worden deny, abort, complete en een geobserveerde unknown vooraf tegen replay getoetst. Unknown sluit de route. De prijs van onveranderlijke archiefstrings omvat de buitenste JSON-escaping en één komma per string naast het vaste boekingsrecord.
+- Lokale positieve ketens met de nieuwe boeking omvatten groep 1 (16), bron changed (14), unchanged (6), prepared met en zonder wijziging (elk 3), ahead (7) en staged (8), inclusief aanloop. Groep 2 (27) blijft afzonderlijk onder D3b. Bij ontbrekende kopie, bewijs, marker, publicatieafwezigheid of één byte tekort vóór abandon-register zijn boek, host en model-DB vergeleken met de voorganger. De intacte tegenproef bereikt registratie.
+- C leest het hostorigineel onafhankelijk van de aangeboden kopie. Dispatch en waargenomen fase hebben eigen eventgrenzen. Huidige observatiefouten krijgen de gecontroleerde eindfrontier. Tests betreffen beide bronuitkomsten, abort bij enter-committing, committing, promote-abort, afgekapt suffix, vervangen events en ontbrekende checks. Geen bevoegdheid. Voor verlies met readback-classificatie blijft de diagnose onvolledig. Geen volledig bewijs van private uitval, actuele inventaris, eigenaar, gate of publicatiehistorie.
+- Lokaal Node 24.22.3, 34 tests in h1-mix-r3 plus drie aansluitende tests voor inventaris en vervangen historie geslaagd. De 3234 native combinaties blijven elk NOT RUN. De volgende opdracht levert één JSON-regel per sleutel. Null betekent ongemeten, ook bij dispatches. Aanvullende native foutvarianten uit cyclus 13 en §95.2.6 zijn nog niet afzonderlijk uitgevoerd of volledig geïnventariseerd.
+
+```sh
+node --input-type=module -e "import {pendingNativeCases} from './tests/h1/mix-r3.mjs'; for await (const row of pendingNativeCases()) console.log(JSON.stringify(row))"
+```
+
+D1–D3c boeken afzonderlijke modelovergangen. De routes dekken geen gezamenlijk vervolg vóór de eerste verplichting, verloren antwoorden, atomaire herstelvierling, volledige private administratie, authentieke native log of werkelijke A/B-piek. D4, A en B blijven open. Geen nieuwe native PASS, eerdere R2-grenzen behouden. F2 open, MIX NO-GO. Geen deelvrijgave.
