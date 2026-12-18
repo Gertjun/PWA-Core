@@ -65,15 +65,55 @@ const server=createServer(async(req,res)=>{
   else if(path===iconPath){body=syntheticIcon;type='image/png';}
   else if(assets.includes(path)){body=await readFile('.'+path,'utf8');type=path.endsWith('.css')?'text/css':'text/javascript';}
   else{res.writeHead(404).end();return;}
-  res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
+  // Only the synthetic worker script may be reused by the browser's
+  // own update algorithm. Documents and all application assets remain
+  // no-store. Never exempt a request from the origin counter above.
+  const worker=path==='/sw.js'&&req.headers['service-worker']==='script';
+  res.writeHead(200,{'content-type':type,
+   'cache-control':worker?'private, max-age=3600':'no-store',
+   ...(path==='/sw.js'?{'vary':'Service-Worker'}:{})}).end(body);
  }catch{res.writeHead(500).end();}
 });
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const origin='http://127.0.0.1:'+server.address().port;
+// Playwright offline emulation does not necessarily cover browser-initiated
+// worker script refreshes. Use a fresh registration per context and allow
+// HTTP caching of its fixed script only during this synthetic test. Keep
+// checking actual offline registration/update calls even on a cache hit.
+async function watchWorkerCalls(ctx){
+ const attempts=[];
+ await ctx.exposeBinding('recordOfflineWorkerCall',(_,method)=>attempts.push(method));
+ await ctx.addInitScript(()=>{
+  globalThis.offlineRegistrations=0;
+  for(const [proto,method] of [[ServiceWorkerContainer.prototype,'register'],
+    [ServiceWorkerRegistration.prototype,'update']]){
+   const invoke=proto[method];
+   proto[method]=function(...args){
+    if(navigator.onLine===false){
+     globalThis.offlineRegistrations++;
+     void globalThis.recordOfflineWorkerCall(method);
+    }
+    return Reflect.apply(invoke,this,args);
+   };
+  }
+ });
+ return ()=>assert.deepEqual(attempts,[],'Offline document requested registration or update');
+}
+async function prepareWorkerCache(page){
+ const state=await page.evaluate(async()=>{
+  const sw=navigator.serviceWorker,active=sw.controller;
+  if(!navigator.onLine||!active||active.state!=='activated')throw Error('Missing online worker');
+  const registration=await sw.register('/sw.js',{updateViaCache:'all'});
+  return [registration.updateViaCache,registration.active===active,sw.controller===active,
+   !registration.installing&&!registration.waiting,active.scriptURL];
+ });
+ assert.deepEqual(state,['all',true,true,true,origin+'/sw.js']);
+}
 let browser;
 try{
  browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{channel:'chrome'});
  const context=await browser.newContext({serviceWorkers:'allow'});
+ const checkRawCalls=await watchWorkerCalls(context);
  const first=await context.newPage();await first.goto(origin+'/');
  await first.waitForFunction(()=>!!globalThis.fixture);
  await first.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;});
@@ -91,6 +131,7 @@ try{
   return {revision:status.durableRevision,marker,cacheEntries:(await cache.keys()).length};
  });
  assert.equal(saved.cacheEntries,assets.length);
+ await prepareWorkerCache(first);
  await first.close();
  await context.setOffline(true);
  const before=requests;
@@ -139,18 +180,12 @@ try{
  assert.equal(requests,before,'Unexpected network request during cold start');
  console.log('D33_OFFLINE_COLD_START '+JSON.stringify({offline:true,serviceWorker:true,closedPreviousDocument:true,cacheEntries:saved.cacheEntries,networkRequests:requests-before,durableReopen:true,privacyGate:true,exclusiveOfflineSession:true}));
  await context.close();
+ checkRawCalls();
 
  // M4 evidence preparation: the actual Template entry, not only a
  // raw session, must cold-start from the verified worker while offline.
  const appContext=await browser.newContext({serviceWorkers:'allow'});
- await appContext.addInitScript(()=>{
-  globalThis.offlineRegistrations=0;
-  const register=ServiceWorkerContainer.prototype.register;
-  ServiceWorkerContainer.prototype.register=function(...args){
-   if(navigator.onLine===false)globalThis.offlineRegistrations++;
-   return register.apply(this,args);
-  };
- });
+ const checkAppCalls=await watchWorkerCalls(appContext);
  const pw='Synthetic offline template password';
  async function waitEntry(page){
   await page.waitForFunction(()=>globalThis.entryOutcome!==undefined);
@@ -180,7 +215,7 @@ try{
   });
   assert.equal(initial.assets,assets.length);
   assert.equal(await online.evaluate(async()=>!!(await (await caches.open('d33-offline-fixture-v1')).match('/icons/icon-192.png'))),true);
-  await lock(online);await online.close();
+  await lock(online);await prepareWorkerCache(online);await online.close();
   await appContext.setOffline(true);
   const beforeTemplate=requests;
   const reopened=await appContext.newPage();await reopened.goto(origin+'/entry.html');await waitEntry(reopened);
@@ -260,11 +295,13 @@ try{
   }
   console.log('D33_TEMPLATE_OFFLINE_CAPACITY '+JSON.stringify({capacity,networkRequests:requests-beforeTemplate,exactPayload:true,closedPreviousDocument:true,settingsKept:true}));
  }finally{await appContext.close();}
+ checkAppCalls();
 
  // M4: use a separate browser profile with an actual encrypted legacy
  // localStorage vault. No migration helper is invoked directly: the
  // normal verified candidate entry owns the explicit migration offer.
  const migrationContext=await browser.newContext({serviceWorkers:'allow'});
+ const checkMigrationCalls=await watchWorkerCalls(migrationContext);
  await migrationContext.addInitScript(()=>{globalThis.fixtureRestorePreview=true;});
  try{
   const seed=await migrationContext.newPage();await seed.goto(origin+'/');
@@ -293,6 +330,7 @@ try{
     return JSON.stringify(v.getEnvelope());
    }finally{await v.dispose();}
   },backupPassword);
+  await prepareWorkerCache(seed);
   await seed.close();
   await migrationContext.setOffline(true);
   const beforeMigration=requests;
@@ -545,4 +583,6 @@ try{
   assert.equal(requests,beforeSyncCold);
   console.log('D33_TEMPLATE_OFFLINE_MISSING_DB '+JSON.stringify({simulatedEviction:true,markerKept:true,noCreateOrPairOrOpen:true,noAppContext:true,noRecordCreated:true,explicitReinspectRefused:true,networkRequests:requests-beforeSyncCold}));
  }finally{await migrationContext.close();}
+ checkMigrationCalls();
+ console.log('D33_OFFLINE_WORKER_CALLS PASS register=0 update=0');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

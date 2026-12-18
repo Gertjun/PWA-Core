@@ -215,3 +215,9 @@ Lokale Chromium-proeven op de oorspronkelijke context met Playwright Core 1.56.1
 | Bron enter-committing | prior | 2375013 | 1074147 |
 
 De pieken gelden voor de beschreven serialisaties van deze herlezing. Onbewezen blijven alle tijdelijke kopieën over de hele operatie, voorboeking vanaf de oorspronkelijke verplichting, volle log en gezamenlijke A/B-restschuld, meerdere historische blocked-pogingen, alle intrekkingspunten en de native vervolgbevoegdheid. De 3234 integrale sleutels en 9009 aanvullende controles behouden NOT RUN voor de volledige samenkomst. F2 open, MIX NO-GO.
+
+### Afzonderlijke D33-offlinecontrole
+
+[Scopeaanvulling](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7840993661) na [CI 50296746432](https://github.com/Gertjun/PWA-Core/actions/runs/50296746432). Beide pogingen op d03d481 falen op de extra /sw.js-aanvraag tijdens de capaciteitsproef. De exacte aanleiding in de browser is niet vastgesteld. De synthetische server staat nu alleen voor het vaste serviceworkerscript met Service-Worker: script een private HTTP-cache toe. De online voorbereiding zet updateViaCache op all en controleert dat de actieve worker en controller identiek blijven, zonder installatie of wachtende versie. Applicatiebestanden houden no-store. Geen wijziging in de runtime of distributie.
+
+De server blijft beschikbaar, telt iedere aanvraag inclusief /sw.js en behoudt de oorspronkelijke nulmetingen. In alle drie de contexten controleert de proef bovendien aanroepen van register en update door offline documenten, ook bij een cachetreffer. De lokale Chromium-proef slaagde inclusief grote capaciteit en herstel. Dit bewijs geldt voor de ingestelde synthetische cache en zegt niets over productiegedrag bij een verlopen worker-cache. De afzonderlijke updateproef blijft verplicht.
