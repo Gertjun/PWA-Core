@@ -296,7 +296,13 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  // Diagnostic only. Always scan the private original, even when the
  // presented history fails comparison. Never feed this result into P.
  async function diagnoseSource(id,supplied){
-  const before=capture(),c=JSON.parse(before),events=c.events.map(JSON.parse);
+  const before=capture();
+  // Only the prebound controller may supply an audited, longer original.
+  let history=before,failedAudit=false;
+  try{
+   if(inputs.environment?.diagnosticHistory)history=await inputs.environment.diagnosticHistory(before);
+  }catch{failedAudit=true;}
+  const c=JSON.parse(history),events=c.events.map(JSON.parse);
   const end=c.events.length-1,objects=new Map(c.objects);
   let dispatch=null,incomplete=null,phase=null,known=false,marker=null,publicationBlocked=null;
   const gaps=new Set();
@@ -310,7 +316,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    first:Object.freeze({dispatch,incomplete,phase})
   });
   if(!original||!mixedHistory||busy){missing(0);return result();}
-  if(supplied!==before){
+  if(failedAudit)gap('private-chain');
+  if(supplied!==history){
    try{
     const offered=JSON.parse(supplied);
     const i=c.events.findIndex((e,n)=>e!==offered.events[n]);
@@ -335,7 +342,11 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    if(kind==='dispatch'){
     if(!['admission','stage','stage-ack',...sourceSteps.slice(1)].includes(step))dispatch??=i;
     if(events[i+1]?.[6]!=='observe'||events[i+1][12]!==e[12]){
-     const resolution=events[i+4];
+     let position=i+4,resolution=events[position];
+     // Only traverse complete, already audited, linked blocked attempts.
+     while(resolution?.[6]==='resolve'&&resolution[11]==='resolve-readback'&&
+           resolution[13][1]===e[12]&&resolution[13][6]==='blocked'&&
+           position+4<=end)resolution=events[position+=4];
      const result=resolution?.[13][6];
      if(resolution?.[6]!=='resolve'||resolution[11]!=='resolve-readback'||
         resolution[13][1]!==e[12]||!['prior','successor'].includes(result)){
@@ -345,7 +356,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       const digest=plan[result==='prior'?2:12];
       const value=digest===null?null:JSON.parse(JSON.parse(objects.get(digest)))[26];
       known=true;
-      if(!['prepared','staged'].includes(value))phase??=i+4;
+      if(!['prepared','staged'].includes(value))phase??=resolution[4];
       else phase=null;
      }
     }
@@ -358,6 +369,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    if(!['prepared','staged'].includes(current))phase??=i;
    else phase=null;
   }
+  if(failedAudit)known=false;
   if(!known)missing(end);
   const current=()=>{
    const facts=inputs.currentSource?.(id,admission[8],admission[13][16]);

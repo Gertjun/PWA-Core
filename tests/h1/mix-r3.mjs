@@ -232,3 +232,37 @@ export async function* pendingControls(){
    yield {...row,control,key:row.key+'/'+control};
  }
 }
+
+// Append-only measurements for one independent settlement investigation.
+// Account for the entire fixed-width book, including still unused slots.
+const readStages=['reserved','ticket','barrier','A1','B1','A2','B2','candidate','audit','published'];
+const counters=v=>vector(v).map(x=>String(x).padStart(9,'0'));
+export function investigationBook(limit=capacityLimits){
+ const bound=requireCapacity(limit);
+ const empty=counters([0,0,0,0]);
+ let index=0,peak=[0,0,0,0],failed=false;
+ const rows=readStages.map(name=>[name,empty,empty]);
+ const ledger=()=>raw([counters(bound),rows]);
+ function charge(name,capture,log,records){
+  if(failed||index===rows.length||name!==readStages[index])fail();
+  try{
+   const before=ledger();
+   const current=measureEvidence({capture,log,privateRecords:[...records,before]});
+   requireCapacity(current,bound);
+   const debt=remaining(bound,current);
+   rows[index]=[name,counters(current),counters(debt)];
+   const after=ledger();
+   if(after.length!==before.length)fail();
+   // Verify the exact UTF-8 price again after inserting the real digits.
+   const bytes=encoder.encode(capture).length+encoder.encode(log).length+
+    encoder.encode(raw([...records,after])).length;
+   if(current[3]!==bytes)fail();
+   peak=maximum(peak,current);
+   index++;
+   return current;
+  }catch(error){failed=true;throw error;}
+ }
+ return Object.freeze({charge,ledger,snapshot:()=>Object.freeze({
+  count:index,failed,peak:Object.freeze([...peak]),complete:!failed&&index===rows.length
+ })});
+}

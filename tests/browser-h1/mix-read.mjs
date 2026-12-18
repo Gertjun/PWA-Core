@@ -166,3 +166,61 @@ export function replayContinuation(first,subject,scan,bytes,candidate){
   objects:[...objects].sort(([a],[b])=>a<b?-1:1),frontier:extension.frontier});
  return result;
 }
+
+// Private evidence audit. The caller retains the original native observations
+// outside the candidate, including the full barrier result and B identity.
+// An approved read or a self-consistent extension alone is insufficient.
+export function auditSettlement(first,proof,facts){
+ const {previous,barrier,foreignOwner,scan,receipt,terminal,original,prefix,log,unproved,blocked}=facts;
+ const {description,record,bytes,candidate,ticket,authority}=proof;
+ const base=JSON.parse(first),F=base.frontier,D=JSON.parse(original).frontier;
+ const old=JSON.parse(unproved),dispatch=JSON.parse(base.events.at(-5));
+ const link=hash(dispatch),identity=[description.session,description.read,link,F[2]];
+ assert.equal(raw(base),first);
+ assert.equal(raw(JSON.parse(original)),original);
+ assert.equal(raw(JSON.parse(previous)),previous);
+ assert.equal(previous,raw([D,F,blocked,unproved,original,prefix,log]));
+ assert.deepEqual(base.events.slice(0,-4),JSON.parse(original).events);
+ assert.deepEqual(base.events.slice(-4),JSON.parse(blocked).events);
+ assert.equal(verifyRead(blocked,old,null),'blocked');
+ assert.deepEqual(old.frontier,D);
+ assert.equal(old.link,link);
+ assert.equal(description.link,link);
+ assert.deepEqual(description,{...old,session:identity[0],read:identity[1],prepare:description.prepare});
+ const seen=new Set([F[0],...base.sessions.map(row=>row[0]),
+  ...base.events.map(JSON.parse).flatMap(e=>[e[8],e[12]])]);
+ for(const id of [identity[0],identity[1],barrier[0]]){
+  assert.match(id,uuid);
+  assert(!seen.has(id),'reused read identity');
+  seen.add(id);
+ }
+ authority.verify(ticket,description);
+ assert.equal(receipt,raw([F,identity,ticket]));
+ assert.equal(proof.scan,scan);
+ const [own,other]=JSON.parse(scan);
+ assert.equal(raw(other),old.foreign);
+ const name=dispatch[13][1];
+ // The controller captured the native transaction before closing the
+ // writer. Check its actual target, CAS prestate and completed requests.
+ const nativeLog=JSON.parse(log);
+ assert.deepEqual(nativeLog.slice(-3),[unproved,null,blocked]);
+ const [nativeLink,target,tx]=JSON.parse(nativeLog.at(-4));
+ assert.equal(nativeLink,link);
+ assert.equal(target,name);
+ assert.equal(tx.outcome,terminal);
+ assert.equal(tx.requests,dispatch[13][2].length);
+ assert.deepEqual(tx.image,JSON.parse(old.prior)[name]);
+ assert(!tx.revoked||terminal==='abort');
+ const otherSession=base.sessions.find(([id])=>id===foreignOwner[0]);
+ assert.equal(otherSession?.[2],foreignOwner[1]);
+ assert.notDeepEqual(otherSession[1],dispatch[7]);
+ assert.deepEqual(barrier,[barrier[0],name==='registry'?'pwa-core-h1-v1-registry':name,
+  1,Object.keys(JSON.parse(old.prior)[name]),1,'complete',own[name]]);
+ const result=replayContinuation(first,description,scan,bytes,candidate);
+ assert(['abort','complete'].includes(terminal));
+ assert.equal(result,terminal==='abort'?'prior':'successor','contradictory settlement');
+ assert.equal(proof.result,result);
+ assert.equal(record,raw([hash(previous),link,F,identity,description,barrier,scan,
+  foreignOwner,bytes,JSON.parse(candidate).frontier,result,'consumed']));
+ return result;
+}

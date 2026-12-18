@@ -567,3 +567,28 @@ test('M14 supplemental controls retain unknown observations separately',async()=
  }
  assert.equal(keys.size,77*3*39);
 });
+
+test('M14 D4 settlement ledger prices all ten frames and freezes on underestimation',async()=>{
+ const {investigationBook}=await import('./h1/mix-r3.mjs');
+ const {capture,log}=frame([genesis,allocation(1,'id')],[['a',raw('é😀')]],[['native','\\\"']]);
+ const stages=['reserved','ticket','barrier','A1','B1','A2','B2','candidate','audit','published'];
+ const records=stages.map((s,i)=>[raw([s,'é😀\\\"'.repeat(i===8?200:i)])]);
+ const run=book=>{
+  for(const [i,name] of stages.entries()){
+   const cost=book.charge(name,capture,log,records[i]);
+   assert.equal(cost[3],Buffer.byteLength(capture)+Buffer.byteLength(log)+Buffer.byteLength(raw([...records[i],book.ledger()])));
+  }
+  assert.equal(book.snapshot().complete,true);
+  return book.snapshot().peak;
+ };
+ const peak=run(investigationBook());
+ assert.deepEqual(run(investigationBook(peak)),peak);
+ for(const mask of [1,2,4,8,15]){
+  const book=investigationBook(peak.map((x,i)=>x-Number(!!(mask&(1<<i)))));
+  assert.throws(()=>run(book),/capacity/);
+  const old=book.ledger();
+  assert.equal(book.snapshot().failed,true);
+  assert.throws(()=>book.charge(stages[book.snapshot().count],capture,log,[]),/capacity/);
+  assert.equal(book.ledger(),old);
+ }
+});

@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 18 december 2026 — [M14-herstel](docs/H1-MIX-MATRIX.md#cyclus-14--herstel-en-heronderzoek) lokaal getoetst voor modelinstallatie, diagnose en afzonderlijke native herlezing na blocked. [Vorige CI](https://github.com/Gertjun/PWA-Core/actions/runs/50039709725) 1125 Node. Gezamenlijke capaciteit, vervolgbevoegdheid, matrix en onafhankelijke beoordeling open. F2 open, MIX NO-GO.
+- 18 december 2026 — [M14-heronderzoek](docs/H1-MIX-MATRIX.md#cyclus-14--private-controle-en-kosten-van-heronderzoek) lokaal getoetst op private bewijsvelden, tien kostenmetingen en diagnose na classificatie. [Vorige CI](https://github.com/Gertjun/PWA-Core/actions/runs/50244368951) 1135 Node groen, offlineproef FAIL. Gezamenlijke capaciteit, vervolgbevoegdheid, matrix en onafhankelijke beoordeling open. F2 open, MIX NO-GO.
 
 - [G-MIX-MATRIX-R2](docs/H1-MIX-MATRIX.md#cyclus-13) verwerkt [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7716717556) met synthetische historie-, inventaris- en reserveringsproeven. T01 en T06 behouden technisch PASS binnen scope. Nieuwe herstelcontracten zijn uitsluitend ontwerp. Integrale acceptatie blijft NOT RUN.
 

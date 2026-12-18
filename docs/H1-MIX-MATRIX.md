@@ -196,3 +196,22 @@ node --input-type=module -e "import {pendingNativeCases,pendingControls} from '.
 ```
 
 MIX NO-GO. Geen deelvrijgave, kandidaatpin of formele acceptatie.
+
+## Cyclus 14 — private controle en kosten van heronderzoek
+
+[Basis 9077b72](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7835218543) en [reservering](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7840388996). Afzonderlijke synthetische route na één onbewezen blocked-vierling. De oorspronkelijke verifier blijft beslissend voor het eerste pad.
+
+- A vergelijkt nu alle twaalf private recordvelden met de apart bewaarde feiten. De nacontrole toetst het voorgaande bewijs, de exacte eerste vierling, native transactiedoel, oorspronkelijk beeld, aantal geslaagde requests, terminale uitkomst, D/F, B-sessie en epoch, de volledige barrière, beide scans, leesidentiteiten, ticket en verbruik. Elk veld afzonderlijk vervangen door null moet falen. Aanvullende tegenproeven betreffen tegenspraak, oude identiteit, onvolledige stores, andere B-epoch, verlies van het oorspronkelijke dispatchbeeld en ontbrekend verbruiksbewijs. Publicatie pas na hercontrole onder gate.
+- D meet voor de twee concrete hypothesen en de echte herlezing reservering, ticket, barrière, A1/B1, A2/B2, kandidaat, audit en publicatie. De tien meetregels bevatten verbruik en ruimte tot het gezamenlijke maximum van deze twee routes. Vaste breedte inclusief ongebruikte regels. Per meting volledige UTF-8-nameting na invulling. De ruimtemarge is geen vrijvalbesluit. De eindmeting omvat het nieuw behouden private bewijs. De Node-proef vergelijkt de exacte piek met één eenheid tekort per dimensie en gecombineerd. Bij overschrijding blijft het boek dicht.
+- C leest de onafhankelijk gecontroleerde verlenging bij no-change enter-committing. Bij prior en successor blijft de eerste verboden dispatch zichtbaar. Alleen bij successor ligt de fasefout op de terminale resolve. Controle met volledig aanbod, alleen dispatchprefix en alleen eerste vierling. Na sluiting van de lezers blijven eigenaar en gate onbewezen. Geen annuleringsrecht.
+
+Lokale Chromium-proeven op de oorspronkelijke context met Playwright Core 1.56.1. De vier H1_M14_REEXAMINE-uitkomsten en zeven H1_M14_REVOKED-punten staan apart van de historische labelset.
+
+| Stap | Uitkomst | Gemeten piek in bytes | Eindbeeld in bytes |
+|---|---|---:|---:|
+| Groepsstage | successor | 2355229 | 1065349 |
+| Groepsstage | prior | 2338320 | 1059936 |
+| Bron enter-committing | successor | 2375146 | 1074196 |
+| Bron enter-committing | prior | 2375013 | 1074147 |
+
+De pieken gelden voor de beschreven serialisaties van deze herlezing. Onbewezen blijven alle tijdelijke kopieën over de hele operatie, voorboeking vanaf de oorspronkelijke verplichting, volle log en gezamenlijke A/B-restschuld, meerdere historische blocked-pogingen, alle intrekkingspunten en de native vervolgbevoegdheid. De 3234 integrale sleutels en 9009 aanvullende controles behouden NOT RUN voor de volledige samenkomst. F2 open, MIX NO-GO.
