@@ -22,7 +22,35 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   migrationId:U(101+i*2),sourceKind:'fresh'}]]}]);
  const db=new Map(vaults),copies=new Map(),observations=new Map();
  const control={publication:'positively-none',badCopy:false,badProof:false,markerDrift:false,previewDrift:false};
- const h=await createMixTransitionHost({environment:native?.environment,capacityAdmission,capacityGroup,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
+ // The model keeps its own installation bytes and never installs a
+ // reference supplied by execute's caller. Native IDB has its own CAS.
+ const inventory=()=>raw([reg,...db]);
+ let installed=inventory(),pending=null,frozen=false;
+ function requireModel(condition){
+  if(!condition)throw Error('MIX model: candidate or prestate changed');
+ }
+ function checkModel(kind,attempt,step,body){
+  if(frozen)throw Error('MIX model: frozen');
+  if(!pending)return;
+  pending.check();
+  if(kind==='observe'){
+   requireModel(pending.attempt===attempt&&step===pending.step&&pending.observe===raw(body));
+   return pending.publish;
+  }
+ }
+ const h=await createMixTransitionHost({
+  checkModel:native?null:checkModel,
+  currentSource:native?null:(id,session,epoch)=>{
+   const fact=observations.get(id);
+   return {
+    original:!!fact&&!control.missingOriginal,
+    inventory:inventory()===installed&&!control.missingInventory,
+    owner:fact?.session===session&&fact.epoch===epoch&&!control.revoked,
+    gate:!frozen&&!pending&&!control.gateLost,
+    copy:copies.get(id),proof:!control.missingProof
+   };
+  },
+  environment:native?.environment,capacityAdmission,capacityGroup,profiles,registry:reg,vaults,runId:U(700),staticIds:Array.from({length:50},(_,i)=>U(400+i)),
   readSourcePreview:id=>control.previewDrift?null:observations.get(id).preview,
   readSourceMarker:id=>control.markerDrift?null:observations.get(id).marker,
   readPublication:()=>control.publication,
@@ -46,6 +74,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   const anchors=[get(reg['scope-anchor'],scope),vs.map(k=>[k,get(reg['vault-anchor'],k)])];
   const records=vs.map(k=>structuredClone(db.get(k)['vault-record'][0][1]));
   const candidates=records.map((r,i)=>changed?{...r.snapshot,envelope:'candidate-'+id+'-'+i}:r.snapshot);
+  const plans=new WeakMap();
   let prepared,current=null,origin,refs,marker,binding,preview,copy,ds,prior;
   async function initialize(){
    const allocate=(cls,i)=>{const x=fresh();alloc.push([x,cls,[i,0]]);return x;};
@@ -62,7 +91,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
      marker=[...binding.slice(0,5),'verified-absent',null];
      prepared=tuple('h1-source-intent',id,rev,op,...binding,prior?sha(prior):null,cursor,r.revision,r.migrationId,old,stage,commit,digest,outcome,'prepared');
      preview=[binding,id,op,r.revision,old,digest,outcome,prior,!prior,'approved'];
-     observations.set(id,structuredClone({marker,preview}));
+     observations.set(id,structuredClone({marker,preview,session:which===2?third:U(800+which),epoch}));
      copy=[binding,id,op,r.revision,r.migrationId,U(405+copies.size),'preserved-independent-copy',structuredClone(r.snapshot)];
      copies.set(id,raw(copy));
     }
@@ -72,6 +101,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   }
   const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
+   if(!native)requireModel(!pending&&!frozen&&inventory()===installed);
    if(capacityAdmission&&capacityGroup!=='mixed'&&(which!==1||source||!changed||newSession||(!capacityGroup&&(step!=='admission'||i!==0))))throw Error('MIX capacity: Node group only');
    if(!prepared)await initialize();
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
@@ -181,10 +211,53 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
     }
     if(cancel)cancel[0]=frontier();
    }
-   return {step,payload,values,attempt,delta,registry,local,after,next,image,target};
+   const proposal={step,payload,values,attempt,delta,registry,local,after,next,image,target};
+   if(native)return proposal;
+   const bytes=raw(proposal),offered=structuredClone(proposal);
+   plans.set(offered,{bytes,prior:installed,journal:current,frontier:raw(frontier())});
+   return offered;
   }
   async function execute(q,outcome='complete',tamper=x=>x){
    if(capacityAdmission&&!(capacityGroup==='mixed'&&outcome==='unknown')&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');
+   if(native)return apply(q,outcome,tamper);
+   const sealed=plans.get(q);
+   requireModel(sealed&&!pending&&!frozen&&raw(frontier())===sealed.frontier);
+   const candidate=JSON.parse(sealed.bytes);
+   const {registry,local,target,next,image,delta,step}=candidate;
+   const check=()=>{
+    requireModel(raw(q)===sealed.bytes&&inventory()===sealed.prior&&
+     installed===sealed.prior&&current===sealed.journal);
+   };
+   check();
+   // Apply the exact delta independently to an isolated copy. Include all
+   // untouched stores, unrelated vaults and the journal in the comparison.
+   const rows=structuredClone(local?db.get(target):reg);
+   for(const [name,key,old,value] of delta){
+    const table=rows[name];
+    requireModel(raw(get(table,key))===raw(old));
+    if(old!==null)table.splice(table.findIndex(r=>raw(r[0])===raw(key)),1);
+    if(value!==null)table.push([key,value]);
+    table.sort(([a],[b])=>raw(a)<raw(b)?-1:1);
+   }
+   requireModel(raw(rows)===raw(image)&&raw(registry)===raw(local?reg:rows)&&
+    get(registry[source?'source-intent':'journal'],id)===next);
+   const successor=raw([registry,...Array.from(db,([k,v])=>[k,local&&k===target?image:v])]);
+   pending={check,step,publish:()=>{
+    if(outcome==='complete'){
+     current=next;reg=registry;
+     if(local)Map.prototype.set.call(db,target,image);
+     installed=successor;
+    }
+    if(outcome==='unknown')frozen=true;
+   }};
+   try{
+    return await apply(candidate,outcome,tamper);
+   }catch(error){
+    if(pending.dispatched)frozen=true;
+    throw error;
+   }finally{pending=null;}
+  }
+  async function apply(q,outcome,tamper){
    const {step,payload,values,local,delta,next,registry,after,target}=q;
    let a=q.attempt;
    if(source)a=await h.startSource(owner,a,step,payload,values);
@@ -200,13 +273,21 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
     if(result.committed){current=next;reg=registry;if(local)db.set(target,q.image);}
     return result;
    }
+   pending.attempt=a;
+   pending.check();
    await append('approve',[prep,epoch,denied?'deny':'allow']);
-   if(!denied)await append('dispatch',[last(),local?'pwa-core-h1-v1-vault:'+target:'registry',delta,true]);
+   if(!denied){
+    pending.check();
+    await append('dispatch',[last(),local?'pwa-core-h1-v1-vault:'+target:'registry',delta,true]);
+    pending.dispatched=true;
+   }
    const ok=outcome==='complete',journal=ok?next:current;
    const readback=outcome==='unknown'?[null,null,null]:[hash(ok?registry:reg),ok?after:vs.map(k=>[k,hash(db.get(k))]),journal?hash(journal):null];
-   const result=await append('observe',[denied?prep:last(),outcome,...tamper(readback)]);
-   if(ok){current=next;reg=registry;if(local)db.set(target,q.image);}
-   return result;
+   const link=denied?prep:last();
+   pending.observe=raw([link,outcome,...readback]);
+   const offered=await tamper(readback);
+   pending.check();
+   return append('observe',[link,outcome,...offered]);
   }
   const run=async(step,i=0,outcome)=>{
    if(capacityAdmission&&outcome!==undefined&&!(capacityGroup==='mixed'&&outcome==='unknown')&&!['complete','abort','not-dispatched'].includes(outcome))throw Error('MIX capacity: unbooked outcome');

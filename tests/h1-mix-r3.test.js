@@ -406,3 +406,164 @@ for(const changed of [true,false])test('M14 C original survives substituted evid
  assert.equal(f.h.snapshot(),original);
  assert.equal((await f.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
 });
+
+for(const step of ['admission','abandon-register','stage'])test('M14-01 atomic installation '+step,async()=>{
+ for(const when of ['before','hook','await','after']){
+  const f=await mixedFixture(),x=f.operation();
+  if(step!=='admission')await x.run('admission');
+  const q=await x.plan(step),snapshot=()=>raw([f.reg(),...f.db,x.current()]);
+  const before=snapshot(),archive=f.h.capacityEvidence().slice(0,-2);
+  const mutate=()=>{
+   if(q.local)q.image['staged-candidate']=[];
+   else q.registry['unresolved-index']=[];
+  };
+  if(when==='before')mutate();
+  if(when==='after'){
+   await x.execute(q);
+   const installed=snapshot();
+   mutate();q.delta.length=0;q.next=null;
+   assert.equal(snapshot(),installed);
+   assert.equal(f.reg()['unresolved-index'].length,1);
+   if(q.local)assert.equal(f.db.get(q.target)['staged-candidate'].length,1);
+   await f.h.verify(f.h.snapshot());
+  }else{
+   await assert.rejects(x.execute(q,'complete',async v=>{
+    if(when==='await')await Promise.resolve();
+    mutate();return v;
+   }),/prestate/);
+   assert.equal(snapshot(),before);
+   const events=JSON.parse(f.h.snapshot()).events.map(JSON.parse);
+   if(when!=='before'){
+    assert.equal(events.at(-1)[6],'dispatch');
+    assert.deepEqual(f.h.capacityStatus().live,['abort','complete','unknown']);
+    await assert.rejects(x.run('stage'));
+    assert.equal(snapshot(),before);
+   }
+  }
+  assert.deepEqual(f.h.capacityEvidence().slice(0,archive.length),archive);
+ }
+});
+
+for(const changed of [true,false])test('M14-02 current source evidence '+changed,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),x=f.operation(0,changed);
+ await x.run('admission');
+ const original=f.h.snapshot(),diagnose=()=>f.h.diagnoseSource(x.id,original);
+ for(const [key,gap] of Object.entries({badCopy:'copy',badProof:'proof',revoked:'owner',gateLost:'gate',
+  missingProof:'proof',missingOriginal:'original',missingInventory:'inventory',markerDrift:'marker'})){
+  f.control[key]=true;
+  const r=await diagnose();
+  assert.equal(r.incompleteEvidence,true);
+  assert.equal(r.first.incomplete,5);
+  assert.ok(r.currentGaps.includes(gap));
+  assert.equal(r.forbiddenDispatch,null);
+  f.control[key]=false;
+  assert.equal((await diagnose()).incompleteEvidence,false);
+ }
+ f.control.publication='published';
+ assert.equal((await diagnose()).publicationBlocked,true);
+ f.control.publication='positively-none';
+ assert.equal((await diagnose()).publicationBlocked,false);
+ assert.equal(f.h.snapshot(),original);
+ await x.run('abandon-register');
+});
+test('M14-02 independent dispatch survives inventory drift and disjoint B',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),x=f.operation(0,false);
+ await x.begin();
+ const i=JSON.parse(f.h.snapshot()).events.length-2;
+ await f.operation(2).run('admission');
+ const original=f.h.snapshot();
+ assert.equal((await f.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+ f.reg()['unresolved-index'].pop();
+ const r=await f.h.diagnoseSource(x.id,original);
+ assert.ok(r.currentGaps.includes('inventory'));
+ assert.equal(r.first.dispatch,i);
+ assert.equal(r.first.phase,i+1);
+ assert.equal(r.forbiddenDispatch,true);
+});
+
+test('M14 B table only, both orders and fresh inspection across every planned position',async()=>{
+ const {positions}=await import('./h1/mix-r2.mjs');
+ const {sourcePaths}=await import('./browser-h1/mix-native.mjs');
+ const {continuationCell:cell}=await import('./h1/mix-r3.mjs');
+ let count=0;
+ for(const {mode,phase} of positions(sourcePaths)){
+  const kind=mode.startsWith('group')?'group':'source';
+  for(const result of ['blocked','prior','successor']){
+   const base={kind,step:phase,result,classified:'F',current:'F',inspected:'F'};
+   const a={...base,side:'A',next:{kind,step:phase==='stage'?'stage-ack':'commit-ack'}};
+   const b={...base,side:'B',next:{kind:'group',step:'stage'}};
+   const expected=kind==='group'&&result==='successor'?({stage:'S',promote:'K'}[phase]??null):null;
+   assert.equal(cell(a),expected);
+   assert.equal(cell(b),result==='blocked'?null:'L');
+   assert.equal(cell({...a,current:'B',inspected:'B'}),null);
+   assert.equal(cell({...b,current:'A'}),null);
+   assert.equal(cell({...b,current:'A',inspected:'A'}),result==='blocked'?null:'L');
+   for(const step of ['admission','source-ack','abandon-register','resolve-readback','other'])
+    assert.equal(cell({...b,next:{kind:'source',step}}),null);
+   assert.equal(cell({...a,next:{kind,step:'promote'}}),null);
+   count++;
+  }
+ }
+ assert.equal(count,231);
+});
+
+test('M14-01 delta, journal, prestate and await drift cannot be installed',async()=>{
+ for(const fault of ['delta','journal','prestate','pending','intact']){
+  const f=await mixedFixture(),x=f.operation(),q=await x.plan('admission');
+  const before=f.h.snapshot();
+  if(fault==='delta')q.delta[0][3]='[]';
+  if(fault==='journal')q.next='[]';
+  if(fault==='prestate')f.reg()['unresolved-index'].push(['foreign','drift']);
+  const run=x.execute(q);
+  if(fault==='pending')q.registry['source-intent'].length=0;
+  if(fault==='intact'){
+   await run;
+   assert.equal(f.reg()['source-intent'][0][1],x.current());
+  }else{
+   await assert.rejects(run,/prestate/);
+   assert.equal(f.h.snapshot(),before);
+   assert.equal(x.current(),null);
+   assert.equal(f.reg()['source-intent'].length,0);
+  }
+ }
+});
+
+test('M14-01 proof loss after plan and after dispatch preserves charged bytes',async()=>{
+ const f=await mixedFixture(),x=f.operation();
+ await x.run('admission');
+ const q=await x.plan('abandon-register'),allocated=f.h.snapshot(),old=f.h.capacityEvidence();
+ f.control.badProof=true;
+ await assert.rejects(x.execute(q));
+ assert.equal(f.h.snapshot(),allocated);
+ assert.deepEqual(f.h.capacityEvidence(),old);
+ f.control.badProof=false;
+ await x.execute(q);
+ assert.deepEqual(f.h.capacityEvidence().slice(0,-2),old.slice(0,-2));
+ const status=f.h.capacityStatus(),frame=JSON.parse(status.frame);
+ assert.equal(status.current[3],Buffer.byteLength(frame.capture)+Buffer.byteLength(frame.log)+
+  Buffer.byteLength(raw([...frame.privateRecords,...f.h.capacityEvidence()])));
+ const g=await mixedFixture(),y=g.operation();
+ await y.run('admission');
+ const db=raw([...g.db]),stage=await y.plan('stage');
+ await assert.rejects(y.execute(stage,'complete',v=>{g.control.markerDrift=true;return v;}));
+ assert.equal(JSON.parse(JSON.parse(g.h.snapshot()).events.at(-1))[6],'dispatch');
+ assert.equal(raw([...g.db]),db);
+ assert.deepEqual(g.h.capacityStatus().live,['abort','complete','unknown']);
+ g.control.markerDrift=false;
+ await assert.rejects(y.run('stage'));
+});
+
+test('M14 supplemental controls retain unknown observations separately',async()=>{
+ const {pendingControls}=await import('./h1/mix-r3.mjs');
+ const keys=new Set();
+ for await(const row of pendingControls()){
+  assert.equal(row.status,'NOT RUN');
+  assert.equal(row.measuredWrites,null);
+  assert.equal(row.positiveAbsence,null);
+  assert.equal(keys.has(row.key),false);
+  keys.add(row.key);
+ }
+ assert.equal(keys.size,77*3*39);
+});

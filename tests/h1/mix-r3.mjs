@@ -185,7 +185,50 @@ export async function* pendingNativeCases(){
  for(const row of acceptance(sourcePaths)){
   const key=[row.id,row.outcome,row.challenge].join('/');
   yield {...row,key,status:'NOT RUN',reachability:'unknown',firstFailure:null,
-   intactControl:null,evidence:null,dbDiff:null,dispatches:null,
+   intactControl:null,evidence:null,dbDiff:null,dispatches:null,measuredWrites:null,
+   originalDB:null,replica:null,privateLoss:null,positiveAbsence:null,
    reason:'M14 native combined recovery and capacity proof outstanding'};
+ }
+}
+
+// §95.2.6 B decision table only. A matching cell is never a capability.
+// P, physical CAS and owner approval must be checked by the live host.
+const sharedSteps=['admission','stage','stage-ack','enter-committing','promote',
+ 'finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'];
+const groupRows=new Set([...sharedSteps,'commit-ack','domain-ack','complete']);
+const sourceRows=new Set([...sharedSteps,'source-ack','abandon-register','abandon-delete-intent',
+ 'abandon-remove-stage','abandon-ack','abandon-retire']);
+export function continuationCell({kind,step,result,side,next,classified,current,inspected}){
+ const rows=kind==='source'?sourceRows:kind==='group'?groupRows:null;
+ if(!rows?.has(step)||!['prior','successor'].includes(result)||
+    typeof classified!=='string'||!classified||typeof current!=='string'||!current||inspected!==current)return null;
+ if(side==='B'){
+  if(!next||next.step==='admission'||next.step==='source-ack'||next.step==='abandon-register')return null;
+  const regular=next.kind==='source'?sourceRows:next.kind==='group'?groupRows:null;
+  return regular?.has(next.step)?'L':null;
+ }
+ if(side!=='A'||kind!=='group'||result!=='successor'||classified!==current)return null;
+ if(step==='stage'&&next?.kind==='group'&&next.step==='stage-ack')return 'S';
+ if(step==='promote'&&next?.kind==='group'&&next.step==='commit-ack')return 'K';
+ return null;
+}
+
+// Additional negative controls, kept separate from the 14 baseline
+// challenges. Reachability is an execution result, never inferred here.
+export async function* pendingControls(){
+ const controls={
+  original:['private-missing','offered-copy','stale-prefix'],
+  attestation:['owner','epoch','dispatch','observer','scope','vaults'].flatMap(field=>
+   ['absent','substituted'].map(change=>field+'-'+change)),
+  'own-index':['missing','wrong','unexpected'],
+  'foreign-index':['missing','wrong','unexpected'],
+  'missing-artifact':['stage','receipt'],
+  'retained-artifact':['stage','receipt'],
+  intact:['A-before-B','B-before-A','P-owner','P-gate','P-inventory','P-approval','P-epoch',
+   'P-schema','P-locks','P-catalog','P-frontier','P-index','P-anchors','P-capacity']
+ };
+ for await(const row of pendingNativeCases()){
+  for(const control of controls[row.challenge]??[])
+   yield {...row,control,key:row.key+'/'+control};
  }
 }

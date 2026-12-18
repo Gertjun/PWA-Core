@@ -168,3 +168,31 @@ node --input-type=module -e "import {pendingNativeCases} from './tests/h1/mix-r3
 ```
 
 D1–D3c boeken afzonderlijke modelovergangen. De routes dekken geen gezamenlijk vervolg vóór de eerste verplichting, verloren antwoorden, atomaire herstelvierling, volledige private administratie, authentieke native log of werkelijke A/B-piek. D4, A en B blijven open. Geen nieuwe native PASS, eerdere R2-grenzen behouden. F2 open, MIX NO-GO. Geen deelvrijgave.
+
+## Cyclus 14 — herstel en heronderzoek
+
+[Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7832683864) en [reservering](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7832769236). Basis 2e56af86, [CI 50039709725](https://github.com/Gertjun/PWA-Core/actions/runs/50039709725/job/154258376132). Eerdere R2-grenzen blijven gelden.
+
+### Node-model
+
+- M14-01 op basis gereproduceerd bij admission en abandon-register. Verandering na hashing installeerde nul indexrijen, intact één. De fixture bewaart nu privé de planbytes, journal, frontier en integrale prestate, past de delta ter vergelijking apart toe en controleert het aanbod na de verifier vóór het publiceren van boek, model en capture. Een afzonderlijke kandidaat voorkomt aliasing. Proeven bestrijken ook fysieke stage, delta, journal, prestate, uitvoering tijdens await, bewijsverlies, behoud van eerdere boekbytes en nameting van de eindserialisatie. Na fout na dispatch blijft de dispatch open en het model geblokkeerd.
+- M14-02 op basis gereproduceerd voor changed en no-change met badCopy en badProof. De diagnose controleert nu beide lezingen en verificaties, actuele modelinventaris, eigenaar, gate, marker en publicatie. Eerste actuele grens op event 5 na admission. Positieve publicatie krijgt een eigen veld. Een verboden dispatch blijft zichtbaar bij inventarisdrift naast disjuncte B. De uitvalschakelaars simuleren ontbrekende feiten. Geen bewijs voor werkelijk verlies van alle private originelen of een volledige native C-diagnose op de aparte A-keten.
+- B toetst de producttabel voor 77 posities en drie classificaties met beide frontierordes. Alleen een celberekening. Geen volledige P, native L-CAS, nieuwe S/K-binding of extra toestemming. Bestaande T06-stop en afzonderlijke rollback behouden.
+
+### Afzonderlijke native proef
+
+In een eigen browsercontext per geval laat de controller de eerste echte vierling met onbewezen settlement door de bestaande verifier controleren. Alleen na die blocked-uitkomst volgt een afzonderlijke readonly-waarnemer op de oorspronkelijke DB. Een nieuwe volledige transactie onder gate controleert DB-naam, versie, stores, generatie en complete. Twee A-scans en twee afzonderlijke B-scans moeten overeenkomen. De append behoudt D in prepare en gebruikt F voor de werkelijke volgende positie en vorige hash. De aparte replay vergelijkt de hele kandidaat met het geverifieerde origineel en de gereconstrueerde vierling. De oorspronkelijke host blijft gesloten voor writes.
+
+Lokaal Chromium via Playwright. H1_M14_REEXAMINE afzonderlijk van de historische 408 labels. Bij groepsstage en no-change enter-committing zijn na commit en abort respectievelijk successor en prior verkregen. Per geval budgettekort, twee lezers, consumptie, afgeknotte append, gewijzigd origineel en stale link getoetst. H1_M14_REVOKED 1–7 toetst intrekking na barrière, beide paren scans, finish en herverificatie op groepsstage. Geen bewezen intrekking bij iedere interne await. Meerdere eerdere blocked-vierlingen, alle tegenstrijdigheden en alle posities blijven open.
+
+De kostenproef boekt vóór dit heronderzoek beide concrete oorspronkelijke beelden met native log, ticket, record en tijdelijke kopieën. Zij vergelijkt een exacte grens met één eenheid tekort per dimensie en gecombineerd. De gemelde piek betreft de gekozen serialisaties. Geen bewijs van alle tijdelijke beelden, eerdere integrale boeking bij de oorspronkelijke verplichting of gelijktijdige A/B-restschuld. Geen F2-sluiting.
+
+### Inventaris
+
+3234 integrale sleutels en apart 9009 aanvullende controles (39 per positie en uitkomst) elk NOT RUN voor de volledige samenkomst. Geen gevolgtrekking uit deelproeven over bereikbaarheid, writes of positieve afwezigheid. Verdere kruisproducten van §95.2.6 blijven open. Reproduceerbaar als JSON-regels met
+
+```sh
+node --input-type=module -e "import {pendingNativeCases,pendingControls} from './tests/h1/mix-r3.mjs'; for (const list of [pendingNativeCases,pendingControls]) for await (const row of list()) console.log(JSON.stringify(row))"
+```
+
+MIX NO-GO. Geen deelvrijgave, kandidaatpin of formele acceptatie.

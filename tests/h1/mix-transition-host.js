@@ -155,6 +155,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     if(retained)await checkAck(owner,kind!=='approve',false);
+    let publish;
     if(capacityAdmission){
      if(!capacityBook||capture()!==before)fail();
      let book=capacityBook;
@@ -179,12 +180,11 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       );
       if(capture()!==before)fail();
      }
-     // No await between the verified book advance and publication.
+     publish=inputs.checkModel?.(kind,attempt,step,body);
      advanceAdmissionBook(book,before,next,p);
      capacityBook=book;
-    }
-    prefix=p;
-    original=next;
+    }else publish=inputs.checkModel?.(kind,attempt,step,body);
+    publish?.();prefix=p;original=next;
     return checked;
    }finally{busy=false;}
  }
@@ -298,10 +298,14 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  async function diagnoseSource(id,supplied){
   const before=capture(),c=JSON.parse(before),events=c.events.map(JSON.parse);
   const end=c.events.length-1,objects=new Map(c.objects);
-  let dispatch=null,incomplete=null,phase=null,known=false,marker=null;
+  let dispatch=null,incomplete=null,phase=null,known=false,marker=null,publicationBlocked=null;
+  const gaps=new Set();
+  const gap=name=>{gaps.add(name);missing(end);};
   const missing=i=>{incomplete=Math.min(incomplete??Infinity,i);};
   const result=()=>Object.freeze({
    forbiddenDispatch:dispatch!==null?true:incomplete===null?false:null,
+   publicationBlocked,publicationEvent:publicationBlocked===true?end:null,
+   currentGaps:Object.freeze([...gaps]),
    incompleteEvidence:incomplete!==null,wrongPhase:known?phase!==null:null,
    first:Object.freeze({dispatch,incomplete,phase})
   });
@@ -321,7 +325,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   try{
    await verifyMixTransitionEvidence(before,before,prefix,{interleaved,groupStage,groupStageAck,
     groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
-  }catch{missing(0);return result();}
+  }catch{missing(0);}
   const admission=events.find(e=>e[9]===id&&e[6]==='prepare'&&e[11]==='admission'&&e[13].length===19);
   if(!admission){missing(0);return result();}
   marker=objects.get(admission[13][7]);
@@ -331,8 +335,19 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    if(kind==='dispatch'){
     if(!['admission','stage','stage-ack',...sourceSteps.slice(1)].includes(step))dispatch??=i;
     if(events[i+1]?.[6]!=='observe'||events[i+1][12]!==e[12]){
-     // A classified loss needs its own readback projection.
-     known=false;missing(i);
+     const resolution=events[i+4];
+     const result=resolution?.[13][6];
+     if(resolution?.[6]!=='resolve'||resolution[11]!=='resolve-readback'||
+        resolution[13][1]!==e[12]||!['prior','successor'].includes(result)){
+      known=false;missing(i);
+     }else{
+      const plan=events.find(p=>p[6]==='prepare'&&p[12]===e[12])[13];
+      const digest=plan[result==='prior'?2:12];
+      const value=digest===null?null:JSON.parse(JSON.parse(objects.get(digest)))[26];
+      known=true;
+      if(!['prepared','staged'].includes(value))phase??=i+4;
+      else phase=null;
+     }
     }
    }
    if(kind!=='observe'||step==='resolve-readback')continue;
@@ -344,11 +359,37 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    else phase=null;
   }
   if(!known)missing(end);
-  try{
-   if(raw(await readSourceMarker(id))!==marker)missing(end);
-   if(await readPublication(id)!=='positively-none')missing(end);
-  }catch{missing(end);}
-  if(capture()!==before||busy)missing(end);
+  const current=()=>{
+   const facts=inputs.currentSource?.(id,admission[8],admission[13][16]);
+   for(const name of ['original','inventory','owner','gate','proof'])if(!facts?.[name])gap(name);
+   if(capture()!==before||busy)gap('frontier');
+   return facts;
+  };
+  const expected=current();
+  const challenge=Object.freeze({id,owner:admission[8],epoch:admission[13][16],
+   step:'diagnose',frontier:raw(c.frontier),kind:'read-only'});
+  let first;
+  for(let n=0;n<2;n++){
+   try{
+    const copy=await readRecoveryCopy(challenge);
+    current();
+    if(!copy?.raw||copy.raw!==expected?.copy||n&&first!==raw(copy))gap('copy');
+    first=raw(copy);
+    const q=Object.freeze({...challenge,raw:copy.raw,proof:copy.proof});
+    if(!q.proof||await verifyRecoveryCopy(q)!==q)gap('proof');
+   }catch{gap('copy');}
+   current();
+   try{if(raw(await readSourceMarker(id))!==marker)gap('marker');}catch{gap('marker');}
+   current();
+   try{
+    const publication=await readPublication(id);
+    if(publication==='published'){publicationBlocked=true;gap('publication');}
+    else if(publication!=='positively-none')gap('publication');
+    else if(!gaps.has('publication'))publicationBlocked=false;
+   }catch{gap('publication');}
+   current();
+  }
+  if(gaps.has('publication')&&!publicationBlocked)publicationBlocked=null;
   return result();
  }
  async function sourceCheck(c,events,objects,proposal,intent,o,step,attempt,kind){

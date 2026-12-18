@@ -74,8 +74,11 @@ export function readAuthority(binding,subject,current){
 // Reconstruct the four exact events from private facts, including the complete
 // object set. No reported classification or candidate digest is trusted.
 export function verifyRead(bytes,subject,scan){
+ return verifyEvents(bytes,subject,scan,subject.frontier);
+}
+function verifyEvents(bytes,subject,scan,appendFrontier){
  const {frontier,scope,intent,vs,attempt,link,session,read,prior,successor}=subject;
- const [run,,previous,count]=frontier;
+ const [run,,previous,count]=appendFrontier;
  const c=JSON.parse(bytes),objects=new Map(),events=[];
  let last=previous;
  function object(value){
@@ -107,5 +110,59 @@ export function verifyRead(bytes,subject,scan){
  expect('resolve',[last,attempt,link,session,a,b,result]);
  assert.equal(raw(c),bytes);
  assert.deepEqual(c,{events,objects:[...objects],frontier:[run,count+3,last,count+4]});
+ return result;
+}
+
+// §95.2.6 A. The original dispatch frontier D remains in prepare, while
+// sequence and predecessor are taken from the actual append frontier F.
+export function continuation(subject,frontier,scan){
+ const {scope,intent,vs,attempt,link,session,read,prior,successor,foreign}=subject;
+ const [run,,previous,count]=frontier,events=[],objects=new Map();
+ let last=previous;
+ const retain=value=>{objects.set(hash(value),raw(value));return hash(value);};
+ function append(kind,payload){
+  const event=['pwa-core','h1-mix-fixture-event',1,run,count+events.length,last,kind,
+   scope,session,intent,vs,'resolve-readback',read,payload];
+  events.push(raw(event));last=hash(event);
+ }
+ const a=retain(JSON.parse(prior)),b=retain(JSON.parse(successor));
+ append('prepare',[attempt,link,subject.frontier,a,b]);
+ const prepare=last;
+ append('approve',[last,attempt,link,session,'read-only','allow']);
+ const [image,other]=JSON.parse(scan);
+ append('observe',[last,attempt,link,session,'settled',retain(image.registry),
+  vs.map(v=>[v,retain(image[physicalVaultName(v)])]),retain(other)]);
+ const result=raw(other)!==foreign?'blocked':raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
+ append('resolve',[last,attempt,link,session,a,b,result]);
+ return {prepare,bytes:raw({events,objects:[...objects],frontier:[run,count+3,last,count+4]})};
+}
+
+// Independent reconstruction against the actual retained first quartet.
+// No continuation may be interpreted as a replacement for the first read.
+export function replayContinuation(first,subject,scan,bytes,candidate){
+ const original=JSON.parse(first),full=JSON.parse(candidate);
+ const [prepare,approve,observe,resolve]=original.events.slice(-4).map(JSON.parse);
+ const dispatch=JSON.parse(original.events.at(-5));
+ assert.equal(dispatch[6],'dispatch');
+ assert.equal(hash(dispatch),subject.link);
+ assert.deepEqual(subject.frontier,[dispatch[3],dispatch[4],subject.link,dispatch[4]+1]);
+ assert.equal(prepare[11],'resolve-readback');
+ assert.equal(approve[13][5],'allow');
+ assert.equal(observe[13][4],'unproved');
+ assert.equal(resolve[13][6],'blocked');
+ assert.deepEqual(dispatch.slice(7,11),[subject.scope,dispatch[8],subject.intent,subject.vs]);
+ assert.equal(dispatch[12],subject.attempt);
+ assert.deepEqual(prepare[13].slice(3),[hash(JSON.parse(subject.prior)),hash(JSON.parse(subject.successor))]);
+ const extension=JSON.parse(bytes);
+ assert.equal(extension.events.length,4);
+ const result=verifyEvents(bytes,subject,scan,original.frontier);
+ const objects=new Map(original.objects);
+ for(const [key,value] of extension.objects){
+  if(objects.has(key))assert.equal(objects.get(key),value);
+  objects.set(key,value);
+ }
+ assert.equal(raw(full),candidate);
+ assert.deepEqual(full,{...original,events:[...original.events,...extension.events],
+  objects:[...objects].sort(([a],[b])=>a<b?-1:1),frontier:extension.frontier});
  return result;
 }

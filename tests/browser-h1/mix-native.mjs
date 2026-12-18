@@ -1,3 +1,5 @@
+import {measureEvidence,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
+import {continuation,replayContinuation} from './mix-read.mjs';
 import {groupPath,routes,positions} from '../h1/mix-r2.mjs';
 import {verifyRetiredInventory} from '../../js/core/h1/retired-history.js';
 import {createProfileCatalog} from '../../js/core/h1/profile.js';
@@ -178,13 +180,13 @@ export async function controller(ctx,origin,recovery,overlap=false){
   if(fault==='contend')await assert.rejects(call(sessions.get(2).handle,'enter'),/busy/);
   const channel=fault==='live'?link:null;
   if(channel)await call(sessions.get(2).handle,'listen',channel);
-  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault:fault==='unknown'?'abort':fault,channel});
+  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault:fault==='unknown'?'abort':fault==='withhold-abort'?'revoke':fault,channel});
   if(channel){
    assert.equal(tx.reply,'busy');
    checks.push(['live transaction contention',link,tx.reply]);
   }
   assert.deepEqual(tx.image,before[name]);
-  assert.equal(tx.revoked,fault==='revoke');
+  assert.equal(tx.revoked,fault==='revoke'||fault==='withhold-abort');
   assert.equal(tx.requests,delta.length);
   log.push(raw([link,name,tx]));
   if(fault==='loss'||fault==='withhold'||fault==='reader-revoke'||tx.revoked){
@@ -369,7 +371,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
     throw Error('revoked reader denied');
    }
    let scan=null;
-   if(recovery)scan=await authority.settle(observer,ticket,fault==='withhold');
+   if(recovery)scan=await authority.settle(observer,ticket,fault==='withhold'||fault==='withhold-abort');
    else await authority.consume(observer,ticket);
    await assert.rejects(authority.consume(observer,ticket),/invalid approval/);
    if(!recovery&&fault!=='withhold'){
@@ -534,6 +536,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
       await assert.rejects(replayWith(raw(changed),changed.events.slice(-4)));
      }
     }
+    if(result==='blocked'&&!scan)pending.unproved=raw(subject);
     pending.classification=result;
     pending.observer=observer;
     checks.push(['integrated '+event[11],result,link,previous]);
@@ -543,6 +546,154 @@ export async function controller(ctx,origin,recovery,overlap=false){
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
   }finally{await unlock(observer);}
+ }
+ // A separate terminal read-only chain. h continues to own and verify
+ // the exact original path through the first blocked quartet.
+ let extension=null,spent=false,consumedRead=null;
+ async function reexamine(bound=capacityLimits,revokeAt=0){
+  assert(recovery&&halted&&!busy&&!spent&&!extension&&pending?.unproved&&
+   pending.classification==='blocked'&&!pending.changed,'no new settlement');
+  busy=true;
+  const first=h.snapshot(),base=JSON.parse(first),F=base.frontier;
+  const {s,observer,link,original,unproved,terminal}=pending;
+  const i=s.i,b=sessions.get(3-i),old=JSON.parse(unproved);
+  let reader,ticket;
+  try{
+   assert(s.page.isClosed()&&b&&!b.page.isClosed());
+   const proof=await h.verify(first);
+   assert.equal(proof.outstanding,old.attempt);
+   assert.deepEqual(proof.results.at(-1),[old.attempt,'blocked']);
+   assert.deepEqual(base.events.slice(0,-4),JSON.parse(original).events);
+   pending.audit(pending.read);
+   const dispatch=JSON.parse(base.events.at(-5)),name=dispatch[13][1];
+   assert.equal(hash(dispatch),link);
+   const [session,read]=readIds(base,proof);
+   const identity=[session,read,link,F[2]];
+   const subject={...old,session,read};
+   const logBytes=raw(log);
+   const previous=raw([old.frontier,F,pending.read,unproved,original,h.prefix(),logBytes]);
+   const fixed=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
+    old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db])];
+   const stable=()=>{
+    assert(busy&&s.page.isClosed()&&h.snapshot()===first&&raw(log)===logBytes);
+    assert(b===sessions.get(3-i)&&!b.page.isClosed()&&pending.link===link);
+   };
+   function build(scan,barrier){
+    const {prepare,bytes}=continuation(subject,F,scan);
+    const description={...subject,prepare};
+    const part=JSON.parse(bytes),objects=new Map(base.objects);
+    for(const [key,value] of part.objects){
+     if(objects.has(key))assert.equal(objects.get(key),value);
+     objects.set(key,value);
+    }
+    const candidate=raw({...base,events:[...base.events,...part.events],
+     objects:[...objects].sort(([a],[b])=>a<b?-1:1),frontier:part.frontier});
+    const result=replayContinuation(first,description,scan,bytes,candidate);
+    const record=raw([hash(previous),link,F,identity,description,barrier,scan,
+     [b.session,b.epoch],bytes,part.frontier,result,'consumed']);
+    const approval={subject:raw(description),mode:'read-only',decision:'allow'};
+    const receipt=raw([F,identity,approval]);
+    const privateRecords=[...fixed,raw(description),raw(approval),receipt,scan,bytes,record];
+    const durable=measureEvidence({capture:candidate,log:logBytes,privateRecords});
+    const peak=measureEvidence({capture:candidate,log:logBytes,
+     privateRecords:[...privateRecords,candidate,raw(barrier),raw(identity),scan,bytes,record]});
+    assert.equal(durable[3],Buffer.byteLength(candidate)+Buffer.byteLength(logBytes)+size(privateRecords));
+    return {candidate,description,record,scan,bytes,result,peak,durable,receipt};
+   }
+   // Closed original fixture only. Price both concrete outcomes with
+   // full native log and simultaneous copies before opening a fresh reader.
+   const routes=[old.prior,old.successor].map(value=>{
+    const image=JSON.parse(value);
+    const db=name==='registry'?'pwa-core-h1-v1-registry':name;
+    const {peak,description}=build(raw([image,JSON.parse(old.foreign)]),
+     [session,db,1,Object.keys(image[name]),1,'complete',image[name]]);
+    return {peak,description};
+   });
+   const budget=requireCapacity(routes[0].peak.map((x,k)=>Math.max(x,routes[1].peak[k])),bound);
+   assert.equal(routes[0].description.prepare,routes[1].description.prepare);
+   for(const mask of [1,2,4,8,15]){
+    const short=budget.map((v,k)=>v-Number(!!(mask&(1<<k))));
+    assert.throws(()=>requireCapacity(budget,short),/capacity/);
+   }
+   requireCapacity(budget,budget);
+   stable();spent=true;consumedRead=raw([F,identity,'reserved']);
+   await call(observer.handle,'close');await observer.page.close();
+   stable();
+   reader=await acquire(i,null,true,identity);
+   const binding=await bindReader(reader,f.profiles,i,identity);
+   const description=routes[0].description;
+   const authority=readAuthority(binding,description,()=>{stable();return raw(description);});
+   ticket=await authority.issue(reader);
+   consumedRead=raw([F,identity,ticket]);
+   await authority.receive(reader,ticket);
+   await authority.beforeLock(reader,ticket);
+   await lock(reader);
+   await call(reader.handle,'open');
+   await authority.consume(reader,ticket);
+   const lease=await call(reader.handle,'generation');
+   assert.equal(lease,1);
+   const guard=async()=>{
+    stable();await binding.check(reader,true);
+    assert.equal(await call(reader.handle,'generation'),lease);
+    await call(b.handle,'check');stable();
+   };
+   let checkpoint=0;
+   async function checked(fn){
+    await guard();
+    const value=await fn();
+    if(++checkpoint===revokeAt)await call(reader.handle,'revoke');
+    await guard();
+    return value;
+   }
+   const barrier=await checked(()=>invoke(reader.handle,'barrier',name));
+   const [transaction,db,version,stores,generation,outcome,image]=barrier;
+   assert.match(transaction,/^[0-9a-f-]{36}$/);
+   assert.deepEqual([db,version,stores,generation,outcome],
+    [name==='registry'?'pwa-core-h1-v1-registry':name,1,Object.keys(JSON.parse(old.prior)[name]),lease,'complete']);
+   async function scanBoth(){
+    const a=await checked(()=>call(reader.handle,'scan'));
+    const other=await checked(()=>foreign(i,true));
+    assert.deepEqual(a[name],image);
+    return raw([a,other]);
+   }
+   const scan=await scanBoth();
+   assert.equal(await scanBoth(),scan);
+   await checked(()=>authority.finish(reader,ticket));
+   authority.verify(ticket,description);
+   const candidate=build(scan,barrier);
+   assert.equal(candidate.receipt,consumedRead);
+   assert.equal(candidate.description.prepare,description.prepare);
+   requireCapacity(candidate.peak,budget);
+   assert.equal(candidate.result,terminal==='abort'?'prior':'successor','contradictory settlement');
+   for(let n=0;n<4;n++){
+    const partial=JSON.parse(candidate.candidate);
+    partial.events.length=F[3]+n;
+    assert.throws(()=>replayContinuation(first,description,scan,candidate.bytes,raw(partial)));
+   }
+   const altered=JSON.parse(candidate.candidate);
+   altered.events[F[3]-1]=altered.events[0];
+   assert.throws(()=>replayContinuation(first,description,scan,candidate.bytes,raw(altered)));
+   assert.throws(()=>replayContinuation(first,{...description,link:F[2]},scan,candidate.bytes,candidate.candidate));
+   assert.throws(()=>authority.verify({...ticket},description),/invalid approval|false|assert/i);
+   assert.deepEqual(await checked(()=>h.verify(first)),proof);
+   await guard();stable();
+   authority.verify(ticket,description);
+   extension=Object.freeze({...candidate,budget,first,previous,ticket,authority});
+   return candidate.result;
+  }finally{
+   if(reader){await unlock(reader);await reader.page.close();}
+   busy=false;
+  }
+ }
+ async function auditExtension(){
+  assert(extension&&spent&&!busy);
+  const {first,description,scan,bytes,candidate,authority,ticket,peak,durable,budget,record}=extension;
+  await h.verify(first);
+  authority.verify(ticket,description);
+  const result=replayContinuation(first,description,scan,bytes,candidate);
+  assert.equal(JSON.parse(record)[0],hash(extension.previous));
+  assert.equal(consumedRead,raw([JSON.parse(first).frontier,JSON.parse(record)[3],ticket]));
+  return {result,peak,durable,budget,events:JSON.parse(candidate).events.length};
  }
  async function inspect(){
   assert(recovery&&halted&&!busy&&pending);
@@ -728,6 +879,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.notEqual(bytes,raw(baseline));
   const catalog=([own,others])=>({...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))});
   const replace=['invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
+  pending.changed=true;
   const [before,after]=await mutate({name,store,key,value,replace},catalog(baseline));
   assert.equal(raw(before),raw(catalog(baseline)));
   assert.equal(raw(after),raw(catalog([image,other])));
@@ -1410,7 +1562,15 @@ export async function controller(ctx,origin,recovery,overlap=false){
    checks.push(['extra store at open',name,hash(before)]);
   }finally{await isolated.close();}
  }
- return {unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ async function revokedRead(point){
+  const before=h.snapshot();
+  await assert.rejects(reexamine(capacityLimits,point),/niet meer geldig/);
+  assert(spent&&consumedRead&&!extension);
+  assert.equal(h.snapshot(),before);
+  await assert.rejects(reexamine(),/no new settlement/);
+  assert.equal((await h.verify(before)).outstanding,pending.event[12]);
+ }
+ return {revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1565,7 +1725,52 @@ export async function crossHost(first,second){
  }));
 }
 
+// These cases have their own marker. Never merge them into old label counts.
+export async function reexaminationCases(context,origin){
+ // Barrier, two A and two B scans, approval consumption and final replay.
+ for(let point=1;point<=7;point++){
+  const ctx=await context();
+  try{
+   const host=await controller(ctx,origin,true);
+   const a=host.operation(1),b=host.operation(2);
+   await b.run('admission');await a.run('admission');
+   host.inject('withhold');
+   await assert.rejects(a.run('stage'),/owner lost/);
+   assert.equal(await host.resolve(),'blocked');
+   await host.revokedRead(point);
+   await assert.rejects(b.run('stage'),/blocked/);
+   console.log('H1_M14_REVOKED '+point+' PASS');
+  }finally{await ctx.close();}
+ }
+ for(const [owner,step] of [[1,'stage'],[2,'enter-committing']]){
+  for(const [fault,expected] of [['withhold','successor'],['withhold-abort','prior']]){
+   const ctx=await context();
+   try{
+    const host=await controller(ctx,origin,owner);
+    const a=host.operation(owner,owner===1),b=host.operation(3-owner);
+    await b.run('admission');await a.run('admission');
+    host.inject(fault);
+    await assert.rejects(a.run(step),/owner lost/);
+    assert.equal(await host.resolve(),'blocked');
+    await assert.rejects(host.reexamine([256,32768,32768,1]),/capacity/);
+    const [one,two]=await Promise.allSettled([host.reexamine(),host.reexamine()]);
+    if(one.status==='rejected')throw one.reason;
+    assert.equal(one.value,expected);
+    assert.equal(two.status,'rejected');
+    assert.match(two.reason.message,/no new settlement/);
+    const evidence=await host.auditExtension();
+    assert.equal(evidence.result,expected);
+    await assert.rejects(host.reexamine(),/no new settlement/);
+    await assert.rejects(a.run(step),/blocked/);
+    await assert.rejects(b.run('stage'),/blocked/);
+    assert.deepEqual(await host.auditExtension(),evidence);
+    console.log('H1_M14_REEXAMINE '+raw({owner,step,fault,...evidence}));
+   }finally{await ctx.close();}
+  }
+ }
+}
 export async function runMix(context,origin){
+ await reexaminationCases(context,origin);
  async function scenario(label,test,recovery=false,overlap=false){
   const ctx=await context();
   try{

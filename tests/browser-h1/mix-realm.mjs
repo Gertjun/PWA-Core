@@ -144,6 +144,18 @@ export async function realm({profiles,index,seed,reader,identity}){
   };
   api.revoke=()=>manager.revoke(owner);
  }
+ // This handle has no write method. Schedule the complete original store
+ // set on the same origin after the writer is gone, never on a replica.
+ if(reader)api.barrier=async name=>{
+  check();
+  if(!held||!connections.has(name))throw Error('missing barrier scope');
+  const db=connections.get(name),lease=generation,id=crypto.randomUUID();
+  const result=await transaction(name);
+  check();
+  if(!held||lease!==generation||db!==connections.get(name)||result.outcome!=='complete'||
+     result.revoked||result.requests!==0)throw Error('unproved settlement');
+  return [id,db.name,db.version,[...db.objectStoreNames],lease,result.outcome,result.image];
+ };
  if(!reader)api.listen=name=>{
   check();
   const channel=new BroadcastChannel(name);
