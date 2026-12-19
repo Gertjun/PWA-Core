@@ -170,7 +170,7 @@ export function replayContinuation(first,subject,scan,bytes,candidate){
 // Private evidence audit. The caller retains the original native observations
 // outside the candidate, including the full barrier result and B identity.
 // An approved read or a self-consistent extension alone is insufficient.
-export function auditSettlement(first,proof,facts){
+export function auditSettlement(first,proof,facts,witness){
  const {previous,barrier,foreignOwner,scan,receipt,terminal,original,prefix,log,unproved,blocked}=facts;
  const {description,record,bytes,candidate,ticket,authority}=proof;
  const base=JSON.parse(first),F=base.frontier,D=JSON.parse(original).frontier;
@@ -211,7 +211,17 @@ export function auditSettlement(first,proof,facts){
  assert.equal(tx.requests,dispatch[13][2].length);
  assert.deepEqual(tx.image,JSON.parse(old.prior)[name]);
  assert(!tx.revoked||terminal==='abort');
+ const [owner,scope,intent,vaults,transaction,reads,binding]=JSON.parse(witness);
+ assert.deepEqual(binding,identity);
+ assert.deepEqual(foreignOwner,owner,'unobserved B owner');
+ assert.equal(raw(barrier),transaction,'unobserved transaction');
+ assert.deepEqual(reads,[raw(other),raw(other)]);
+ assert.deepEqual(other.map(([v])=>v),vaults);
+ const admissions=base.events.map(JSON.parse).filter(e=>e[6]==='dispatch'&&e[8]===owner[0]&&e[11]==='admission');
+ assert.equal(admissions.length,1);
+ assert.deepEqual(admissions[0].slice(7,11),[scope,owner[0],intent,vaults]);
  const otherSession=base.sessions.find(([id])=>id===foreignOwner[0]);
+ assert.deepEqual(otherSession?.[1],scope);
  assert.equal(otherSession?.[2],foreignOwner[1]);
  assert.notDeepEqual(otherSession[1],dispatch[7]);
  assert.deepEqual(barrier,[barrier[0],name==='registry'?'pwa-core-h1-v1-registry':name,

@@ -24,7 +24,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
  };
  let interleave=null,donor,retiredGate;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,beforeReserve,diagnosticHistory}}),h=f.h;
+ let inspectedSource=null;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -195,6 +196,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    await s.page.close();sessions.delete(which);
    throw Error('owner lost');
   }
+  if(step==='admission'&&tx.outcome==='complete')s.admitted=id;
   const committed=tx.outcome==='complete';
   const actual=await call(s.handle,'scan');
   assert.deepEqual(actual,committed?after:before);
@@ -549,6 +551,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
  }
  // A separate terminal read-only chain. h continues to own and verify
  // the exact original path through the first blocked quartet.
+ let settlementWitness=null;
  let extension=null,spent=false,consumedRead=null,readBook=null;
  async function reexamine(bound=capacityLimits,revokeAt=0){
   assert(recovery&&halted&&!busy&&!spent&&!extension&&pending?.unproved&&
@@ -570,22 +573,38 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const [session,read]=readIds(base,proof);
    const identity=[session,read,link,F[2]];
    const subject={...old,session,read};
+   const handle=b.handle,profile=f.profiles[b.i],scope=[profile.scopeId,profile.profileId,profile.roleId];
+   const owner=[b.session,b.epoch],vs=vaults(b.i);
+   const admission=base.events.map(JSON.parse).find(e=>e[6]==='dispatch'&&e[8]===owner[0]&&e[11]==='admission');
+   const intent=b.admitted,reads=[];
+   assert.equal(admission[9],intent);
+   const witness=(transaction,scans)=>raw([owner,scope,intent,vs,transaction,scans,identity]);
    const logBytes=raw(log);
    const previous=raw([old.frontier,F,pending.read,unproved,original,h.prefix(),logBytes]);
    const fixed=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
     old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db])];
    const stable=()=>{
     assert(busy&&s.page.isClosed()&&h.snapshot()===first&&raw(log)===logBytes);
+    assert(b.handle===handle&&b.session===owner[0]&&b.epoch===owner[1]);
     assert(b===sessions.get(3-i)&&!b.page.isClosed()&&pending.link===link);
    };
    function meter(book,description){
+    // Retain every charged intermediate through publication. The witness
+    // and audit strings are extra serializations, not aliases of this list.
     const records=[...fixed,raw(description)];
-    return (name,value)=>{
-     records.push(raw(value));
-     return book.charge(name,first,logBytes,records);
+    const add=(name,value,...copies)=>{
+     records.push(raw(value),...copies);
+     const cost=book.charge(name,first,logBytes,records);
+     if(name==='ticket'){
+      const sources=[...fixed,raw(description),raw([F,identity,'reserved']),raw(value),
+       raw([F,identity,value]),book.ledger()];
+      assert.equal(cost[3],Buffer.byteLength(first)+Buffer.byteLength(logBytes)+Buffer.byteLength(raw(sources)));
+     }
     };
+    return {add,records};
    }
-   function build(scan,barrier,book=investigationBook(),forecast=true){
+   function build(scan,barrier,book=investigationBook(),live=null){
+    const forecast=!live;
     const {prepare,bytes}=continuation(subject,F,scan);
     const description={...subject,prepare};
     const part=JSON.parse(bytes),objects=new Map(base.objects);
@@ -602,14 +621,17 @@ export async function controller(ctx,origin,recovery,overlap=false){
     const receipt=raw([F,identity,approval]);
     const retained=raw({previous,barrier,foreignOwner:[b.session,b.epoch],scan,receipt,
      terminal,original,prefix:h.prefix(),log:logBytes,unproved,blocked:pending.read});
-    const privateRecords=[...fixed,raw(description),raw(approval),receipt,scan,bytes,record,retained];
+    const otherBytes=raw(JSON.parse(scan)[1]);
+    const observed=forecast?witness(raw(barrier),[otherBytes,otherBytes]):settlementWitness;
+    const history=live??meter(book,description);
     if(forecast){
-     const add=meter(book,description),[own,other]=JSON.parse(scan);
+     const {add}=history,[own,other]=JSON.parse(scan);
      add('reserved',[F,identity,'reserved']);
-     add('ticket',approval);
-     add('barrier',barrier);
-     add('A1',own);add('B1',other);add('A2',own);add('B2',other);
+     add('ticket',approval,receipt);
+     add('barrier',barrier,raw(barrier));
+     add('A1',own);add('B1',other,otherBytes);add('A2',own);add('B2',other,otherBytes);
     }
+    const privateRecords=[...history.records,observed,receipt,scan,bytes,record,retained];
     const simultaneous=[...privateRecords,candidate,raw(barrier),raw(identity),scan,bytes,record,retained,retained];
     book.charge('candidate',candidate,logBytes,simultaneous);
     const audit=[...simultaneous,raw(part),raw(proof),raw(approval),candidate,scan,record];
@@ -638,7 +660,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    requireCapacity(budget,budget);
    stable();
    readBook=investigationBook(budget);
-   const add=meter(readBook,routes[0].description);
+   const history=meter(readBook,routes[0].description),{add}=history;
    add('reserved',[F,identity,'reserved']);
    spent=true;consumedRead=raw([F,identity,'reserved']);
    await call(observer.handle,'close');await observer.page.close();
@@ -649,7 +671,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const authority=readAuthority(binding,description,()=>{stable();return raw(description);});
    ticket=await authority.issue(reader);
    consumedRead=raw([F,identity,ticket]);
-   add('ticket',ticket);
+   add('ticket',ticket,consumedRead);
    await authority.receive(reader,ticket);
    await authority.beforeLock(reader,ticket);
    await lock(reader);
@@ -662,6 +684,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
     assert.equal(await call(reader.handle,'generation'),lease);
     await call(b.handle,'check');stable();
    };
+   const writesBefore=await call(handle,'writeCount');
    let checkpoint=0;
    async function checked(fn){
     await guard();
@@ -671,7 +694,9 @@ export async function controller(ctx,origin,recovery,overlap=false){
     return value;
    }
    const barrier=await checked(()=>invoke(reader.handle,'barrier',name));
-   add('barrier',barrier);
+   const transactionBytes=await checked(()=>call(reader.handle,'takeBarrier'));
+   assert.equal(transactionBytes,raw(barrier));
+   add('barrier',barrier,transactionBytes);
    const [transaction,db,version,stores,generation,outcome,image]=barrier;
    assert.match(transaction,/^[0-9a-f-]{36}$/);
    assert.deepEqual([db,version,stores,generation,outcome],
@@ -679,16 +704,23 @@ export async function controller(ctx,origin,recovery,overlap=false){
    async function scanBoth(n){
     const a=await checked(()=>call(reader.handle,'scan'));
     add('A'+n,a);
-    const other=await checked(()=>foreign(i,true));
-    add('B'+n,other);
+    const imageB=await checked(()=>call(handle,'scan'));
+    assert.deepEqual(Object.keys(imageB).sort(),['registry',...vs.map(physical)].sort());
+    const other=vs.map(v=>[v,imageB[physical(v)]]);
+    reads.push(raw(other));
+    add('B'+n,other,reads.at(-1));
     assert.deepEqual(a[name],image);
     return raw([a,other]);
    }
-   const scan=await scanBoth(1);
-   assert.equal(await scanBoth(2),scan);
+   const scan=await scanBoth(1),repeat=await scanBoth(2);
+   assert.equal(repeat,scan);
+   const writes=[await checked(()=>call(reader.handle,'writeCount')),
+    await checked(()=>call(handle,'writeCount'))-writesBefore];
+   assert.deepEqual(writes,[0,0]);
    await checked(()=>authority.finish(reader,ticket));
    authority.verify(ticket,description);
-   const {audit,privateRecords,...candidate}=build(scan,barrier,readBook,false);
+   settlementWitness=witness(transactionBytes,reads);
+   const {audit,privateRecords,...candidate}=build(scan,barrier,readBook,history);
    assert.equal(candidate.receipt,consumedRead);
    assert.equal(candidate.description.prepare,description.prepare);
    readBook.charge('audit',candidate.candidate,logBytes,audit);
@@ -708,8 +740,16 @@ export async function controller(ctx,origin,recovery,overlap=false){
    authority.verify(ticket,description);
    const {retained}=candidate;
    const proposed=Object.freeze({...candidate,budget,first,ticket,authority,retained});
-   const verifyPrivate=(proof,facts=retained)=>auditSettlement(first,proof,JSON.parse(facts));
+   const verifyPrivate=(proof,facts=retained)=>auditSettlement(first,proof,JSON.parse(facts),settlementWitness);
    assert.equal(verifyPrivate(proposed),candidate.result);
+   for(const replaceOwner of [true,false]){
+    const q=JSON.parse(retained),r=JSON.parse(proposed.record),t=base.sessions[0];
+    if(replaceOwner)q.foreignOwner=r[7]=[t[0],t[2]];
+    else q.barrier[0]=r[5][0]='aaaa0000-0000-4000-8000-000000000001';
+    assert.throws(()=>verifyPrivate({...proposed,record:raw(r)},raw(q)),
+     replaceOwner?/unobserved B owner/:/unobserved transaction/);
+    assert.equal(verifyPrivate(proposed),candidate.result);
+   }
    // Every field of the private record must match independently retained
    // inputs. A valid public chain does not repair private record loss.
    const fields=JSON.parse(candidate.record);
@@ -736,6 +776,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const {peak,complete}=readBook.snapshot();
    assert(complete);
    extension=Object.freeze({...proposed,peak,durable});
+   console.log('H1_M14_READ_WINDOW '+raw({writes,scanHashes:[hash(scan),hash(repeat)],
+    dispatches:JSON.parse(candidate.bytes).events.map(JSON.parse).filter(e=>e[6]==='dispatch').length}));
    return candidate.result;
   }finally{
    if(reader){await unlock(reader);await reader.page.close();}
@@ -752,7 +794,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(facts.original,pending.original);
   assert.equal(facts.prefix,h.prefix());
   assert.equal(facts.blocked,pending.read);
-  const result=auditSettlement(first,extension,facts);
+  const result=auditSettlement(first,extension,facts,settlementWitness);
   assert.deepEqual(readBook.snapshot(),{count:10,failed:false,peak,complete:true});
   const [booked,measurements]=JSON.parse(readBook.ledger());
   assert.deepEqual(booked.map(Number),budget);
@@ -786,6 +828,54 @@ export async function controller(ctx,origin,recovery,overlap=false){
    assert.equal(diagnosis.first.incomplete,offered===candidate?end:JSON.parse(offered).events.length);
    assert.equal(h.snapshot(),extension.first);
   }
+  settlementWitness=null;
+  await assert.rejects(auditExtension());
+  const lost=await h.diagnoseSource(dispatch[9],candidate);
+  assert(lost.currentGaps.includes('private-chain'));
+  assert.equal(lost.first.dispatch,dispatch[4]);
+  assert.equal(lost.wrongPhase,null);
+  assert.equal(h.snapshot(),extension.first);
+ }
+ async function diagnoseNative(id,result,mode,target){
+  const before=h.snapshot(),full=JSON.parse(before),events=full.events.map(JSON.parse);
+  const own=events.filter(e=>e[9]===id&&e[6]==='dispatch');
+  const prohibited=own.find(e=>['enter-committing','promote','source-ack','finalize',
+   'record-delete-intent','remove-artifact','acknowledge-deletion','retire'].includes(e[11]));
+  const last=own.at(-1),cut=structuredClone(full),conflict=structuredClone(full);
+  cut.events.length=last[4];
+  conflict.events[last[4]]=full.events[0];
+  const outcomes=[];
+  const reader=result==='blocked'?null:sessions.get(2);
+  const image=reader?await call(reader.handle,'scan'):null;
+  if(reader){
+   assert.equal(raw(image),result==='prior'?pending.prior:pending.successor);
+   inspectedSource=id;
+  }
+  for(const offered of [before,raw(cut),raw(conflict)]){
+   const d=await h.diagnoseSource(id,offered);
+   assert.equal(d.first.dispatch,prohibited?.[4]??null);
+   assert.equal(d.forbiddenDispatch,prohibited?true:null);
+   assert(d.incompleteEvidence&&d.currentGaps.includes('owner')&&d.currentGaps.includes('gate'));
+   assert(!d.currentGaps.includes('copy')&&!d.currentGaps.includes('marker'));
+   if(result==='blocked')assert.equal(d.wrongPhase,null);
+   else{
+    assert(!d.currentGaps.includes('inventory'));
+    const journal=image.registry['source-intent'].find(([key])=>key===id)?.[1];
+    const phase=journal?JSON.parse(journal)[26]:null;
+    assert.equal(d.wrongPhase,!['prepared','staged'].includes(phase));
+   }
+   if(offered!==before)assert(d.first.incomplete<=last[4]);
+   outcomes.push(d);
+  }
+  assert(f.loseCopy(id));
+  const lost=await h.diagnoseSource(id,before);
+  assert(lost.currentGaps.includes('copy')&&lost.currentGaps.includes('proof'));
+  assert.equal(lost.first.dispatch,outcomes[0].first.dispatch);
+  assert.equal(lost.wrongPhase,outcomes[0].wrongPhase);
+  assert.equal(h.snapshot(),before);
+  if(reader)assert.deepEqual(await call(reader.handle,'scan'),image);
+  inspectedSource=null;
+  console.log('H1_M14_DIAGNOSIS '+raw({mode,target,id,step:last[11],result,outcomes,lost}));
  }
  async function inspect(){
   assert(recovery&&halted&&!busy&&pending);
@@ -1662,7 +1752,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
   await assert.rejects(reexamine(),/no new settlement/);
   assert.equal((await h.verify(before)).outstanding,pending.event[12]);
  }
- return {diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ return {diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1819,8 +1909,8 @@ export async function crossHost(first,second){
 
 // These cases have their own marker. Never merge them into old label counts.
 export async function reexaminationCases(context,origin){
- // Barrier, two A and two B scans, approval consumption and final replay.
- for(let point=1;point<=7;point++){
+ // Barrier, receipt, two A/B scan pairs, two write counters, finish and replay.
+ for(let point=1;point<=10;point++){
   const ctx=await context();
   try{
    const host=await controller(ctx,origin,true);
@@ -1852,11 +1942,11 @@ export async function reexaminationCases(context,origin){
     assert.match(two.reason.message,/no new settlement/);
     const evidence=await host.auditExtension();
     assert.equal(evidence.result,expected);
-    if(owner===2)await host.diagnoseClassification();
     await assert.rejects(host.reexamine(),/no new settlement/);
     await assert.rejects(a.run(step),/blocked/);
     await assert.rejects(b.run('stage'),/blocked/);
     assert.deepEqual(await host.auditExtension(),evidence);
+    if(owner===2)await host.diagnoseClassification();
     console.log('H1_M14_REEXAMINE '+raw({owner,step,fault,...evidence}));
    }finally{await ctx.close();}
   }
@@ -2049,6 +2139,7 @@ export async function sourceFault(h,mode,target,fault,mutate,kind='B'){
  await assert.rejects(h.acknowledge(a));
  await assert.rejects(a.run('abandon-register'),/blocked/);
  await assert.rejects(b.run('stage'),/blocked/);
+ if(!mutate&&!mixed)await h.diagnoseNative(a.id,result,mode,target);
  return previous+index+2;
 }
 

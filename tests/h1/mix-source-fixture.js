@@ -40,7 +40,13 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
  }
  const h=await createMixTransitionHost({
   checkModel:native?null:checkModel,
-  currentSource:native?null:(id,session,epoch)=>{
+  currentSource:(id,session,epoch)=>{
+   if(native){
+    const fact=observations.get(id);
+    return {original:fact?.session===session&&fact.epoch===epoch,
+     copy:copies.get(id),proof:copies.has(id),owner:false,gate:false,
+     inventory:native.environment?.diagnosticInventory?.(id)===true};
+   }
    const fact=observations.get(id);
    return {
     original:!!fact&&!control.missingOriginal,
@@ -316,5 +322,5 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   }
   return {id,recover,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
- return {h,recovery,profiles,operation,reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
+ return {h,recovery,profiles,operation,loseCopy:id=>copies.delete(id),reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
 }

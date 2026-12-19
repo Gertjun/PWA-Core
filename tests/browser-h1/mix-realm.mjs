@@ -9,6 +9,7 @@ export async function realm({profiles,index,seed,reader,identity}){
  const check=()=>manager.assertCurrent(owner,epoch);
  const names=['registry',...p.required.map(ref=>'pwa-core-h1-v1-vault:'+p.domains.find(d=>d.domainRef===ref).vaultId)];
  const connections=new Map();
+ let writeCount=0;
  let gate,release,held=false,generation=0;
  const equal=(x,y)=>{if(JSON.stringify(x)!==JSON.stringify(y))throw Error('MIX CAS');};
  // Reject structured-clone values that could collapse to the same JSON.
@@ -105,6 +106,7 @@ export async function realm({profiles,index,seed,reader,identity}){
        check();
        const table=tx.objectStore(store);
        const request=value===null?table.delete(key):old===null?table.add(value,key):table.put(value,key);
+       writeCount++;
        request.onsuccess=()=>{
         if(++requests===command.delta.length){
          if(command.channel)contend();
@@ -127,7 +129,7 @@ export async function realm({profiles,index,seed,reader,identity}){
   }
   return result;
  }
- const api={enter,leave,open,scan,check,close:async()=>{
+ const api={writeCount:()=>writeCount,enter,leave,open,scan,check,close:async()=>{
   for(const db of connections.values())db.close();
   await manager.close(owner);
  }};
@@ -146,7 +148,16 @@ export async function realm({profiles,index,seed,reader,identity}){
  }
  // This handle has no write method. Schedule the complete original store
  // set on the same origin after the writer is gone, never on a replica.
+ let observed=null;
+ if(reader)api.takeBarrier=()=>{
+  check();
+  if(!held||!observed)throw Error('missing barrier observation');
+  const bytes=observed;
+  observed=null;
+  return bytes;
+ };
  if(reader)api.barrier=async name=>{
+  if(observed)throw Error('unconsumed observation');
   check();
   if(!held||!connections.has(name))throw Error('missing barrier scope');
   const db=connections.get(name),lease=generation,id=crypto.randomUUID();
@@ -154,7 +165,9 @@ export async function realm({profiles,index,seed,reader,identity}){
   check();
   if(!held||lease!==generation||db!==connections.get(name)||result.outcome!=='complete'||
      result.revoked||result.requests!==0)throw Error('unproved settlement');
-  return [id,db.name,db.version,[...db.objectStoreNames],lease,result.outcome,result.image];
+  const fact=[id,db.name,db.version,[...db.objectStoreNames],lease,result.outcome,result.image];
+  observed=JSON.stringify(fact);
+  return fact;
  };
  if(!reader)api.listen=name=>{
   check();
