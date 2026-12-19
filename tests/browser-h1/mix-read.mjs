@@ -170,7 +170,7 @@ export function replayContinuation(first,subject,scan,bytes,candidate){
 // Private evidence audit. The caller retains the original native observations
 // outside the candidate, including the full barrier result and B identity.
 // An approved read or a self-consistent extension alone is insufficient.
-export function auditSettlement(first,proof,facts,witness){
+export function auditSettlement(first,proof,facts,witness,realmId){
  const {previous,barrier,foreignOwner,scan,receipt,terminal,original,prefix,log,unproved,blocked}=facts;
  const {description,record,bytes,candidate,ticket,authority}=proof;
  const base=JSON.parse(first),F=base.frontier,D=JSON.parse(original).frontier;
@@ -211,10 +211,12 @@ export function auditSettlement(first,proof,facts,witness){
  assert.equal(tx.requests,dispatch[13][2].length);
  assert.deepEqual(tx.image,JSON.parse(old.prior)[name]);
  assert(!tx.revoked||terminal==='abort');
+ assert(typeof witness==='string','missing settlement witness');
  const [owner,scope,intent,vaults,transaction,reads,binding]=JSON.parse(witness);
  assert.deepEqual(binding,identity);
  assert.deepEqual(foreignOwner,owner,'unobserved B owner');
  assert.equal(raw(barrier),transaction,'unobserved transaction');
+ assert.equal(barrier[0],realmId,'realm transaction mismatch');
  assert.deepEqual(reads,[raw(other),raw(other)]);
  assert.deepEqual(other.map(([v])=>v),vaults);
  const admissions=base.events.map(JSON.parse).filter(e=>e[6]==='dispatch'&&e[8]===owner[0]&&e[11]==='admission');
@@ -231,6 +233,6 @@ export function auditSettlement(first,proof,facts,witness){
  assert.equal(result,terminal==='abort'?'prior':'successor','contradictory settlement');
  assert.equal(proof.result,result);
  assert.equal(record,raw([hash(previous),link,F,identity,description,barrier,scan,
-  foreignOwner,bytes,JSON.parse(candidate).frontier,result,'consumed']));
+  foreignOwner,bytes,JSON.parse(candidate).frontier,result,'consumed']),'settlement record mismatch');
  return result;
 }

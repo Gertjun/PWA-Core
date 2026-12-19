@@ -15,7 +15,8 @@ const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const invoke=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
-export async function controller(ctx,origin,recovery,overlap=false){
+const auditRecords=new WeakMap();
+export async function controller(ctx,origin,recovery,overlap=false,trace=console.log){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
  let controllerScans=0;
  const call=(handle,key,arg)=>{
@@ -551,7 +552,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
  }
  // A separate terminal read-only chain. h continues to own and verify
  // the exact original path through the first blocked quartet.
- let settlementWitness=null;
+ let settlementWitness=null,realmId;
  let extension=null,spent=false,consumedRead=null,readBook=null;
  async function reexamine(bound=capacityLimits,revokeAt=0){
   assert(recovery&&halted&&!busy&&!spent&&!extension&&pending?.unproved&&
@@ -596,7 +597,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
      records.push(raw(value),...copies);
      const cost=book.charge(name,first,logBytes,records);
      if(name==='ticket'){
-      const sources=[...fixed,raw(description),raw([F,identity,'reserved']),raw(value),
+      const sources=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
+       old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db]),raw(description),raw([F,identity,'reserved']),raw(value),
        raw([F,identity,value]),book.ledger()];
       assert.equal(cost[3],Buffer.byteLength(first)+Buffer.byteLength(logBytes)+Buffer.byteLength(raw(sources)));
      }
@@ -628,7 +630,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
      const {add}=history,[own,other]=JSON.parse(scan);
      add('reserved',[F,identity,'reserved']);
      add('ticket',approval,receipt);
-     add('barrier',barrier,raw(barrier));
+     add('barrier',barrier,raw(barrier),barrier[0]);
      add('A1',own);add('B1',other,otherBytes);add('A2',own);add('B2',other,otherBytes);
     }
     const privateRecords=[...history.records,observed,receipt,scan,bytes,record,retained];
@@ -696,7 +698,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const barrier=await checked(()=>invoke(reader.handle,'barrier',name));
    const transactionBytes=await checked(()=>call(reader.handle,'takeBarrier'));
    assert.equal(transactionBytes,raw(barrier));
-   add('barrier',barrier,transactionBytes);
+   realmId=JSON.parse(transactionBytes)[0];
+   add('barrier',barrier,transactionBytes,realmId);
    const [transaction,db,version,stores,generation,outcome,image]=barrier;
    assert.match(transaction,/^[0-9a-f-]{36}$/);
    assert.deepEqual([db,version,stores,generation,outcome],
@@ -740,7 +743,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    authority.verify(ticket,description);
    const {retained}=candidate;
    const proposed=Object.freeze({...candidate,budget,first,ticket,authority,retained});
-   const verifyPrivate=(proof,facts=retained)=>auditSettlement(first,proof,JSON.parse(facts),settlementWitness);
+   const verifyPrivate=(proof,facts=retained)=>auditSettlement(first,proof,JSON.parse(facts),settlementWitness,realmId);
    assert.equal(verifyPrivate(proposed),candidate.result);
    for(const replaceOwner of [true,false]){
     const q=JSON.parse(retained),r=JSON.parse(proposed.record),t=base.sessions[0];
@@ -748,6 +751,12 @@ export async function controller(ctx,origin,recovery,overlap=false){
     else q.barrier[0]=r[5][0]='aaaa0000-0000-4000-8000-000000000001';
     assert.throws(()=>verifyPrivate({...proposed,record:raw(r)},raw(q)),
      replaceOwner?/unobserved B owner/:/unobserved transaction/);
+    if(!replaceOwner){
+     const forged=JSON.parse(settlementWitness);
+     forged[4]=raw(q.barrier);
+     assert.throws(()=>auditSettlement(first,{...proposed,record:raw(r)},q,raw(forged),realmId),
+      /realm transaction mismatch/);
+    }
     assert.equal(verifyPrivate(proposed),candidate.result);
    }
    // Every field of the private record must match independently retained
@@ -776,7 +785,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    const {peak,complete}=readBook.snapshot();
    assert(complete);
    extension=Object.freeze({...proposed,peak,durable});
-   console.log('H1_M14_READ_WINDOW '+raw({writes,scanHashes:[hash(scan),hash(repeat)],
+   trace('H1_M14_READ_WINDOW '+raw({writes,scanHashes:[hash(scan),hash(repeat)],
     dispatches:JSON.parse(candidate.bytes).events.map(JSON.parse).filter(e=>e[6]==='dispatch').length}));
    return candidate.result;
   }finally{
@@ -794,7 +803,8 @@ export async function controller(ctx,origin,recovery,overlap=false){
   assert.equal(facts.original,pending.original);
   assert.equal(facts.prefix,h.prefix());
   assert.equal(facts.blocked,pending.read);
-  const result=auditSettlement(first,extension,facts,settlementWitness);
+  const result=auditSettlement(first,extension,facts,settlementWitness,realmId);
+  auditRecords.set(auditExtension,extension.record);
   assert.deepEqual(readBook.snapshot(),{count:10,failed:false,peak,complete:true});
   const [booked,measurements]=JSON.parse(readBook.ledger());
   assert.deepEqual(booked.map(Number),budget);
@@ -829,7 +839,7 @@ export async function controller(ctx,origin,recovery,overlap=false){
    assert.equal(h.snapshot(),extension.first);
   }
   settlementWitness=null;
-  await assert.rejects(auditExtension());
+  await assert.rejects(auditExtension(),/missing settlement witness/);
   const lost=await h.diagnoseSource(dispatch[9],candidate);
   assert(lost.currentGaps.includes('private-chain'));
   assert.equal(lost.first.dispatch,dispatch[4]);
@@ -1752,7 +1762,16 @@ export async function controller(ctx,origin,recovery,overlap=false){
   await assert.rejects(reexamine(),/no new settlement/);
   assert.equal((await h.verify(before)).outstanding,pending.event[12]);
  }
- return {diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ function rejectSwap(other){
+  const record=auditRecords.get(other.auditExtension);
+  assert(record&&record!==extension.record);
+  assert.throws(()=>auditSettlement(extension.first,{...extension,record},
+   JSON.parse(extension.retained),settlementWitness,realmId),/settlement record mismatch/);
+ }
+ const measure=()=>snapshot().events.map(JSON.parse).filter(e=>e[6]==='dispatch').length;
+ const image=()=>nativeFault(ctx,origin,null,{...expected(1),...expected(2)});
+ const alter=kind=>prepareFault(kind,(change,catalog)=>nativeFault(ctx,origin,change,catalog));
+ return {measure,image,alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1802,9 +1821,9 @@ export const recoverySteps=['admission','stage-ack','enter-committing','promote'
 // One out-of-band fault in a disposable context after terminal and owner loss.
 // This is neither an atomicity failure nor part of the read-only resolver.
 async function nativeFault(ctx,origin,change,catalog){
- const page=await ctx.newPage();
+ const page=change===null?ctx.pages()[0]:await ctx.newPage();
  try{
-  await page.goto(origin);
+  if(change!==null)await page.goto(origin);
   // Independent test instrumentation, never an input to settlement.
   const snapshot=()=>page.evaluate(async layout=>{
    const result={};
@@ -1831,6 +1850,7 @@ async function nativeFault(ctx,origin,change,catalog){
    return result;
   },Object.entries(catalog).map(([name,db])=>[name,Object.keys(db)]));
   const baseline=await snapshot();
+  if(change===null)return baseline;
   await page.evaluate(({name,store,key,value,replace,swap})=>new Promise((resolve,reject)=>{
    const open=indexedDB.open(name==='registry'?'pwa-core-h1-v1-registry':name,1);
    open.onupgradeneeded=()=>open.transaction.abort();
@@ -1849,7 +1869,7 @@ async function nativeFault(ctx,origin,change,catalog){
    };
   }),change);
   return [baseline,await snapshot()];
- }finally{await page.close();}
+ }finally{if(change!==null)await page.close();}
 }
 export const anomalies=[
  ['admission','index'],['admission','B'],['stage','own'],['promote','B']
@@ -1924,13 +1944,18 @@ export async function reexaminationCases(context,origin){
    console.log('H1_M14_REVOKED '+point+' PASS');
   }finally{await ctx.close();}
  }
- for(const [owner,step] of [[1,'stage'],[2,'enter-committing']]){
+ for(const [owner,step,changed] of [[1,'stage',true],[2,'enter-committing',false],[2,'enter-committing',true]]){
+  let peer;
   for(const [fault,expected] of [['withhold','successor'],['withhold-abort','prior']]){
    const ctx=await context();
    try{
     const host=await controller(ctx,origin,owner);
-    const a=host.operation(owner,owner===1),b=host.operation(3-owner);
+    const a=host.operation(owner,changed),b=host.operation(3-owner);
     await b.run('admission');await a.run('admission');
+    if(owner===2&&changed){
+     await a.run('stage');
+     await a.run('stage-ack');
+    }
     host.inject(fault);
     await assert.rejects(a.run(step),/owner lost/);
     assert.equal(await host.resolve(),'blocked');
@@ -1946,8 +1971,13 @@ export async function reexaminationCases(context,origin){
     await assert.rejects(a.run(step),/blocked/);
     await assert.rejects(b.run('stage'),/blocked/);
     assert.deepEqual(await host.auditExtension(),evidence);
+    if(peer){
+     host.rejectSwap(peer);
+     assert.deepEqual(await host.auditExtension(),evidence);
+    }
+    peer=host;
     if(owner===2)await host.diagnoseClassification();
-    console.log('H1_M14_REEXAMINE '+raw({owner,step,fault,...evidence}));
+    console.log('H1_M14_REEXAMINE '+raw({owner,step,changed,fault,...evidence}));
    }finally{await ctx.close();}
   }
  }

@@ -592,3 +592,74 @@ test('M14 D4 settlement ledger prices all ten frames and freezes on underestimat
   assert.equal(book.ledger(),old);
  }
 });
+
+test('M14 independent joint inventory from genesis through AB/BA stale and denial',()=>{
+ // Model only. Independently serialize each simultaneous set in full,
+ // including the escaped archive, route catalogue and both book records.
+ const initial=bookedFrame([genesis]);
+ const archive=[raw(['prior block','é"\\']),raw(['rejected ticket',null])];
+ const routes=[];
+ for(const order of ['AB','BA']){
+  const steps=[];
+  let previous=initial;
+  for(const id of order){
+   const step=bookedStep(previous,id,'allocate-'+id);
+   const c=JSON.parse(step.frame.capture),e=JSON.parse(c.events.at(-1));
+   e[6]='allocate';e[13]=[[[id,'intent',[null,0]]],[]];
+   c.events[c.events.length-1]=raw(e);
+   c.objects.push([id,raw(['image',id])]);
+   step.frame.capture=raw(c);
+   steps.push(step);
+   previous=step.frame;
+  }
+  for(const stop of ['stale','denied']){
+   const last=bookedStep(previous,order[0],stop,'g2',raw([stop,previous.capture,previous.log]));
+   routes.push({id:order+stop,steps:[...steps,last]});
+  }
+ }
+ const retained=[...archive,raw(routes)];
+ // Counter contents change, but each character has the same UTF-8 price.
+ const record=raw(['1111','00000',Array(4).fill('000000000')]);
+ function count(f,...copies){
+  const c=JSON.parse(f.capture);
+  const bytes=[f.capture,f.log,raw([...f.privateRecords,record,...copies,...retained])]
+   .reduce((n,s)=>n+Buffer.byteLength(s),0);
+  return [c.events.map(JSON.parse).filter(e=>e[6]==='allocate').length,c.events.length,c.objects.length,bytes];
+ }
+ function future(frame,live,index){
+  const points=[count(frame)];
+  for(const route of live){
+   let prev=frame;
+   for(const step of route.steps.slice(index)){
+    points.push(count(prev,raw(step.frame),record),count(step.frame));
+    prev=step.frame;
+   }
+  }
+  return points[0].map((_,i)=>Math.max(...points.map(p=>p[i])));
+ }
+ const peak=future(initial,routes,0);
+ for(const mask of [1,2,4,8,15]){
+  const short=peak.map((x,i)=>x-Number(Boolean(mask&(1<<i))));
+  assert.throws(()=>createCapacityBook(initial,routes,short,archive),/capacity/);
+ }
+ for(const route of routes){
+  const book=createCapacityBook(initial,routes,peak,archive);
+  let frame=initial;
+  for(let i=0;i<=route.steps.length;i++){
+   const snapshot=book.snapshot();
+   const live=routes.filter(r=>raw(r.steps.slice(0,i))===raw(route.steps.slice(0,i)));
+   const max=future(frame,live,i),current=count(frame);
+   assert.deepEqual(snapshot.current,current);
+   assert.deepEqual(snapshot.peak,max);
+   assert.deepEqual(snapshot.remaining,max.map((n,j)=>n-current[j]));
+   if(i===route.steps.length)break;
+   const step=route.steps[i];
+   const omitted={...step.frame,log:'[]'};
+   assert.throws(()=>book.prepare(step.binding,omitted),/capacity/);
+   assert.deepEqual(book.snapshot(),snapshot);
+   book.commit(book.prepare(step.binding,step.frame),step.binding,frame);
+   frame=step.frame;
+  }
+  assert.deepEqual(book.seal().slice(0,-1),retained);
+ }
+});
