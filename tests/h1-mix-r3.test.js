@@ -1,0 +1,594 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {capacityLimits,capacityPlan,measureEvidence,requireCapacity,createCapacityBook} from './h1/mix-r3.mjs';
+const raw=JSON.stringify;
+const event=(i,kind,intent=null,body=null)=>raw(['pwa-core','h1-mix-fixture-event',1,'run',i,null,kind,null,null,intent,[],null,null,body]);
+const genesis=event(0,'genesis');
+const allocation=(i,id)=>event(i,'allocate',id,[[[id,'intent',[null,0]]],[]]);
+const frame=(events=[genesis],objects=[],log=[],privateRecords=[])=>({capture:raw({events,objects}),log:raw(log),privateRecords});
+
+test('M14 D1 counts UTF-8, nested escaping, shared objects and retained copies',()=>{
+ const s=raw({value:'é😀\n"\\'}),f=frame([genesis,allocation(1,'A')],[['hash',s]],[['native',s]],[s,s]);
+ const expected=Buffer.byteLength(f.capture)+Buffer.byteLength(f.log)+Buffer.byteLength(raw(f.privateRecords));
+ assert.deepEqual(measureEvidence(f),[1,2,1,expected]);
+ assert.ok(expected>f.capture.length+f.log.length+raw(f.privateRecords).length);
+ const fewer={...f,privateRecords:[s]};
+ assert.equal(measureEvidence(f)[3]-measureEvidence(fewer)[3],Buffer.byteLength(raw(s))+1);
+ assert.throws(()=>measureEvidence(frame([genesis],[['hash',s],['hash',s]])),/capacity/);
+ assert.throws(()=>measureEvidence(frame([genesis,allocation(1,'A'),allocation(2,'A')])),/capacity/);
+});
+
+test('M14 D1 exact and +1 in every dimension and all combined',()=>{
+ assert.deepEqual(requireCapacity(capacityLimits),capacityLimits);
+ for(let i=0;i<4;i++)assert.throws(()=>requireCapacity(capacityLimits.map((v,j)=>v+Number(i===j))),/capacity/);
+ assert.throws(()=>requireCapacity(capacityLimits.map(v=>v+1)),/capacity/);
+ for(const v of [[0,0,0,NaN],[0,0,0,Infinity],[0,0,0,-1],[0,0,0,Number.MAX_SAFE_INTEGER+1],new Array(4)])assert.throws(()=>requireCapacity(v),/capacity/);
+ assert.throws(()=>requireCapacity([0,0,0,0],capacityLimits.map(v=>v+1)),/capacity/);
+});
+
+test('M14 D1 concrete routes retain both A and B, including stale observation',()=>{
+ const a=frame([genesis,allocation(1,'A')],[],[],['A retained']);
+ const b=frame([genesis,allocation(1,'A'),allocation(2,'B')],[],[],['A retained','B retained']);
+ const both={...b,privateRecords:[...b.privateRecords,a.capture,b.capture,'A stale observation']};
+ const settled={...b,privateRecords:['A retained','B retained','A stale observation']};
+ const alternative=frame([genesis,allocation(1,'A')],[],[],['x'.repeat(1000)]);
+ const routes=[{id:'A then B',frames:[b,both,settled]},{id:'A only',frames:[alternative]}];
+ const before=raw([a,routes]),p=capacityPlan(a,routes);
+ const expected=measureEvidence(both),other=measureEvidence(alternative);
+ assert.deepEqual(p.peak,expected.map((v,i)=>Math.max(v,other[i])));
+ assert.deepEqual(p.booking,p.peak.map((v,i)=>v-p.base[i]));
+ assert.deepEqual(p.branches[0].steps[1].remaining,expected.map((v,i)=>v-measureEvidence(b)[i]));
+ assert.deepEqual(p.branches[0].steps.at(-1).remaining,[0,0,0,0]);
+ assert.deepEqual(capacityPlan(a,routes,p.peak).peak,p.peak);
+ for(let i=0;i<4;i++)if(p.peak[i]>0)assert.throws(()=>capacityPlan(a,routes,p.peak.map((v,j)=>v-Number(i===j))),/capacity/);
+ assert.equal(raw([a,routes]),before);
+});
+
+test('M14 D1 missing routes or images fail closed; no inferred zero cost',()=>{
+ const a=frame();
+ for(const routes of [[],[null],[{id:'A',frames:[]}],[{id:'A',frames:[null]}],[{id:'A',frames:new Array(1)}],[{id:'A',frames:[a]},{id:'A',frames:[a]}]])assert.throws(()=>capacityPlan(a,routes),/capacity/);
+ for(const f of [{...a,log:undefined},{...a,capture:' {}'},{...a,privateRecords:[undefined]},{...a,privateRecords:new Array(1)}])assert.throws(()=>measureEvidence(f),/capacity/);
+});
+
+// Model frames are intentionally not native receipts. Each step is bound to
+// the exact preceding frontier and candidate bytes, not just its cost vector.
+function bookedFrame(events,log=[],privateRecords=[],objects=[]){
+ const frontier=['run',events.length-1,'f'+(events.length-1),events.length];
+ return {capture:raw({frontier,events,objects}),log:raw(log),privateRecords};
+}
+function bookedStep(before,intent,attempt,gate='g1',note=''){
+ const c=JSON.parse(before.capture),f=c.frontier;
+ const e=raw(['pwa-core','h1-mix-fixture-event',1,'run',f[3],f[2],'prepare',null,null,intent,[],null,attempt,note]);
+ const next=bookedFrame([...c.events,e],[...JSON.parse(before.log),note],[...before.privateRecords,note],c.objects);
+ return {binding:['run',intent,attempt,f[2],gate,'delta-'+attempt],frame:next};
+}
+function bookingFixture(){
+ const initial=bookedFrame([genesis]);
+ const a=bookedStep(initial,'A','a'),b=bookedStep(initial,'B','b');
+ const ab=bookedStep(a.frame,'B','b'),ba=bookedStep(b.frame,'A','a');
+ const stale=bookedStep(ab.frame,'A','stale','g2','é"\\'.repeat(100));
+ const deny=bookedStep(ab.frame,'A','deny','g2','denied');
+ return {initial,a,b,ab,ba,stale,deny,routes:[{id:'AB-stale',steps:[a,ab,stale]},{id:'AB-deny',steps:[a,ab,deny]},{id:'BA',steps:[b,ba]}]};
+}
+
+test('M14 D2a joint book preserves shared branches and exact stale-observe rest',()=>{
+ const {initial,a,ab,stale,routes}=bookingFixture(),book=createCapacityBook(initial,routes);
+ const start=book.snapshot();assert.deepEqual(start.live,['AB-stale','AB-deny','BA']);
+ const first=book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
+ assert.deepEqual(first.live,['AB-stale','AB-deny']);
+ const second=book.commit(book.prepare(ab.binding,ab.frame),ab.binding,a.frame);
+ assert.deepEqual(second.live,first.live);assert.ok(second.remaining[3]>0);
+ const end=book.commit(book.prepare(stale.binding,stale.frame),stale.binding,ab.frame);
+ assert.deepEqual(end.live,['AB-stale']);assert.deepEqual(end.remaining,[0,0,0,0]);
+ assert.equal(end.frame,raw(stale.frame));
+ assert.throws(()=>book.prepare(stale.binding,stale.frame),/capacity/);
+ const other=bookingFixture(),reverse=createCapacityBook(other.initial,other.routes);
+ reverse.commit(reverse.prepare(other.b.binding,other.b.frame),other.b.binding,other.initial);
+ assert.deepEqual(reverse.commit(reverse.prepare(other.ba.binding,other.ba.frame),other.ba.binding,other.b.frame).remaining,[0,0,0,0]);
+});
+
+test('M14 D2a preflight rejects short budget and unknown concrete candidate',()=>{
+ const {initial,a,routes}=bookingFixture(),book=createCapacityBook(initial,routes),before=book.snapshot();
+ assert.deepEqual(createCapacityBook(initial,routes,before.peak).snapshot().peak,before.peak);
+ for(let i=0;i<4;i++)if(before.peak[i]>0)assert.throws(()=>createCapacityBook(initial,routes,before.peak.map((v,j)=>v-Number(i===j))),/capacity/);
+ const changed={...a.frame,privateRecords:['different']};
+ assert.throws(()=>book.prepare(a.binding,changed),/capacity/);
+ assert.throws(()=>book.prepare([...a.binding.slice(0,5),'different delta'],a.frame),/capacity/);
+ assert.deepEqual(book.snapshot(),before);
+});
+
+test('M14 D2a stale recheck and competing tickets cannot advance the book',async()=>{
+ const {initial,a,b,routes}=bookingFixture(),book=createCapacityBook(initial,routes),before=book.snapshot();
+ const lost=book.prepare(a.binding,a.frame);
+ await Promise.resolve();
+ assert.throws(()=>book.commit(lost,[...a.binding.slice(0,4),'revoked',a.binding[5]],initial),/capacity/);
+ assert.throws(()=>book.commit(lost,a.binding,initial),/capacity/);
+ assert.deepEqual(book.snapshot(),before);
+ const foreign=book.prepare(a.binding,a.frame);
+ assert.throws(()=>book.commit(foreign,a.binding,{...initial,log:raw(['new evidence'])}),/capacity/);
+ const one=book.prepare(a.binding,a.frame),two=book.prepare(b.binding,b.frame);
+ const committed=book.commit(one,a.binding,initial);
+ assert.throws(()=>book.commit(two,b.binding,initial),/capacity/);
+ assert.deepEqual(book.snapshot(),committed);
+});
+
+test('M14 D2a malformed or pruning routes cannot enter a booking',()=>{
+ const {initial,a,ab,routes}=bookingFixture();
+ for(const frame of [{...ab.frame,log:'[]'},{...ab.frame,privateRecords:[]},initial]){
+  assert.throws(()=>createCapacityBook(initial,[{id:'bad',steps:[a,{...ab,frame}]}]),/capacity/);
+ }
+ assert.throws(()=>createCapacityBook(initial,[{id:'bad',steps:[{...a,binding:a.binding.map((x,i)=>i===3?'wrong':x)}]}]),/capacity/);
+ assert.throws(()=>createCapacityBook(initial,[...routes,routes[0]]),/capacity/);
+});
+
+test('M14 D2b actual fixture inspect preflight rejects one byte shortage before allocation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let f,enabled=false,short=true,prepared;
+ const frameOf=capture=>({capture,log:'[]',privateRecords:[f.h.prefix()]});
+ const beforeReserve=candidate=>{
+  if(!enabled)return;
+  const initial=frameOf(f.h.snapshot()),frame=frameOf(candidate),c=JSON.parse(candidate),e=JSON.parse(c.events.at(-1));
+  assert.equal(e[11],'inspect');
+  // The host supplies the exact allocation candidate, not an estimate.
+  // This is a Node inspection-only probe; gate/delta labels are synthetic.
+  const binding=[e[3],e[9],e[12],e[5],'fixture-gate','inspect-only'];
+  const routes=[{id:'inspect',steps:[{binding,frame}]}];
+  const peak=createCapacityBook(initial,routes).snapshot().peak;
+  const limits=peak.map((v,i)=>v-Number(short&&i===3));
+  const book=createCapacityBook(initial,routes,limits);
+  prepared={book,initial,frame,binding,ticket:book.prepare(binding,frame)};
+ };
+ f=await fixture(undefined,{environment:{beforeReserve}});
+ const id=crypto.randomUUID();
+ await f.reserve(1,id,[[id,'intent',[null,0]]]);
+ const original=f.h.snapshot(),db=raw([f.reg(),...f.db]),prefix=f.h.prefix();
+ const inspect=()=>f.reserve(1,id,[[crypto.randomUUID(),'temporary-inspect',[null,0]]],'inspect');
+ enabled=true;
+ await assert.rejects(inspect(),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.prefix(),prefix);assert.equal(raw([f.reg(),...f.db]),db);
+ assert.equal(prepared,undefined);
+ short=false;await inspect();
+ const proof=await f.h.verify(f.h.snapshot());
+ assert.equal(proof.eventCount,JSON.parse(original).events.length+1);
+ assert.equal(f.h.snapshot(),prepared.frame.capture);
+ // The actual host append has already happened; this comparison is not
+ // an atomic publication of the host ledger and the capacity book.
+ const end=prepared.book.commit(prepared.ticket,prepared.binding,prepared.initial);
+ assert.deepEqual(end.remaining,[0,0,0,0]);assert.equal(raw([f.reg(),...f.db]),db);
+});
+
+// D3a is deliberately Node-only. The ordinary native fixture is unchanged.
+for(const outcome of ['not-dispatched','abort','complete'])test('M14 D3a exact closed group admission '+outcome,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let booked;
+ const f=await fixture(undefined,null,peak=>{booked=[...peak];return peak;});
+ const before=f.h.snapshot(),registry=raw(f.reg()),db=raw([...f.db]);
+ const op=f.operation(1),proof=await op.run('admission',0,outcome);
+ const end=f.h.capacityStatus(),events=JSON.parse(f.h.snapshot()).events.map(JSON.parse);
+ assert.equal(JSON.parse(end.frame).capture,f.h.snapshot());
+ assert.deepEqual(end.live,[outcome]);assert.deepEqual(end.remaining,[0,0,0,0]);
+ assert.ok(end.current.every((v,i)=>v<=booked[i]));
+ assert.deepEqual(events.slice(0,1),JSON.parse(before).events.map(JSON.parse));
+ assert.deepEqual(events.slice(1).map(e=>e[6]),outcome==='not-dispatched'?
+  ['allocate','prepare','approve','observe']:['allocate','prepare','approve','dispatch','observe']);
+ assert.equal(events.at(-1)[13][1],outcome);
+ assert.equal(proof.eventCount,events.length);assert.equal((await f.h.verify(f.h.snapshot())).eventCount,events.length);
+ assert.equal(raw([...f.db]),db);
+ if(outcome==='complete')assert.notEqual(raw(f.reg()),registry);else assert.equal(raw(f.reg()),registry);
+ const stopped=f.h.snapshot();
+ await assert.rejects(op.run('stage'),/capacity/);
+ assert.equal(f.h.snapshot(),stopped);
+});
+
+test('M14 D3a all four joint peak shortages refuse before allocation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ for(let dimension=0;dimension<4;dimension++){
+  let short=true,peak;
+  const f=await fixture(undefined,null,p=>{peak=p;return p.map((v,i)=>v-Number(short&&i===dimension));});
+  const original=f.h.snapshot(),prefix=f.h.prefix(),db=raw([f.reg(),...f.db]),op=f.operation(1);
+  await assert.rejects(op.run('admission'),/MIX capacity/);
+  assert.ok(peak[dimension]>0);
+  assert.equal(f.h.snapshot(),original);assert.equal(f.h.prefix(),prefix);
+  assert.equal(f.h.capacityStatus(),null);assert.equal(raw([f.reg(),...f.db]),db);
+  short=false;await op.run('admission',0,'not-dispatched');
+  assert.equal(f.h.capacityStatus().remaining[dimension],0);
+  assert.equal(raw([f.reg(),...f.db]),db);
+ }
+});
+
+test('M14 D3a unbooked routes and altered readback cannot advance private book',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,p=>p),original=f.h.snapshot(),db=raw([f.reg(),...f.db]);
+ await assert.rejects(f.operation(0).run('admission'),/capacity/);
+ const op=f.operation(1);
+ await assert.rejects(op.run('admission',0,'unknown'),/capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.capacityStatus(),null);
+ const q=await op.plan('admission');
+ const allocated=f.h.snapshot(),booked=f.h.capacityStatus();
+ assert.deepEqual(booked.live,['not-dispatched','abort','complete']);
+ assert.equal(JSON.parse(booked.frame).capture,allocated);
+ assert.ok(booked.remaining[1]>0);
+ await assert.rejects(op.execute(q,'unknown'),/capacity/);
+ assert.equal(f.h.snapshot(),allocated);assert.deepEqual(f.h.capacityStatus(),booked);
+ await assert.rejects(op.execute(q,'complete',()=>[null,null,null]));
+ const capture=f.h.snapshot(),book=f.h.capacityStatus(),events=JSON.parse(capture).events.map(JSON.parse);
+ assert.equal(events.at(-1)[6],'dispatch');
+ assert.equal(JSON.parse(book.frame).capture,capture);
+ assert.deepEqual(book.live,['abort','complete']);assert.ok(book.remaining[1]>0);
+ assert.equal(raw([f.reg(),...f.db]),db);
+});
+
+test('M14 D3a missing bound is not an implicit full budget',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,()=>undefined),original=f.h.snapshot(),db=raw([f.reg(),...f.db]);
+ await assert.rejects(f.operation(1).run('admission'),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.equal(f.h.capacityStatus(),null);
+ assert.equal(raw([f.reg(),...f.db]),db);
+});
+
+test('M14 D3b settled booking evidence remains charged during later books',()=>{
+ const {initial,a,ab,routes}=bookingFixture(),book=createCapacityBook(initial,[{id:'one',steps:[a]}]);
+ assert.throws(()=>book.seal(),/capacity/);
+ book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
+ const archive=book.seal(),next=createCapacityBook(a.frame,[{id:'two',steps:[ab]}],undefined,archive);
+ assert.deepEqual(next.evidence().slice(0,archive.length),archive);
+ const noArchive=createCapacityBook(a.frame,[{id:'two',steps:[ab]}]);
+ assert.ok(next.snapshot().peak[3]>noArchive.snapshot().peak[3]);
+ assert.throws(()=>createCapacityBook(a.frame,[{id:'two',steps:[ab]}],noArchive.snapshot().peak,archive),/capacity/);
+ assert.equal(archive.length,2);
+ assert.equal(routes.length,3);
+});
+
+test('M14 D3b complete two-vault group with retained per-transition books',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let count=0;
+ const f=await fixture(undefined,null,p=>{count++;return p;},true),op=f.operation(1);
+ const steps=[['admission'],['stage',0],['stage-ack',0],['stage',1],['stage-ack',1],['enter-committing'],
+  ['promote',0],['commit-ack',0],['domain-ack',0],['promote',1],['commit-ack',1],['domain-ack',1],['complete'],['finalize']];
+ for(let i=0;i<2;i++)for(let n=0;n<2;n++)steps.push(['record-delete-intent',i],['remove-artifact',i],['acknowledge-deletion',i]);
+ steps.push(['retire']);
+ let archived=[];
+ for(const [step,i] of steps){
+  await op.run(step,i);
+  const status=f.h.capacityStatus(),evidence=f.h.capacityEvidence();
+  assert.equal(JSON.parse(status.frame).capture,f.h.snapshot());
+  assert.deepEqual(status.live,['complete']);assert.deepEqual(status.remaining,[0,0,0,0]);
+  assert.deepEqual(evidence.slice(0,archived.length),archived);
+  assert.equal(evidence.length,archived.length+2);archived=evidence;
+ }
+ assert.equal(count,27);assert.equal(archived.length,54);
+ const proof=await f.h.verify(f.h.snapshot());
+ assert.equal(proof.eventCount,JSON.parse(f.h.snapshot()).events.length);
+ assert.equal(f.reg().journal.length,0);assert.equal(f.reg()['unresolved-index'].length,0);
+ assert.equal(f.reg()['completion-witness'].length,1);
+ for(const d of f.profiles[1].domains){const v=f.db.get(d.vaultId);assert.equal(v['staged-candidate'].length,0);assert.equal(v.receipt.length,0);}
+});
+
+for(const [step,i] of [['stage',0],['stage-ack',0]])test('M14 D3b shortage keeps prior book and DB '+step,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ let short=false;
+ const f=await fixture(undefined,null,p=>p.map((v,j)=>v-Number(short&&j===3)),true),op=f.operation(1);
+ await op.run('admission');
+ if(step==='stage-ack')await op.run('stage',0);
+ const original=f.h.snapshot(),old=f.h.capacityEvidence(),status=f.h.capacityStatus(),db=raw([f.reg(),...f.db]);
+ short=true;
+ await assert.rejects(op.run(step,i),/MIX capacity/);
+ assert.equal(f.h.snapshot(),original);assert.deepEqual(f.h.capacityEvidence(),old);
+ assert.deepEqual(f.h.capacityStatus(),status);assert.equal(raw([f.reg(),...f.db]),db);
+ // Re-run the same legal stage with sufficient bound; no failed allocation
+ // was published. This is a new explicit fixture call, not a mutator retry.
+ short=false;await op.run(step,i);
+ assert.deepEqual(f.h.capacityEvidence().slice(0,old.length),old);
+});
+
+for(const outcome of ['not-dispatched','abort'])test('M14 D3b physical stage '+outcome+' retains evidence and blocks continuation',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(undefined,null,p=>p,true),op=f.operation(1);
+ await op.run('admission');const db=raw([f.reg(),...f.db]),old=f.h.capacityEvidence();
+ await op.run('stage',0,outcome);
+ assert.equal(raw([f.reg(),...f.db]),db);
+ const before=f.h.snapshot(),evidence=f.h.capacityEvidence();
+ assert.deepEqual(f.h.capacityStatus().live,[outcome]);assert.deepEqual(evidence.slice(0,old.length),old);
+ await assert.rejects(op.run('stage-ack',0));
+ assert.equal(f.h.snapshot(),before);assert.deepEqual(f.h.capacityEvidence(),evidence);
+});
+
+async function mixedFixture(bound=p=>p){
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ return fixture(undefined,null,bound,'mixed');
+}
+for(const [mode,changed,count] of [['group1',true,16],['changed',true,14],['unchanged',false,6],
+ ['prepared',true,3],['prepared-empty',false,3],['ahead',true,7],['staged',true,8]]){
+ test('M14 D3c closed Node path '+mode,async()=>{
+  const f=await mixedFixture(),op=f.operation(0,changed,mode!=='group1');
+  if(['group1','changed','unchanged'].includes(mode))await op.complete();
+  else{
+   await op.run('admission');
+   const stage=['ahead','staged'].includes(mode);
+   if(stage)await op.run('stage');
+   if(mode==='staged')await op.run('stage-ack');
+   await op.run('abandon-register');
+   if(stage)for(const step of ['abandon-delete-intent','abandon-remove-stage','abandon-ack'])await op.run(step);
+   await op.run('abandon-retire');
+  }
+  const c=JSON.parse(f.h.snapshot());
+  await f.h.verify(f.h.snapshot());
+  assert.equal(f.h.capacityEvidence().length,2*count);
+  assert.equal(c.checks.length,mode==='group1'?0:3*count);
+  assert.equal(f.reg()['unresolved-index'].length,0);
+  assert.equal(JSON.parse(f.h.capacityStatus().frame).capture,f.h.snapshot());
+ });
+}
+
+for(const changed of [true,false])test('M14 C independent dispatch and phase '+changed,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),op=f.operation(0,changed),{h}=f;
+ const diagnose=()=>h.diagnoseSource(op.id,h.snapshot());
+ await op.run('admission');
+ if(changed){await op.run('stage');await op.run('stage-ack');}
+ assert.deepEqual((await diagnose()).first,{dispatch:null,incomplete:null,phase:null});
+ const before=h.snapshot();
+ await op.run('enter-committing',0,'abort');
+ const dispatch=JSON.parse(h.snapshot()).events.length-2;
+ assert.deepEqual((await diagnose()).first,{dispatch,incomplete:null,phase:null});
+ assert.deepEqual((await h.diagnoseSource(op.id,before)).first,
+  {dispatch,incomplete:JSON.parse(before).events.length,phase:null});
+ const other=await fixture(),x=other.operation(0,changed);
+ await x.begin();
+ const original=other.h.snapshot(),last=JSON.parse(original).events.length-1;
+ for(const key of ['markerDrift','publication']){
+  const old=other.control[key];other.control[key]=true;
+  const r=await other.h.diagnoseSource(x.id,original);
+  assert.deepEqual(r.first,{dispatch:last-1,incomplete:last,phase:last});
+  other.control[key]=old;
+ }
+ assert.equal(other.h.snapshot(),original);
+ assert.equal((await other.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+});
+
+for(const outcome of ['not-dispatched','abort','unknown'])test('M14 D3c source stop '+outcome,async()=>{
+ const f=await mixedFixture(),x=f.operation(),db=raw([f.reg(),...f.db]);
+ await x.run('admission',0,outcome);
+ assert.deepEqual(f.h.capacityStatus().live,[outcome]);
+ assert.equal(raw([f.reg(),...f.db]),db);
+ const before=f.h.snapshot();
+ await assert.rejects(x.run('stage'));
+ assert.equal(f.h.snapshot(),before);
+});
+
+test('M14 D3c cancellation preflight preserves previous book on missing proof or byte shortage',async()=>{
+ let short=false;
+ const f=await mixedFixture(p=>p.map((v,i)=>v-Number(short&&i===3))),x=f.operation();
+ await x.run('admission');
+ const before=f.h.snapshot(),book=f.h.capacityEvidence(),db=raw([f.reg(),...f.db]);
+ for(const key of ['badCopy','badProof','markerDrift','publication',null]){
+  const old=f.control[key];
+  if(key)f.control[key]=true;else short=true;
+  await assert.rejects(x.run('abandon-register'));
+  if(key)f.control[key]=old;
+  assert.equal(f.h.snapshot(),before);
+  assert.deepEqual(f.h.capacityEvidence(),book);
+  assert.equal(raw([f.reg(),...f.db]),db);
+ }
+ short=false;
+ await x.run('abandon-register');
+});
+
+test('M14 inventory keeps native results separate from Node bookings',async()=>{
+ const {pendingNativeCases}=await import('./h1/mix-r3.mjs');
+ const keys=new Set();
+ for await(const row of pendingNativeCases()){
+  assert.equal(row.status,'NOT RUN');
+  assert.equal(row.evidence,null);
+  assert.equal(keys.has(row.key),false);
+  keys.add(row.key);
+ }
+ assert.equal(keys.size,3234);
+});
+
+for(const changed of [true,false])test('M14 C original survives substituted evidence '+changed,async()=>{
+ const f=await mixedFixture(),x=f.operation(0,changed);
+ await x.begin();
+ await x.run('promote',0,'abort');
+ const original=f.h.snapshot(),c=JSON.parse(original),events=c.events.map(JSON.parse);
+ const dispatch=events.findIndex(e=>e[6]==='dispatch'&&e[11]==='enter-committing');
+ for(const field of ['approve','dispatch','observe']){
+  const i=events.findIndex(e=>e[6]===field);
+  const copy=structuredClone(c);
+  copy.events[i]=copy.events.at(-1);
+  const r=await f.h.diagnoseSource(x.id,raw(copy));
+  assert.deepEqual(r.first,{dispatch,incomplete:i,phase:dispatch+1});
+ }
+ const copy=structuredClone(c);
+ copy.checks.shift();
+ assert.equal((await f.h.diagnoseSource(x.id,raw(copy))).first.incomplete,2);
+ assert.equal((await f.h.diagnoseSource('foreign',original)).forbiddenDispatch,null);
+ assert.equal(f.h.snapshot(),original);
+ assert.equal((await f.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+});
+
+for(const step of ['admission','abandon-register','stage'])test('M14-01 atomic installation '+step,async()=>{
+ for(const when of ['before','hook','await','after']){
+  const f=await mixedFixture(),x=f.operation();
+  if(step!=='admission')await x.run('admission');
+  const q=await x.plan(step),snapshot=()=>raw([f.reg(),...f.db,x.current()]);
+  const before=snapshot(),archive=f.h.capacityEvidence().slice(0,-2);
+  const mutate=()=>{
+   if(q.local)q.image['staged-candidate']=[];
+   else q.registry['unresolved-index']=[];
+  };
+  if(when==='before')mutate();
+  if(when==='after'){
+   await x.execute(q);
+   const installed=snapshot();
+   mutate();q.delta.length=0;q.next=null;
+   assert.equal(snapshot(),installed);
+   assert.equal(f.reg()['unresolved-index'].length,1);
+   if(q.local)assert.equal(f.db.get(q.target)['staged-candidate'].length,1);
+   await f.h.verify(f.h.snapshot());
+  }else{
+   await assert.rejects(x.execute(q,'complete',async v=>{
+    if(when==='await')await Promise.resolve();
+    mutate();return v;
+   }),/prestate/);
+   assert.equal(snapshot(),before);
+   const events=JSON.parse(f.h.snapshot()).events.map(JSON.parse);
+   if(when!=='before'){
+    assert.equal(events.at(-1)[6],'dispatch');
+    assert.deepEqual(f.h.capacityStatus().live,['abort','complete','unknown']);
+    await assert.rejects(x.run('stage'));
+    assert.equal(snapshot(),before);
+   }
+  }
+  assert.deepEqual(f.h.capacityEvidence().slice(0,archive.length),archive);
+ }
+});
+
+for(const changed of [true,false])test('M14-02 current source evidence '+changed,async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),x=f.operation(0,changed);
+ await x.run('admission');
+ const original=f.h.snapshot(),diagnose=()=>f.h.diagnoseSource(x.id,original);
+ for(const [key,gap] of Object.entries({badCopy:'copy',badProof:'proof',revoked:'owner',gateLost:'gate',
+  missingProof:'proof',missingOriginal:'original',missingInventory:'inventory',markerDrift:'marker'})){
+  f.control[key]=true;
+  const r=await diagnose();
+  assert.equal(r.incompleteEvidence,true);
+  assert.equal(r.first.incomplete,5);
+  assert.ok(r.currentGaps.includes(gap));
+  assert.equal(r.forbiddenDispatch,null);
+  f.control[key]=false;
+  assert.equal((await diagnose()).incompleteEvidence,false);
+ }
+ f.control.publication='published';
+ assert.equal((await diagnose()).publicationBlocked,true);
+ f.control.publication='positively-none';
+ assert.equal((await diagnose()).publicationBlocked,false);
+ assert.equal(f.h.snapshot(),original);
+ await x.run('abandon-register');
+});
+test('M14-02 independent dispatch survives inventory drift and disjoint B',async()=>{
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const f=await fixture(),x=f.operation(0,false);
+ await x.begin();
+ const i=JSON.parse(f.h.snapshot()).events.length-2;
+ await f.operation(2).run('admission');
+ const original=f.h.snapshot();
+ assert.equal((await f.h.diagnoseSource(x.id,original)).incompleteEvidence,false);
+ f.reg()['unresolved-index'].pop();
+ const r=await f.h.diagnoseSource(x.id,original);
+ assert.ok(r.currentGaps.includes('inventory'));
+ assert.equal(r.first.dispatch,i);
+ assert.equal(r.first.phase,i+1);
+ assert.equal(r.forbiddenDispatch,true);
+});
+
+test('M14 B table only, both orders and fresh inspection across every planned position',async()=>{
+ const {positions}=await import('./h1/mix-r2.mjs');
+ const {sourcePaths}=await import('./browser-h1/mix-native.mjs');
+ const {continuationCell:cell}=await import('./h1/mix-r3.mjs');
+ let count=0;
+ for(const {mode,phase} of positions(sourcePaths)){
+  const kind=mode.startsWith('group')?'group':'source';
+  for(const result of ['blocked','prior','successor']){
+   const base={kind,step:phase,result,classified:'F',current:'F',inspected:'F'};
+   const a={...base,side:'A',next:{kind,step:phase==='stage'?'stage-ack':'commit-ack'}};
+   const b={...base,side:'B',next:{kind:'group',step:'stage'}};
+   const expected=kind==='group'&&result==='successor'?({stage:'S',promote:'K'}[phase]??null):null;
+   assert.equal(cell(a),expected);
+   assert.equal(cell(b),result==='blocked'?null:'L');
+   assert.equal(cell({...a,current:'B',inspected:'B'}),null);
+   assert.equal(cell({...b,current:'A'}),null);
+   assert.equal(cell({...b,current:'A',inspected:'A'}),result==='blocked'?null:'L');
+   for(const step of ['admission','source-ack','abandon-register','resolve-readback','other'])
+    assert.equal(cell({...b,next:{kind:'source',step}}),null);
+   assert.equal(cell({...a,next:{kind,step:'promote'}}),null);
+   count++;
+  }
+ }
+ assert.equal(count,231);
+});
+
+test('M14-01 delta, journal, prestate and await drift cannot be installed',async()=>{
+ for(const fault of ['delta','journal','prestate','pending','intact']){
+  const f=await mixedFixture(),x=f.operation(),q=await x.plan('admission');
+  const before=f.h.snapshot();
+  if(fault==='delta')q.delta[0][3]='[]';
+  if(fault==='journal')q.next='[]';
+  if(fault==='prestate')f.reg()['unresolved-index'].push(['foreign','drift']);
+  const run=x.execute(q);
+  if(fault==='pending')q.registry['source-intent'].length=0;
+  if(fault==='intact'){
+   await run;
+   assert.equal(f.reg()['source-intent'][0][1],x.current());
+  }else{
+   await assert.rejects(run,/prestate/);
+   assert.equal(f.h.snapshot(),before);
+   assert.equal(x.current(),null);
+   assert.equal(f.reg()['source-intent'].length,0);
+  }
+ }
+});
+
+test('M14-01 proof loss after plan and after dispatch preserves charged bytes',async()=>{
+ const f=await mixedFixture(),x=f.operation();
+ await x.run('admission');
+ const q=await x.plan('abandon-register'),allocated=f.h.snapshot(),old=f.h.capacityEvidence();
+ f.control.badProof=true;
+ await assert.rejects(x.execute(q));
+ assert.equal(f.h.snapshot(),allocated);
+ assert.deepEqual(f.h.capacityEvidence(),old);
+ f.control.badProof=false;
+ await x.execute(q);
+ assert.deepEqual(f.h.capacityEvidence().slice(0,-2),old.slice(0,-2));
+ const status=f.h.capacityStatus(),frame=JSON.parse(status.frame);
+ assert.equal(status.current[3],Buffer.byteLength(frame.capture)+Buffer.byteLength(frame.log)+
+  Buffer.byteLength(raw([...frame.privateRecords,...f.h.capacityEvidence()])));
+ const g=await mixedFixture(),y=g.operation();
+ await y.run('admission');
+ const db=raw([...g.db]),stage=await y.plan('stage');
+ await assert.rejects(y.execute(stage,'complete',v=>{g.control.markerDrift=true;return v;}));
+ assert.equal(JSON.parse(JSON.parse(g.h.snapshot()).events.at(-1))[6],'dispatch');
+ assert.equal(raw([...g.db]),db);
+ assert.deepEqual(g.h.capacityStatus().live,['abort','complete','unknown']);
+ g.control.markerDrift=false;
+ await assert.rejects(y.run('stage'));
+});
+
+test('M14 supplemental controls retain unknown observations separately',async()=>{
+ const {pendingControls}=await import('./h1/mix-r3.mjs');
+ const keys=new Set();
+ for await(const row of pendingControls()){
+  assert.equal(row.status,'NOT RUN');
+  assert.equal(row.measuredWrites,null);
+  assert.equal(row.positiveAbsence,null);
+  assert.equal(keys.has(row.key),false);
+  keys.add(row.key);
+ }
+ assert.equal(keys.size,77*3*39);
+});
+
+test('M14 D4 settlement ledger prices all ten frames and freezes on underestimation',async()=>{
+ const {investigationBook}=await import('./h1/mix-r3.mjs');
+ const {capture,log}=frame([genesis,allocation(1,'id')],[['a',raw('é😀')]],[['native','\\\"']]);
+ const stages=['reserved','ticket','barrier','A1','B1','A2','B2','candidate','audit','published'];
+ const records=stages.map((s,i)=>[raw([s,'é😀\\\"'.repeat(i===8?200:i)])]);
+ const run=book=>{
+  for(const [i,name] of stages.entries()){
+   const cost=book.charge(name,capture,log,records[i]);
+   assert.equal(cost[3],Buffer.byteLength(capture)+Buffer.byteLength(log)+Buffer.byteLength(raw([...records[i],book.ledger()])));
+  }
+  assert.equal(book.snapshot().complete,true);
+  return book.snapshot().peak;
+ };
+ const peak=run(investigationBook());
+ assert.deepEqual(run(investigationBook(peak)),peak);
+ for(const mask of [1,2,4,8,15]){
+  const book=investigationBook(peak.map((x,i)=>x-Number(!!(mask&(1<<i)))));
+  assert.throws(()=>run(book),/capacity/);
+  const old=book.ledger();
+  assert.equal(book.snapshot().failed,true);
+  assert.throws(()=>book.charge(stages[book.snapshot().count],capture,log,[]),/capacity/);
+  assert.equal(book.ledger(),old);
+ }
+});
