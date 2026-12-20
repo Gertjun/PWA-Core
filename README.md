@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 20 december 2026 — [Opdrachtgeversbesluit O1–O4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7891977188) na de [onafhankelijke M14-R4-beoordeling](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7891877055) (alle tien JSONL-hashes gereproduceerd, MIX NO-GO). De begrensde herstelroute O2 is normatief geregistreerd in [§95.2.7](docs/H1-GROUP-CONTRACT.md#9527-opdrachtgeversbesluit-o1o4--normatieve-registratie-o2), alleen als documentatie. CI [50613691996](https://github.com/Gertjun/PWA-Core/actions/runs/50613691996) op e8d77f61: 1142 Node groen. M14-R5 is nog niet gestart. F2, H1-R01, R08 en R09 blijven open.
+
 - 18 december 2026 — [M14-heronderzoek](docs/H1-MIX-MATRIX.md#cyclus-14--private-controle-en-kosten-van-heronderzoek) lokaal getoetst op private bewijsvelden, tien kostenmetingen en diagnose na classificatie. [Vorige CI](https://github.com/Gertjun/PWA-Core/actions/runs/50244368951) 1135 Node groen, offlineproef FAIL. Gezamenlijke capaciteit, vervolgbevoegdheid, matrix en onafhankelijke beoordeling open. F2 open, MIX NO-GO.
 
 - [G-MIX-MATRIX-R2](docs/H1-MIX-MATRIX.md#cyclus-13) verwerkt [Work](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7716717556) met synthetische historie-, inventaris- en reserveringsproeven. T01 en T06 behouden technisch PASS binnen scope. Nieuwe herstelcontracten zijn uitsluitend ontwerp. Integrale acceptatie blijft NOT RUN.
