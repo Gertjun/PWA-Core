@@ -237,7 +237,7 @@ export async function* pendingControls(){
 // Account for the entire fixed-width book, including still unused slots.
 const readStages=['reserved','ticket','barrier','A1','B1','A2','B2','candidate','audit','published'];
 const counters=v=>vector(v).map(x=>String(x).padStart(9,'0'));
-export function investigationBook(limit=capacityLimits){
+export function investigationBook(limit=capacityLimits,observe){
  const bound=requireCapacity(limit);
  const empty=counters([0,0,0,0]);
  let index=0,peak=[0,0,0,0],failed=false;
@@ -257,6 +257,9 @@ export function investigationBook(limit=capacityLimits){
    const bytes=encoder.encode(capture).length+encoder.encode(log).length+
     encoder.encode(raw([...records,after])).length;
    if(current[3]!==bytes)fail();
+   // Observe actual slots at the charge boundary, independent of the
+   // caller's source list. This does not discover unsubmitted evidence.
+   if(observe)observe(name,capture,log,[...records,after],current);
    peak=maximum(peak,current);
    index++;
    return current;

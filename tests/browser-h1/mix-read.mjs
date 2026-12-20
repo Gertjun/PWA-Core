@@ -129,12 +129,61 @@ export function continuation(subject,frontier,scan){
  append('prepare',[attempt,link,subject.frontier,a,b]);
  const prepare=last;
  append('approve',[last,attempt,link,session,'read-only','allow']);
+ if(scan===null){
+  append('observe',[last,attempt,link,session,'unproved',null,null,null]);
+  append('resolve',[last,attempt,link,session,a,b,'blocked']);
+  return {prepare,bytes:raw({events,objects:[...objects],frontier:[run,count+3,last,count+4]})};
+ }
  const [image,other]=JSON.parse(scan);
  append('observe',[last,attempt,link,session,'settled',retain(image.registry),
   vs.map(v=>[v,retain(image[physicalVaultName(v)])]),retain(other)]);
  const result=raw(other)!==foreign?'blocked':raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
  append('resolve',[last,attempt,link,session,a,b,result]);
  return {prepare,bytes:raw({events,objects:[...objects],frontier:[run,count+3,last,count+4]})};
+}
+
+// Structural counterprobes only. The two extra attempts are hypothetical,
+// never issued tickets or submitted for publication.
+export function probeBlockedHistory(original,old,blocked){
+ const records=[[old,blocked]];
+ let frontier=JSON.parse(blocked).frontier;
+ for(let i=0;i<2;i++){
+  const subject={...old,session:randomUUID(),read:randomUUID()};
+  const {prepare,bytes}=continuation(subject,frontier,null);
+  records.push([{...subject,prepare},bytes]);
+  frontier=JSON.parse(bytes).frontier;
+ }
+ const verify=rows=>{
+  let f=JSON.parse(original).frontier;
+  const ids=new Set();
+  for(const [subject,bytes] of rows){
+   const {session,read,prepare}=subject;
+   assert.deepEqual(subject,{...old,session,read,prepare});
+   for(const id of [session,read]){
+    assert.match(id,uuid);
+    assert(!ids.has(id));
+    ids.add(id);
+   }
+   assert.equal(verifyEvents(bytes,subject,null,f),'blocked');
+   f=JSON.parse(bytes).frontier;
+  }
+  assert.deepEqual(f,frontier);
+ };
+ verify(records);
+ for(const i of records.keys()){
+  const copy=records.slice();
+  copy.splice(i,1);
+  assert.throws(()=>verify(copy),assert.AssertionError);
+  for(let j=0;j<4;j++){
+   const changed=structuredClone(records),q=JSON.parse(changed[i][1]);
+   q.events.splice(j,1);
+   changed[i][1]=raw(q);
+   assert.throws(()=>verify(changed),assert.AssertionError);
+  }
+ }
+ assert.throws(()=>verify([records[0],records[2],records[1]]),assert.AssertionError);
+ assert.throws(()=>verify([...records,records[2]]),assert.AssertionError);
+ verify(records);
 }
 
 // Independent reconstruction against the actual retained first quartet.

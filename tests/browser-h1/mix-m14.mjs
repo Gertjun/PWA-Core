@@ -3,24 +3,110 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {positions} from '../h1/mix-r2.mjs';
-import {pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
+import {requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
 import {controller,sourcePaths} from './mix-native.mjs';
 
 const emit=x=>console.log(JSON.stringify(x));
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const origin='http://localhost/';
+const order=process.env.M14_ORDER;
+if(order)assert(['AB','BA','stale'].includes(order));
+function sampledRoute(rows){
+ const peak=[0,0,0,0];
+ for(const row of rows.slice().reverse()){
+  row.used.forEach((v,k)=>peak[k]=Math.max(v,peak[k]));
+  row.remaining=row.used.map((v,k)=>peak[k]-v);
+ }
+ requireCapacity(peak,peak);
+ for(const mask of [1,2,4,8,15]){
+  const short=peak.map((v,k)=>v-Number(!!(mask&(1<<k))));
+  assert.throws(()=>requireCapacity(peak,short),/capacity/);
+ }
+ return {peak,rows};
+}
 const cases=[...positions(sourcePaths)];
 assert.equal(cases.length,77);
-if(process.argv.includes('--plan')){
+if(process.argv.includes('--plan')||process.argv.includes('--join')){
+ const index=new Map(),joined=process.argv.includes('--join');
+ if(joined){
+  const file=await readFile(process.argv[process.argv.indexOf('--join')+1],'utf8');
+  const expected=[];
+  for(const {id} of cases)for(const terminal of ['abort','complete']){
+   const outcome=terminal==='abort'?'abort':'loss';
+   for(const suffix of [outcome+'/intact',outcome+'/own',outcome+'/foreign-index/missing','unproved/intact'])
+    expected.push([id+'/'+suffix,terminal]);
+  }
+  assert.equal(file.split('\n').length,617);
+  assert(file.endsWith('\n'));
+  let n=0;
+  for(const line of file.trimEnd().split('\n')){
+   const r=JSON.parse(line);
+   assert.deepEqual([r.key,r.terminal],expected[n++]);
+   assert.equal(JSON.stringify(r),line);
+   assert(!('browser' in r)&&!('order' in r));
+   assert.equal(r.partial,'PASS');
+   assert.equal(r.final,r.baseline);
+   assert.equal(r.recoveryWrites,0);
+   assert.equal(r.recoveryDispatches,0);
+   const rows=index.get(r.key)??[];
+   assert(!rows.some(x=>x.terminal===r.terminal));
+   rows.push(r);
+   index.set(r.key,rows);
+  }
+  assert.equal(n,616);
+  assert.equal(index.size,539);
+  for(const path of process.argv.slice(process.argv.indexOf('--join')+2)){
+   const phases=(await readFile(path,'utf8')).trimEnd().split('\n').map(JSON.parse);
+   const counts=new Map();
+   for(const r of phases){
+    if(r.reachability==='N/A'){
+     assert(cases.some(p=>p.id===r.id&&p.phase==='admission'));
+     assert(['AB','stale'].includes(r.order));
+     continue;
+    }
+    const rows=index.get(r.key);
+    assert(rows&&['AB','BA','stale'].includes(r.order));
+    assert(!rows.some(x=>x.order===r.order&&x.terminal===r.terminal));
+    const base=rows.find(x=>!x.order&&x.terminal===r.terminal);
+    for(const k of ['partial','first','settlement','recoveryWrites','recoveryDispatches'])
+     assert.equal(r[k],base[k]);
+    assert.equal(r.baseline,r.final);
+    assert.equal(r.resolveEvent,r.targetEvent+4);
+    assert.equal(r.firstDeviation,r.first==='blocked'?r.resolveEvent:null);
+    assert.equal(r.stale.length,Number(r.order==='stale'));
+    const group=r.key.split('/')[0]+'/'+r.order;
+    counts.set(group,(counts.get(group)??0)+1);
+    rows.push(r);
+   }
+   for(const count of counts.values())assert.equal(count,8);
+  }
+ }
  const keys=new Set();
  for(const generate of [pendingNativeCases,pendingControls]){
   for await(const row of generate()){
    assert(!keys.has(row.key));
    keys.add(row.key);
+   if(joined){
+    const source=!row.id.startsWith('group');
+    const evidence=index.get(row.key)??[];
+    index.delete(row.key);
+    const recovery=source?'gap: writer lost, reader cannot prove current A authority':'N/A: group, no source diagnosis';
+    row.diagnosis={owner:recovery,gate:recovery};
+    row.partial=evidence.map(r=>({
+     order:r.order??'base',terminal:r.terminal,reachability:'executed',originalDB:true,
+     firstFailure:r.first==='blocked'?'resolve: blocked':null,eventNumber:r.firstDeviation??null,
+     dispatchEvent:r.targetEvent??null,sampledPeak:r.capacity?.peak??null,
+     intactControl:row.id+'/'+(r.terminal==='abort'?'abort':'loss')+'/intact',
+     dbDiff:{target:r.delta,intervention:r.intervention,recovery:[]},
+     dispatches:r.dispatches,measuredWrites:r.writes.length,recoveryWrites:r.recoveryWrites,
+     evidence:hash(r)
+    }));
+   }
    emit(row);
   }
   assert.equal(keys.size,generate===pendingNativeCases?3234:12243);
  }
+ assert.equal(index.size,0);
 }else{
  await run();
 }
@@ -57,13 +143,26 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    }
   });
   const owner=mode==='group2'?1:2;
-  const windows=[];
-  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))));
+  const windows=[],samples=[];
+  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))),order?row=>samples.push(row):null);
   const seed=requests.length;
   assert.equal(seed,3);
   const a=h.operation(owner,!mode.startsWith('unchanged'),!mode.startsWith('group')),b=h.operation(3-owner);
-  await b.run('admission');
-  for(const args of [...prefix.map(x=>[x]),...path.slice(0,at)])assert((await a.run(...args)).committed);
+  const lead=[...prefix.map(x=>[x]),...path.slice(0,at)];
+  const admit=async op=>assert((await op.run('admission')).committed);
+  if(order==='AB'||order==='stale'){
+   assert.deepEqual(lead.shift(),['admission']);
+   if(order==='AB'){
+    await admit(a);await admit(b);
+   }else{
+    // Interleave the other admission with a group stage approval.
+    const [group,other]=owner===1?[a,b]:[b,a];
+    await admit(group);
+    h.between(()=>admit(other));
+    assert((await group.run('stage')).stale);
+   }
+  }else await admit(b);
+  for(const args of lead)assert((await a.run(...args)).committed);
   const before=await h.image(),start=requests.length;
   const unproved=outcome==='unproved';
   h.inject(unproved?(abort?'withhold-abort':'withhold'):abort?'revoke':'loss');
@@ -107,22 +206,46 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
   assert.deepEqual(final,baseline);
   assert.equal(requests.length,recoveryStart);
   assert.equal(h.measure(),dispatches);
-  return {windows,settlement:!intact?'blocked':expected,seed,lead:start-seed,dispatches,writes,delta,before:hash(before),after:hash(after),
+  let extra={};
+  if(order){
+   const events=h.events(),last=events.at(-1),dispatch=events.at(-5);
+   assert.equal(last[6],'resolve');
+   assert.equal(dispatch[6],'dispatch');
+   const stale=events.filter(e=>e[6]==='observe'&&e[13][1]==='not-dispatched');
+   assert.equal(stale.length,Number(order==='stale'));
+   extra={order,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
+    firstDeviation:first==='blocked'?last[4]:null,capacity:sampledRoute(samples)};
+  }
+  return {...extra,windows,settlement:!intact?'blocked':expected,seed,lead:start-seed,dispatches,writes,delta,before:hash(before),after:hash(after),
    intervention:requests.slice(end,recoveryStart),baseline:hash(baseline),final:hash(final),first,
    recoveryWrites:requests.length-recoveryStart,recoveryDispatches:h.measure()-dispatches};
  }finally{await ctx.close();}
 }
+const matrix=new Set(),controls=new Set(),pairs=new Set();
+for await(const {key} of pendingNativeCases())matrix.add(key);
+for await(const {key} of pendingControls())controls.add(key);
+const seen=new Set();
+console.error(JSON.stringify({browser:browser.version(),node:process.version}));
 let failures=0;
 try{
  for(const pos of cases){
   if(process.env.ID&&pos.id!==process.env.ID)continue;
+  if(pos.phase==='admission'&&['AB','stale'].includes(order)){
+   emit({id:pos.id,order,reachability:'N/A',reason:'A admission is the lost target, B must already be live'});
+   continue;
+  }
+  const start=pairs.size;
   for(const abort of [true,false]){
    let control;
    for(const variant of ['intact','own','foreign-index','unproved']){
     const challenge=variant==='unproved'?'intact':variant;
     const outcome=variant==='unproved'?variant:abort?'abort':'loss';
     const key=[pos.id,outcome,challenge].join('/')+(challenge==='foreign-index'?'/missing':'');
-    const meta={key,terminal:abort?'abort':'complete',browser:browser.version()};
+    const meta={key,terminal:abort?'abort':'complete'};
+    const pair=JSON.stringify(meta);
+    assert(!pairs.has(pair)&&matrix.has(key)!==controls.has(key));
+    pairs.add(pair);
+    seen.add(key);
     try{
      const result=await trial(pos,outcome,challenge,abort);
      if(variant==='intact')control=result;
@@ -135,7 +258,13 @@ try{
     }
    }
   }
+  assert.equal(pairs.size-start,8);
  }
+ const n=cases.filter(p=>(!process.env.ID||p.id===process.env.ID)&&
+  !(p.phase==='admission'&&['AB','stale'].includes(order))).length;
+ assert.equal(pairs.size,n*8);
+ assert.equal([...seen].filter(k=>matrix.has(k)).length,n*5);
+ assert.equal([...seen].filter(k=>controls.has(k)).length,n*2);
 }finally{await browser.close();}
 if(failures)process.exitCode=1;
 }

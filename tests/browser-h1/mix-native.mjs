@@ -1,5 +1,5 @@
-import {investigationBook,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
-import {continuation,replayContinuation,auditSettlement} from './mix-read.mjs';
+import {measureEvidence,investigationBook,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
+import {probeBlockedHistory,continuation,replayContinuation,auditSettlement} from './mix-read.mjs';
 import {groupPath,routes,positions} from '../h1/mix-r2.mjs';
 import {verifyRetiredInventory} from '../../js/core/h1/retired-history.js';
 import {createProfileCatalog} from '../../js/core/h1/profile.js';
@@ -15,13 +15,18 @@ const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const invoke=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
-const auditRecords=new WeakMap();
-export async function controller(ctx,origin,recovery,overlap=false,trace=console.log){
+const auditRecords=new WeakMap(),externalCosts=new WeakMap();
+export async function controller(ctx,origin,recovery,overlap=false,trace=console.log,sample=null){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
- let controllerScans=0;
+ let controllerScans=0,consumedRead=null;
  const call=(handle,key,arg)=>{
   if(key==='scan')controllerScans++;
-  return invoke(handle,key,arg);
+  if(!sample)return invoke(handle,key,arg);
+  observe('before '+key);
+  return invoke(handle,key,arg).then(value=>{
+   observe('after '+key,h.snapshot(),value);
+   return value;
+  });
  };
  let interleave=null,donor,retiredGate;
  let busy=false,pending,active,fault,halted=false,groupGenesis;
@@ -39,9 +44,29 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  }
  const size=value=>Buffer.byteLength(raw(value));
  const samples=[];
- // Fixture margin, checked against actual growth below. Not a general
- // upper bound for arbitrary payloads or additional recovery rounds.
+ // Optional external recorder. Never feed sampled maxima back into
+ // admission. Internal host temporaries are invisible at this boundary.
+ function observe(point,capture=h.snapshot(),value){
+  if(!sample)return;
+  const slots={prefix:h.prefix(),checks:raw(checks),samples:raw(samples),model:raw([f.reg(),...f.db])};
+  if(value!==undefined)slots.value=raw(value);
+  if(active)slots.before=raw(active.before);
+  if(pending){
+   for(const k of ['original','prior','successor','read','unproved'])
+    if(pending[k]!==undefined)slots[k]=pending[k];
+  }
+  if(consumedRead)slots.receipt=consumedRead;
+  const records=Object.values(slots);
+  const used=measureEvidence({capture,log:raw(log),privateRecords:records});
+  requireCapacity(used);
+  const lengths=Object.fromEntries(Object.entries(slots).map(([k,v])=>[k,size(v)]));
+  const parts={capture:Buffer.byteLength(capture),log:size(log),array:1+records.length,...lengths};
+  assert.equal(Object.values(parts).reduce((a,b)=>a+b),used[3]);
+  sample({point,used,parts});
+ }
+ // Fixture margin, not a general upper bound.
  function account(point,capture,events,images,count){
+  if(sample)observe(point,capture,images);
   const bytes=Buffer.byteLength(capture)+size(log),extra=65536+32*size(images);
   budget(bytes,events,extra,count);
   samples.push([point,bytes,events,extra,count]);
@@ -117,6 +142,15 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   }catch(error){halted=true;throw error;}finally{active=null;await unlock(s);busy=false;}
  }
  async function commit({which,step,epoch,prep,append,delta,local,target,image,registry,id,source}){
+  if(sample){
+   const record=append;
+   append=async(kind,payload)=>{
+    observe('before '+kind,h.snapshot(),payload);
+    const result=await record(kind,payload);
+    observe('after '+kind,h.snapshot(),payload);
+    return result;
+   };
+  }
   const {s,before}=active;
   assert.equal(s.i,which);
   const name=local?physical(target):'registry',after={...before,[name]:image};
@@ -546,6 +580,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }
    pending.audit=audit;pending.read=bytes;
    log.push(raw(subject),scan,bytes);
+   if(sample)observe('resolve',h.snapshot(),scan);
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
   }finally{await unlock(observer);}
@@ -553,7 +588,20 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  // A separate terminal read-only chain. h continues to own and verify
  // the exact original path through the first blocked quartet.
  let settlementWitness=null,realmId;
- let extension=null,spent=false,consumedRead=null,readBook=null;
+ let extension=null,spent=false,readBook=null;
+ async function race(){
+  const first=h.snapshot(),dispatches=measure();
+  const winner=reexamine();
+  // Async functions run synchronously through the first await. The loser
+  // must fail here, before investigation, ticket allocation or consumption.
+  assert(busy&&!spent&&!consumedRead&&!extension);
+  const loser=reexamine();
+  await assert.rejects(loser,/no new settlement/);
+  assert.equal(first,h.snapshot());
+  assert.equal(measure(),dispatches);
+  assert(busy&&!spent&&!consumedRead&&!extension);
+  return winner;
+ }
  async function reexamine(bound=capacityLimits,revokeAt=0){
   assert(recovery&&halted&&!busy&&!spent&&!extension&&pending?.unproved&&
    pending.classification==='blocked'&&!pending.changed,'no new settlement');
@@ -595,13 +643,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     const records=[...fixed,raw(description)];
     const add=(name,value,...copies)=>{
      records.push(raw(value),...copies);
-     const cost=book.charge(name,first,logBytes,records);
-     if(name==='ticket'){
-      const sources=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
-       old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db]),raw(description),raw([F,identity,'reserved']),raw(value),
-       raw([F,identity,value]),book.ledger()];
-      assert.equal(cost[3],Buffer.byteLength(first)+Buffer.byteLength(logBytes)+Buffer.byteLength(raw(sources)));
-     }
+     book.charge(name,first,logBytes,records);
     };
     return {add,records};
    }
@@ -661,32 +703,57 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }
    requireCapacity(budget,budget);
    stable();
-   readBook=investigationBook(budget);
+   const inventory=[];
+   readBook=investigationBook(budget,(stage,capture,log,slots,used)=>{
+    // Independent byte oracle. Count every escaped slot, including the
+    // updated ledger, and array delimiters without serializing the array.
+    const bytes=[Buffer.byteLength(capture),Buffer.byteLength(log),
+     2+Math.max(0,slots.length-1),...slots.map(v=>Buffer.byteLength(JSON.stringify(v)))];
+    assert.equal(bytes.reduce((a,b)=>a+b,0),used[3]);
+    inventory.push([stage,bytes]);
+   });
    const history=meter(readBook,routes[0].description),{add}=history;
    add('reserved',[F,identity,'reserved']);
    spent=true;consumedRead=raw([F,identity,'reserved']);
    await call(observer.handle,'close');await observer.page.close();
    stable();
    reader=await acquire(i,null,true,identity);
+   async function boundary(label){
+    stable();
+    if(revokeAt===label)await call(reader.handle,'revoke');
+   }
+   await boundary('acquire');
    const binding=await bindReader(reader,f.profiles,i,identity);
+   await boundary('binding');
    const description=routes[0].description;
    const authority=readAuthority(binding,description,()=>{stable();return raw(description);});
    ticket=await authority.issue(reader);
+   await boundary('issue');
    consumedRead=raw([F,identity,ticket]);
    add('ticket',ticket,consumedRead);
    await authority.receive(reader,ticket);
+   await boundary('receive');
    await authority.beforeLock(reader,ticket);
+   await boundary('beforeLock');
    await lock(reader);
+   await boundary('lock');
    await call(reader.handle,'open');
+   await boundary('open');
    await authority.consume(reader,ticket);
+   await boundary('consume');
    const lease=await call(reader.handle,'generation');
    assert.equal(lease,1);
+   await boundary('lease');
    const guard=async()=>{
     stable();await binding.check(reader,true);
+    await boundary('attest');
     assert.equal(await call(reader.handle,'generation'),lease);
+    await boundary('generation');
     await call(b.handle,'check');stable();
+    await boundary('foreign');
    };
    const writesBefore=await call(handle,'writeCount');
+   await boundary('counter');
    let checkpoint=0;
    async function checked(fn){
     await guard();
@@ -727,7 +794,9 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.equal(candidate.receipt,consumedRead);
    assert.equal(candidate.description.prepare,description.prepare);
    readBook.charge('audit',candidate.candidate,logBytes,audit);
-   assert.equal(candidate.result,terminal==='abort'?'prior':'successor','contradictory settlement');
+   // Synthetic conflicting native observation, injected before publication.
+   const observedTerminal=revokeAt==='conflict'?(terminal==='abort'?'complete':'abort'):terminal;
+   assert.equal(candidate.result,observedTerminal==='abort'?'prior':'successor','contradictory settlement');
    for(let n=0;n<4;n++){
     const partial=JSON.parse(candidate.candidate);
     partial.events.length=F[3]+n;
@@ -785,6 +854,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const {peak,complete}=readBook.snapshot();
    assert(complete);
    extension=Object.freeze({...proposed,peak,durable});
+   externalCosts.set(extension,raw({inventory,forecasts:routes.map(r=>r.peak)}));
    trace('H1_M14_READ_WINDOW '+raw({writes,scanHashes:[hash(scan),hash(repeat)],
     dispatches:JSON.parse(candidate.bytes).events.map(JSON.parse).filter(e=>e[6]==='dispatch').length}));
    return candidate.result;
@@ -804,13 +874,17 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert.equal(facts.prefix,h.prefix());
   assert.equal(facts.blocked,pending.read);
   const result=auditSettlement(first,extension,facts,settlementWitness,realmId);
+  probeBlockedHistory(facts.original,JSON.parse(facts.unproved),facts.blocked);
   auditRecords.set(auditExtension,extension.record);
   assert.deepEqual(readBook.snapshot(),{count:10,failed:false,peak,complete:true});
   const [booked,measurements]=JSON.parse(readBook.ledger());
   assert.deepEqual(booked.map(Number),budget);
   for(const [,used,remaining] of measurements)
    assert.deepEqual(used.map((x,i)=>Number(x)+Number(remaining[i])),budget);
-  return {result,peak,durable,budget,measurements,events:JSON.parse(candidate).events.length};
+  const {inventory,forecasts}=JSON.parse(externalCosts.get(extension));
+  assert.deepEqual(peak,forecasts[result==='prior'?0:1]);
+  assert.deepEqual(inventory.map(r=>r[0]),measurements.map(r=>r[0]));
+  return {result,peak,durable,budget,measurements,inventory,forecasts,events:JSON.parse(candidate).events.length};
  }
  async function diagnosticHistory(before){
   assert.equal(before,h.snapshot());
@@ -838,8 +912,32 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.equal(diagnosis.first.incomplete,offered===candidate?end:JSON.parse(offered).events.length);
    assert.equal(h.snapshot(),extension.first);
   }
+  const db=await image(),count=measure(),outcomes=[];
+  const diagnose=()=>h.diagnoseSource(dispatch[9],candidate);
+  async function cross(privateLoss){
+   const control=await diagnose();
+   for(const [field,gap] of Object.entries({markerDrift:'marker',publication:'publication',
+    badCopy:'copy',badProof:'proof'})){
+    const old=f.control[field];
+    f.control[field]=field==='publication'?'unknown':true;
+    const d=await diagnose();
+    assert(d.currentGaps.includes(gap)&&!control.currentGaps.includes(gap));
+    assert.equal(d.currentGaps.includes('private-chain'),privateLoss);
+    assert.deepEqual(d.first,control.first);
+    assert.equal(d.wrongPhase,control.wrongPhase);
+    assert.equal(d.first.dispatch,dispatch[4]);
+    f.control[field]=old;
+    assert.deepEqual(await diagnose(),control);
+    outcomes.push({privateLoss,gap,first:d.first,wrongPhase:d.wrongPhase});
+   }
+  }
+  await cross(false);
   settlementWitness=null;
   await assert.rejects(auditExtension(),/missing settlement witness/);
+  await cross(true);
+  assert.deepEqual(await image(),db);
+  assert.equal(measure(),count);
+  console.log('H1_M14_CROSS '+raw({result,outcomes}));
   const lost=await h.diagnoseSource(dispatch[9],candidate);
   assert(lost.currentGaps.includes('private-chain'));
   assert.equal(lost.first.dispatch,dispatch[4]);
@@ -1756,11 +1854,14 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  }
  async function revokedRead(point){
   const before=h.snapshot();
-  await assert.rejects(reexamine(capacityLimits,point),/niet meer geldig/);
+  const db=await image(),count=measure();
+  await assert.rejects(reexamine(capacityLimits,point),point==='conflict'?/contradictory settlement/:/niet meer geldig/);
   assert(spent&&consumedRead&&!extension);
   assert.equal(h.snapshot(),before);
   await assert.rejects(reexamine(),/no new settlement/);
   assert.equal((await h.verify(before)).outstanding,pending.event[12]);
+  assert.deepEqual(await image(),db);
+  assert.equal(measure(),count);
  }
  function rejectSwap(other){
   const record=auditRecords.get(other.auditExtension);
@@ -1771,7 +1872,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  const measure=()=>snapshot().events.map(JSON.parse).filter(e=>e[6]==='dispatch').length;
  const image=()=>nativeFault(ctx,origin,null,{...expected(1),...expected(2)});
  const alter=kind=>prepareFault(kind,(change,catalog)=>nativeFault(ctx,origin,change,catalog));
- return {measure,image,alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ return {measure,image,race,events:()=>snapshot().events.map(JSON.parse),alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();
@@ -1930,7 +2031,8 @@ export async function crossHost(first,second){
 // These cases have their own marker. Never merge them into old label counts.
 export async function reexaminationCases(context,origin){
  // Barrier, receipt, two A/B scan pairs, two write counters, finish and replay.
- for(let point=1;point<=10;point++){
+ for(const point of [...Array.from({length:10},(_,i)=>i+1),'acquire','binding','issue','receive',
+  'beforeLock','lock','open','consume','lease','counter','attest','generation','foreign','conflict']){
   const ctx=await context();
   try{
    const host=await controller(ctx,origin,true);
@@ -1941,7 +2043,7 @@ export async function reexaminationCases(context,origin){
    assert.equal(await host.resolve(),'blocked');
    await host.revokedRead(point);
    await assert.rejects(b.run('stage'),/blocked/);
-   console.log('H1_M14_REVOKED '+point+' PASS');
+   console.log((typeof point==='number'?'H1_M14_REVOKED ':'H1_M14_STOP ')+point+' PASS');
   }finally{await ctx.close();}
  }
  for(const [owner,step,changed] of [[1,'stage',true],[2,'enter-committing',false],[2,'enter-committing',true]]){
@@ -1960,11 +2062,8 @@ export async function reexaminationCases(context,origin){
     await assert.rejects(a.run(step),/owner lost/);
     assert.equal(await host.resolve(),'blocked');
     await assert.rejects(host.reexamine([256,32768,32768,1]),/capacity/);
-    const [one,two]=await Promise.allSettled([host.reexamine(),host.reexamine()]);
-    if(one.status==='rejected')throw one.reason;
-    assert.equal(one.value,expected);
-    assert.equal(two.status,'rejected');
-    assert.match(two.reason.message,/no new settlement/);
+    assert.equal(await host.race(),expected);
+    console.log('H1_M14_BUSY first=busy consumed=0 append=0 PASS');
     const evidence=await host.auditExtension();
     assert.equal(evidence.result,expected);
     await assert.rejects(host.reexamine(),/no new settlement/);

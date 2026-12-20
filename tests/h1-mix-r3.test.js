@@ -663,3 +663,37 @@ test('M14 independent joint inventory from genesis through AB/BA stale and denia
   assert.deepEqual(book.seal().slice(0,-1),retained);
  }
 });
+
+for(const changed of [true,false])for(const parallel of [true,false])
+ test('M14 R3 C current facts × private faults '+JSON.stringify({changed,parallel}),async()=>{
+  const {fixture}=await import('./h1/mix-source-fixture.js');
+  for(const phase of ['prepared-or-staged','abort','complete']){
+   const f=await fixture(),a=f.operation(0,changed);
+   await a.run('admission');
+   if(parallel)await f.operation(2).run('admission');
+   if(changed){await a.run('stage');await a.run('stage-ack');}
+   const current={markerDrift:'marker',missingInventory:'inventory',revoked:'owner',gateLost:'gate',
+    publication:'publication'};
+   const faults={missingOriginal:'original',missingProof:'proof',badCopy:'copy',badProof:'proof'};
+   if(phase!=='prepared-or-staged')await a.run('enter-committing',0,phase);
+   const before=f.h.snapshot(),db=raw([f.reg(),...f.db]),events=JSON.parse(before).events.map(JSON.parse);
+   const end=events.length-1,dispatch=events.find(e=>e[6]==='dispatch'&&e[11]==='enter-committing')?.[4]??null;
+   const diagnose=()=>f.h.diagnoseSource(a.id,before);
+   const control=await diagnose();
+   assert.deepEqual(control.first,{dispatch,incomplete:null,phase:phase==='complete'?end:null});
+   for(const [key,gap] of Object.entries(current))for(const [fault,missing] of Object.entries(faults)){
+    const old=f.control[key];
+    f.control[key]=key==='publication'?'unknown':true;
+    f.control[fault]=true;
+    const d=await diagnose();
+    assert.deepEqual(d.first,{...control.first,incomplete:end});
+    assert.equal(d.forbiddenDispatch,dispatch===null?null:true);
+    assert.equal(d.wrongPhase,control.wrongPhase);
+    assert(d.currentGaps.includes(gap)&&d.currentGaps.includes(missing));
+    f.control[key]=old;f.control[fault]=false;
+    assert.deepEqual(await diagnose(),control);
+    assert.equal(f.h.snapshot(),before);
+    assert.equal(raw([f.reg(),...f.db]),db);
+   }
+  }
+ });
