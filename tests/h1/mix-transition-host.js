@@ -12,7 +12,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  // Only the fixture bootstrap supplies the browser transport. Neither a
  // proposed extension nor an ACK can select a reader, scan or verifier.
  const profiles=clone(inputs.profiles),{acquire,foreign,transient,ticketState}=inputs.environment??{};
- let investigation,retained,successor,readProof=null;
+ let investigation,retained,successor,readProof=null,recheck=null,contradiction=null;
  const deny=reason=>{throw Error('MIX recovery: '+reason);};
  const generation=s=>s.handle.evaluate(api=>api.generation());
  const scanPage=s=>s.handle.evaluate(api=>api.scan());
@@ -143,7 +143,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
     if(observation)c.checks.push([c.frontier[2],...observation]);
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
-    // Readbacks use retained objects. Reserve the larger link/outcome and owned digests.
+    if(kind==='prepare'&&inputs.environment?.forecast)await nativePlan(before,raw(c),p,null);
     if(mixedHistory&&kind==='dispatch'){
      const maximum=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
       'observe',...a.slice(7,11),step,attempt,[c.frontier[2],'complete',c.frontier[2],
@@ -153,7 +153,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
        (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
     }
     const next=raw(c);
-    transient?.(kind,next,{before,c,events,bytes,body,values,e,observation});
+    inputs.environment?.charge?.(kind,before,next);transient?.(kind,next,{before,c,events,bytes,body,values,e,observation});
     const checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     if(retained)await checkAck(owner,kind!=='approve',false);
     let publish;
@@ -212,6 +212,10 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
     const next=raw(c);
     transient?.('reserve',next,{before,c,event,allocations});
+    if(inputs.environment?.forecast){
+     await nativePlan(before,next,p,admission);
+     inputs.environment.charge('reserve',before,next);
+    }
     inputs.environment?.beforeReserve?.(next,seq+1);
     const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
     const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[],sourceCheck,capacityGroup):null;
@@ -221,6 +225,69 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    }finally{busy=false;}
   },
   investigate,authorize,acquireSuccessor,
+  // §95.2.7. Validate the private original, not just the supplied suffix.
+  checkHistory,
+  // Negative probe only. No path to issue, store or consume an approval.
+  checkFactScope(fact){
+   if(!retained)fail();
+   const name=retained.d[13][1];
+   validateFact(fact,[retained.identity[2],name==='registry'?'pwa-core-h1-v1-registry':name,
+    1,Object.keys(JSON.parse(retained.subject.prior)[name]),1]);
+  },
+  recheckStatus:()=>raw({consumed:!!recheck,contradiction,result:recheck?.result}),
+  beginRecheck(first,identity){
+   checkHistory(first);
+   const id=clone(identity),q=retained;
+   if(id[2]!==q.identity[2]||id[3]!==JSON.parse(first).frontier[2])fail();
+   const [link,name,tx]=JSON.parse(inputs.environment.nativeTerminal());
+   if(link!==id[2]||name!==q.d[13][1]||!['complete','abort'].includes(tx.outcome)||
+    raw(tx.image)!==raw(JSON.parse(q.subject.prior)[name])||tx.requests!==q.d[13][2].length)fail();
+   const current=recheck={first,id,terminal:tx.outcome};
+   const stable=()=>{
+    if(contradiction)deny('permanent contradiction');
+    if(current!==recheck||first!==capture()||current.result)deny('consumed');
+   };
+   return Object.freeze({
+    async open(){
+     stable();
+     if(current.opening)deny('consumed');
+     current.opening=true;
+     const reader=await acquire(q.index,null,true,clone(id));
+     current.handle=reader.handle;
+     return reader;
+    },
+    async compare(result,inject){
+     stable();
+     if(!current.handle||current.comparing)fail();
+     current.comparing=true;
+     const scope=Object.keys(tx.image);
+     const expected=[link,name==='registry'?'pwa-core-h1-v1-registry':name,1,scope,1];
+     // Only the handle opened by this host can supply a second fact.
+     if(inject){
+      const fact=await current.handle.evaluate((api,request)=>api.conflictingFact(request),
+       {name,abort:tx.outcome==='complete'});
+      stable();
+      validateFact(fact,expected);
+      if(fact[5]!==tx.outcome){
+       contradiction=raw([tx.outcome,fact]);
+       deny('contradictory settlement');
+      }
+     }
+     if(result!=='blocked'&&result!==(tx.outcome==='abort'?'prior':'successor')){
+      contradiction=raw([tx.outcome,result]);
+      deny('contradictory settlement');
+     }
+     current.checked=result;
+    },
+    publish(proof){
+     stable();
+     if(!current.checked||proof.result!==current.checked||proof.first!==first||
+      proof.description.link!==link||proof.description.session!==id[0]||proof.description.read!==id[1])fail();
+     current.result=proof.result;
+     current.proof=proof;
+    }
+   });
+  },
   async integrate(before,bytes,ticket,nextOwner){
    if(busy||!mixedHistory||!prefix)fail();
    if(retained)deny('consumed');
@@ -247,6 +314,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
     const next=raw(c);
+    inputs.environment?.charge?.('integrate',before,next);
     transient?.('integrate',next,{before,c,bytes,extension,readProof,scan:q.scan,subject:q.subject});
     const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
      groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
@@ -406,6 +474,28 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   if(gaps.has('publication')&&!publicationBlocked)publicationBlocked=null;
   return result();
  }
+ async function nativePlan(before,next,p,admission){
+  if(!admission&&JSON.parse(JSON.parse(next).events.at(-1))[6]==='allocate')fail();
+  if(!admission&&JSON.parse(JSON.parse(before).events.at(-1))[6]==='allocate')return;
+  const paths=await planGroupBook(before,next,p,admission,null,null,[],sourceCheck,'native');
+  if(before!==capture()||!busy)fail();
+  inputs.environment.forecast(before,p,paths);
+ }
+ function validateFact(fact,expected){
+  if(!Array.isArray(fact)||fact.length!==6||raw(fact.slice(0,5))!==raw(expected)||
+   !['complete','abort'].includes(fact[5]))deny('foreign settlement');
+ }
+ function checkHistory(first){
+  if(contradiction)deny('permanent contradiction');
+  if(recheck)deny('consumed');
+  const q=retained;
+  if(!q||busy||q.result!=='blocked'||q.scan!==null||first!==capture())deny('history');
+  const events=JSON.parse(first).events;
+  if(raw(events.slice(0,-4))!==raw(JSON.parse(q.before).events)||
+   raw(events.slice(-4))!==raw(q.events)||q.events.length!==4||
+   JSON.parse(events.at(-5))[6]!=='dispatch'||readProof!==evidence())deny('history');
+  q.authority.verify(q.ticket,q.subject);
+ }
  async function sourceCheck(c,events,objects,proposal,intent,o,step,attempt,kind){
     let observation=null;
     if(mixedHistory&&proposal?.length===19&&['prepare','dispatch','observe'].includes(kind)){
@@ -474,12 +564,12 @@ async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archiv
  const a=JSON.parse(JSON.parse(first).events.at(-1)),allocated=admission!==null;
  const step=allocated?(admission.step??'admission'):a[11],plan=clone(allocated?admission.payload:a[13]);
  const values=allocated?clone(admission.values):[];
- const source=plan?.length===19,extended=mode==='mixed';
+ const source=plan?.length===19,extended=mode==='mixed'||mode==='native';
  const local=localGroupSteps.includes(step)||step==='abandon-remove-stage',cleanup=plan?.length===12;
  if(!Array.isArray(plan)||!Array.isArray(values)||(!groupSteps.includes(step)&&!(source&&sourceSteps.includes(step)))||
   (source?(!extended||a[10].length!==1):!(a[10].length===2||extended&&a[10].length===1))||
   (allocated?(a[6]!=='allocate'||a[11]!=='plan'||local):a[6]!=='prepare'||!local)||
-  (step==='admission'?(plan[2]!==null||JSON.parse(before).events.length!==1||!source&&plan.length!==17):
+  (step==='admission'?(plan[2]!==null||mode!=='native'&&JSON.parse(before).events.length!==1||!source&&plan.length!==17):
    (cleanup? !['finalize','record-delete-intent','remove-artifact','acknowledge-deletion','retire'].includes(step):!source&&plan.length!==18)))fail();
  // These values only exist on the unpublished allocation candidate.
  if(source&&allocated){
@@ -517,6 +607,7 @@ async function planGroupBook(before,first,prefix,admission,limitsFor,opts,archiv
  const paths=[['not-dispatched',[...common,denied,refused]],['abort',[...common,allowed,dispatched,aborted]],['complete',[...common,allowed,dispatched,complete]]];
  if(extended)paths.push(['unknown',[...common,allowed,dispatched,
   await append(dispatched,'observe',[link,'unknown',null,null,null])]]);
+ if(mode==='native')return paths;
  for(const [,path] of paths){
   const terminal=path.at(-1);
   await verifyMixTransitionEvidence(terminal,terminal,prefix,opts);

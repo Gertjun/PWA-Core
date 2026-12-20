@@ -4,8 +4,8 @@ import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {positions} from '../h1/mix-r2.mjs';
-import {requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
-import {controller,sourcePaths} from './mix-native.mjs';
+import {capacityLimits,requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
+import {controller,sourcePaths,reexaminationCases} from './mix-native.mjs';
 
 const emit=x=>console.log(JSON.stringify(x));
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -14,6 +14,7 @@ const order=process.env.M14_ORDER;
 if(order)assert(['AB','BA','stale'].includes(order));
 // Frozen from a separate calibration of group2-1-stage. One reservation
 // across both terminals and all four challenges. No release on abort.
+const proof=process.argv.includes('--proof');
 const diagnostics=process.argv.includes('--diagnose');
 if(diagnostics)assert(!order&&!process.env.ID);
 const boundary=process.argv.includes('--boundary');
@@ -70,7 +71,9 @@ async function* canonical(path){
 }
 const cases=[...positions(sourcePaths)];
 assert.equal(cases.length,77);
-if(process.argv.includes('--plan')||process.argv.includes('--join')){
+if(process.argv.includes('--accept')||process.argv.includes('--register')){
+ await register(process.argv[2]==='--accept',process.argv[3]??'.');
+}else if(process.argv.includes('--plan')||process.argv.includes('--join')){
  const index=new Map(),joined=process.argv.includes('--join');
  if(joined){
   const file=await readFile(process.argv[process.argv.indexOf('--join')+1],'utf8');
@@ -189,16 +192,9 @@ const {chromium}=process.env.PLAYWRIGHT_MODULE?await import(process.env.PLAYWRIG
  createRequire(import.meta.url)('playwright');
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM??process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 const cache=new Map();
-async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
- const samples=order?sampledRoute(at+prefix.length+2):null;
- if(boundary){
-  // Exercise the same admission before opening a context or creating a DB.
-  for(const mask of [1,2,4,8,15])
-   assert.throws(()=>samples.reserve(fixed[order].map((_,k)=>Number(!!(mask&(1<<k))))),/capacity/);
- }
- samples?.reserve([0,0,0,0]);
+async function context(){
  const ctx=await browser.newContext({serviceWorkers:'block'});
- try{
+
   await ctx.route('**/*',async route=>{
    const url=route.request().url();
    if(url===origin)return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
@@ -208,6 +204,19 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    if(!cache.has(file))cache.set(file,await readFile(new URL('../..'+file,import.meta.url)));
    await route.fulfill({contentType:'text/javascript',body:cache.get(file)});
   });
+ return ctx;
+}
+async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
+ const accounting=proof?[]:null;
+ const samples=order&&!proof?sampledRoute(at+prefix.length+2):null;
+ if(boundary){
+  // Exercise the same admission before opening a context or creating a DB.
+  for(const mask of [1,2,4,8,15])
+   assert.throws(()=>samples.reserve(fixed[order].map((_,k)=>Number(!!(mask&(1<<k))))),/capacity/);
+ }
+ samples?.reserve([0,0,0,0]);
+ const ctx=await context();
+ try{
   const requests=[];
   ctx.on('console',msg=>{
    if(msg.text().startsWith('REQ '))requests.push(JSON.parse(msg.text().slice(4)));
@@ -224,7 +233,7 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
   });
   const owner=mode==='group2'?1:2;
   const windows=[];
-  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))),samples?.record);
+  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))),samples?.record,accounting);
   const seed=requests.length;
   assert.equal(seed,3);
   const a=h.operation(owner,!mode.startsWith('unchanged'),!mode.startsWith('group')),b=h.operation(3-owner);
@@ -295,7 +304,7 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    const stale=events.filter(e=>e[6]==='observe'&&e[13][1]==='not-dispatched');
    assert.equal(stale.length,Number(order==='stale'));
    extra={order,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
-    firstDeviation:first==='blocked'?last[4]:null,capacity:samples.finish()};
+    firstDeviation:first==='blocked'?last[4]:null,...(proof?{accounting}: {capacity:samples.finish()})};
   }
   return {...extra,windows,settlement:!intact?'blocked':expected,seed,lead:start-seed,dispatches,writes,delta,before:hash(before),after:hash(after),
    intervention:requests.slice(end,recoveryStart),baseline:hash(baseline),final:hash(final),first,
@@ -309,6 +318,48 @@ const seen=new Set();
 console.error(JSON.stringify({browser:browser.version(),node:process.version}));
 let failures=0;
 try{
+ if(process.argv.includes('--pressure')){
+  for(const point of ['reserve','dispatch'])for(let mask=1;mask<16;mask++){
+   const ctx=await context();
+   try{
+    const host=await controller(ctx,origin,1,false,console.log,null,[],{point,mask});
+    emit(await host.shortage());
+   }finally{await ctx.close();}
+  }
+  return;
+ }
+ if(proof){
+  assert(order&&!boundary&&!diagnostics);
+  const selected=process.env.ID?[process.env.ID]:process.env.IDS?.split(',');
+  if(selected)assert(selected.length&&new Set(selected).size===selected.length&&
+   selected.every(id=>cases.some(p=>p.id===id)));
+  const positions=selected?cases.filter(x=>selected.includes(x.id)):cases;
+  for(const pos of positions){
+   if(pos.phase==='admission'&&order!=='BA'){
+    emit({id:pos.id,order,reachability:'N/A',reason:'A admission is the lost target, B must already be live'});
+    continue;
+   }
+   for(const abort of [true,false]){
+    const outcome=abort?'abort':'loss',intactControl=pos.id+'/'+outcome+'/intact';
+    let control;
+    for(const challenge of ['intact','foreign','own-index']){
+     const key=pos.id+'/'+outcome+'/'+challenge+(challenge==='own-index'?
+      (abort&&pos.phase==='admission'||!abort&&['retire','abandon-retire'].includes(pos.phase)?'/unexpected':'/missing'):'');
+     assert(matrix.has(key)!==controls.has(key));
+     const r=await trial(pos,outcome,challenge==='foreign'?'B':challenge,abort);
+     if(!control)control=r;
+     for(const k of ['seed','lead','dispatches','writes','delta','before','after','targetEvent'])
+      assert.deepEqual(r[k],control[k]);
+     emit({key,intactControl,controlHash:hash(control),...r});
+    }
+   }
+  }
+  return;
+ }
+ if(process.argv.includes('--recheck')){
+  await reexaminationCases(context,origin);
+  return;
+ }
  if(diagnostics){
   let count=0;
   for(const pos of cases.filter(p=>!p.mode.startsWith('group'))){
@@ -362,4 +413,141 @@ try{
  assert.equal([...seen].filter(k=>controls.has(k)).length,n*2);
 }finally{await browser.close();}
 if(failures)process.exitCode=1;
+}
+
+// A hash identifies an input, never a successful trial. Reconstruct the
+// register from canonical rows, with no imported status or reachability.
+async function register(accept,dir){
+ const planned=new Map(),index=new Map(),seen=new Set(),files=new Map();
+ for(const generate of [pendingNativeCases,pendingControls]){
+  for await(const row of generate()){
+   assert(!planned.has(row.key));
+   planned.set(row.key,row);
+  }
+  assert.equal(planned.size,generate===pendingNativeCases?3234:12243);
+ }
+ const manifest=await readFile(dir+'/SHA256SUMS','utf8');
+ assert(manifest.endsWith('\n'));
+ for(const line of manifest.trimEnd().split('\n')){
+  const [,digest,file]=line.match(/^([a-f0-9]{64})  ([a-zA-Z0-9_-]+\.(?:jsonl|log))$/)??[];
+  assert(file&&!files.has(file),'invalid manifest');
+  const bytes=await readFile(dir+'/'+file);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),digest,file);
+  files.set(file,digest);
+  if(file==='pressure.jsonl'||file==='a.log'||file==='native-C.jsonl')continue;
+  assert(/^(AB|BA|stale)(-[\w-]+)?\.jsonl$/.test(file),file);
+  const order=file.split(/[.-]/)[0];
+  let control,n=0,previous=-1;
+  for await(const row of canonical(dir+'/'+file)){
+   assert.equal(row.order,order);
+   const id=row.id??row.key.split('/')[0],position=cases.findIndex(p=>p.id===id);
+   assert(position>=0);
+   const pos=cases[position];
+   if(n%6===0){
+    assert(position>previous&&!seen.has(order+'/'+id));
+    seen.add(order+'/'+id);
+    previous=position;
+   }else assert.equal(previous,position);
+   if(pos.phase==='admission'&&order!=='BA'){
+    assert.deepEqual(row,{id,order,reachability:'N/A',reason:'A admission is the lost target, B must already be live'});
+    continue;
+   }
+   const abort=n%6<3,outcome=abort?'abort':'loss',variant=n%3;
+   const absent=abort&&pos.phase==='admission'||!abort&&['retire','abandon-retire'].includes(pos.phase);
+   const suffix=['intact','foreign','own-index/'+(absent?'unexpected':'missing')][variant];
+   const key=id+'/'+outcome+'/'+suffix;
+   assert(planned.has(key));
+   assert.equal(row.key,key);
+   assert.equal(row.intactControl,id+'/'+outcome+'/intact');
+   const {key:k,intactControl,controlHash,...trial}=row;
+   if(!variant)control=trial;
+   assert.equal(controlHash,hash(control));
+   for(const field of ['seed','lead','dispatches','writes','delta','before','after','targetEvent'])
+    assert.deepEqual(trial[field],control[field]);
+   assert.equal(row.dispatches,pos.at+pos.prefix.length+2);
+   assert(row.writes.length>0&&row.targetEvent>0);
+   assert.equal(row.resolveEvent,row.targetEvent+4);
+   assert.equal(row.firstDeviation,variant?row.resolveEvent:null);
+   assert.equal(row.first,variant?'blocked':abort?'prior':'successor');
+   assert.equal(row.settlement,row.first);
+   assert.equal(row.stale.length,Number(order==='stale'));
+   assert.equal(row.intervention.length,Number(variant!==0));
+   assert.equal(row.baseline===row.after,!variant);
+   assert.equal(row.before===row.after,abort);
+   assert.equal(row.final,row.baseline);
+   assert.equal(row.recoveryWrites,0);
+   assert.equal(row.recoveryDispatches,0);
+   assert.equal(row.accounting.filter(x=>x.point==='dispatch').length,row.dispatches);
+   assert.equal(row.accounting.filter(x=>x.point==='reserve').length,row.dispatches+row.stale.length);
+   for(const {peak,points,masks,branches} of row.accounting){
+    requireCapacity(peak);
+    assert.equal(masks,15);
+    assert(branches.length>=8&&points.length);
+    for(const [,actual,remaining] of points){
+     requireCapacity(actual,peak);
+     assert.deepEqual(remaining,peak.map((v,i)=>v-actual[i]));
+    }
+   }
+   assert.equal(row.accounting.at(-1).points.at(-1)[0],'read');
+   const trials=index.get(key)??[];
+   trials.push({order,originalDB:true,firstDeviation:row.firstDeviation,intactControl,controlHash,
+    dbDiff:{target:row.delta,intervention:row.intervention,recovery:[]},
+    dispatches:row.dispatches,measuredWrites:row.writes.length,recoveryWrites:row.recoveryWrites,
+    evidence:hash(row),file});
+   index.set(key,trials);
+   n++;
+  }
+  assert.equal(n%6,0,'incomplete control set');
+ }
+ if(files.has('pressure.jsonl')){
+  let i=0;
+  for await(const r of canonical(dir+'/pressure.jsonl')){
+   assert.equal(r.point,i<15?'reserve':'dispatch');
+   assert.equal(r.mask,i%15+1);
+   if(r.mask===8)assert.equal(r.padding+r.peak[3],capacityLimits[3]+1);
+   assert.equal(r.last,i<15?'genesis':'approve');
+   assert.equal(r.before,r.after);
+   assert.equal(r.dispatches,0);
+   requireCapacity(r.peak);
+   i++;
+  }
+  assert.equal(i,30);
+ }
+ if(files.has('a.log')){
+  const lines=(await readFile(dir+'/a.log','utf8')).trimEnd().split('\n');
+  for(const [marker,count] of Object.entries({REEXAMINE:6,BUSY:6,STOP:19,REVOKED:10,CROSS:4,READ_WINDOW:7}))
+   assert.equal(lines.filter(l=>l.startsWith('H1_M14_'+marker+' ')).length,count);
+  for(const point of ['second-blocked','conflict','conflict-prior'])assert(lines.includes('H1_M14_STOP '+point+' PASS'));
+  for(const line of lines.filter(l=>l.startsWith('H1_M14_REEXAMINE '))){
+   const r=JSON.parse(line.slice(line.indexOf(' ')));
+   assert.equal(r.result,r.fault==='withhold'?'successor':'prior');
+   assert.equal(r.measurements.length,10);
+   requireCapacity(r.peak,r.budget);
+  }
+ }
+ if(files.has('native-C.jsonl')){
+  const expected=cases.filter(x=>!x.mode.startsWith('group')).flatMap(p=>['abort','complete'].map(t=>[p.id,t]));
+  let i=0;
+  for await(const r of canonical(dir+'/native-C.jsonl')){
+   assert.deepEqual([r.id,r.terminal],expected[i++]);
+   assert.equal(r.diagnosis.outcomes.length,8);
+   assert.equal(r.recoveryWrites,0);
+   assert.equal(r.final,r.baseline);
+  }
+  assert.equal(i,68);
+ }
+ for(const row of planned.values()){
+  row.partial=index.get(row.key)??[];
+  if(row.partial.length)row.reason='O1 full retained evidence and interleaving coverage outstanding';
+  if(!accept)emit(row);
+ }
+ console.error(JSON.stringify({orders:seen.size,measuredKeys:index.size,notRun:planned.size}));
+ if(accept){
+  for(const file of ['pressure.jsonl','a.log','native-C.jsonl'])assert(files.has(file),'NOT RUN '+file);
+  assert.equal(seen.size,231,'O4 incomplete positions and orders');
+  // No R5 shard attests a full authentic log or every simultaneous debt.
+  // Never infer that coverage from the aggregate peak or the masks.
+  const gap=[...planned.values()].find(r=>r.status!=='PASS');
+  if(gap)throw Error('NOT RUN '+gap.key+': '+gap.reason);
+ }
 }

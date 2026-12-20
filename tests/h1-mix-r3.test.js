@@ -1,3 +1,4 @@
+import {diagnosisOracle} from './h1/mix-r3.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {capacityLimits,capacityPlan,measureEvidence,requireCapacity,createCapacityBook} from './h1/mix-r3.mjs';
@@ -716,10 +717,7 @@ test('M14 R4 C all source positions × B × terminal × current and private faul
    const before=f.h.snapshot(),db=raw([f.reg(),...f.db]),events=JSON.parse(before).events.map(JSON.parse);
    const own=events.filter(e=>e[9]===a.id),end=events.length-1;
    assert.equal(own.at(-1)[13][1],terminal);
-   const dispatch=own.find(e=>e[6]==='dispatch'&&e[11]==='enter-committing')?.[4]??null;
-   const wrong=own.find(e=>e[6]==='observe'&&
-    (e[11]==='admission'&&e[13][1]==='abort'||
-     ['enter-committing','abandon-retire'].includes(e[11])&&e[13][1]==='complete'))?.[4]??null;
+   const {dispatch,wrong}=diagnosisOracle(own);
    const diagnose=()=>f.h.diagnoseSource(a.id,before);
    const control=await diagnose();
    assert.deepEqual(control.first,{dispatch,incomplete:null,phase:wrong},id);
@@ -743,4 +741,34 @@ test('M14 R4 C all source positions × B × terminal × current and private faul
   }
  }
  assert.equal(covered.size,34*2*2*5*4);
+});
+
+test('M14 R5 native admission masks, UTF-8 and simultaneous retained read',async()=>{
+ const {boundaryVectors,admitNative}=await import('./h1/mix-r3.mjs');
+ for(const literal of ['ascii','é','😀','"\\\n','\ud800']){
+  const value=raw([literal,literal]),table=[['shared',value]];
+  const start=frame([genesis],table),next=frame([genesis,allocation(1,'A')],table,
+   [raw([value])],[start.capture,value,raw([value,value])]);
+  const {peak}=capacityPlan(start,[{id:'read',frames:[next]}]);
+  assert.equal(peak[2],1);
+  assert.equal(peak[3],Buffer.byteLength(next.capture+next.log+raw(next.privateRecords)));
+  for(const {mask,held,over} of boundaryVectors(peak)){
+   const exact=admitNative(peak,held);
+   for(const [k,n] of exact.entries())if(mask&(1<<k))assert.equal(n,capacityLimits[k]);
+   assert.throws(()=>admitNative(peak,over),/capacity/);
+   if(mask===8)admitNative(measureEvidence(start),over);
+  }
+ }
+});
+
+test('M14 R5 §95.2.6 C separates forbidden dispatch from aborted observation',()=>{
+ const make=(seq,kind,terminal)=>[null,null,null,null,seq,null,kind,null,null,null,null,
+  'enter-committing',null,[null,terminal]];
+ const rows=[make(5,'dispatch'),make(6,'observe','abort')];
+ assert.deepEqual(diagnosisOracle(rows),{dispatch:5,wrong:null});
+ rows.push(make(8,'dispatch'));
+ assert.deepEqual(diagnosisOracle(rows,{result:'prior',end:12}),{dispatch:5,wrong:null});
+ assert.deepEqual(diagnosisOracle(rows,{result:'successor',end:12}),{dispatch:5,wrong:12});
+ rows.push(make(9,'observe','complete'));
+ assert.deepEqual(diagnosisOracle(rows),{dispatch:5,wrong:9});
 });

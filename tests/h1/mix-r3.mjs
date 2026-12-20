@@ -269,3 +269,33 @@ export function investigationBook(limit=capacityLimits,observe){
   count:index,failed,peak:Object.freeze([...peak]),complete:!failed&&index===rows.length
  })});
 }
+
+// §95.2.6 C. A dispatch counts even on abort. Phase changes depend on
+// the terminal observation, including a later read-only classification.
+export function diagnosisOracle(own,settlement=null){
+ const dispatch=own.find(e=>e[6]==='dispatch'&&e[11]==='enter-committing')?.[4]??null;
+ const wrong=(step,complete)=>step==='admission'?!complete:
+  complete&&['enter-committing','abandon-retire'].includes(step);
+ const phase=own.find(e=>e[6]==='observe'&&['complete','abort'].includes(e[13][1])&&
+  wrong(e[11],e[13][1]==='complete'))?.[4]??null;
+ if(phase!==null||!settlement)return {dispatch,wrong:phase};
+ const {result,end}=settlement;
+ if(!['prior','successor'].includes(result)||own.at(-1)[6]!=='dispatch')throw Error('unknown settlement');
+ return {dispatch,wrong:wrong(own.at(-1)[11],result==='successor')?end:null};
+}
+
+// Apply other outstanding obligations before issuing the reservation.
+// The observation channel is deliberately separate from privateRecords.
+export function admitNative(peak,held){
+ vector(peak);vector(held);
+ return requireCapacity(peak.map((n,k)=>n+held[k]));
+}
+export function boundaryVectors(peak){
+ const free=capacityLimits.map((v,k)=>v-peak[k]);
+ const cases=[];
+ for(let mask=1;mask<16;mask++){
+  const held=free.map((v,k)=>mask&(1<<k)?v:0);
+  cases.push({mask,held,over:held.map((v,k)=>v+Number(!!(mask&(1<<k))))});
+ }
+ return cases;
+}

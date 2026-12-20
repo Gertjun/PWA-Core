@@ -191,7 +191,8 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
    // Native negative probes and their positive CAS controls call the
    // identical reservation primitive for this exact revision slot.
    const revision=native&&batch.length===1&&batch[0][1]==='source-intent-revision';
-   let attempt=local||capacityAdmission?null:revision?await reserveId(batch[0][0],batch[0][2][1]):await h.reserve(owner,id,batch);
+   const forecast=capacityAdmission||native?.environment?.forecast;
+   let attempt=local||forecast?null:revision?await reserveId(batch[0][0],batch[0][2][1]):await h.reserve(owner,id,batch);
    if(step==='admission')origin=attempt;
    if(step==='abandon-register')cancel=[frontier(),hash(marker),hash(copy),'positively-none'];
    const values=[image];
@@ -212,7 +213,7 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
     if(source||step!=='admission')payload.push(origin);
     if(source)payload.push(cancel);
    }
-   if(capacityAdmission&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission'){
+   if(forecast&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission'){
      origin=attempt;if(source)payload[17]=attempt;
     }
     if(cancel)cancel[0]=frontier();
