@@ -1271,3 +1271,45 @@ Voor elke bron-prepare, dispatch en observe ook de toepasselijke hostcheck met m
 Onder gate per (run, intentie, poging, frontier, gate-generatie, deltahash) exact één resterende verplichting vastleggen. Bereken voor elke toegelaten verweving de som van alle gelijktijdig behouden componenten op elk tussenpunt, neem daarna per dimensie het maximum. Toelating alleen indien alle maxima passen. Bij iedere append onder gate werkelijke kosten afboeken en resterende boom atomair vervangen, zonder eenmaal gedekte gegevens opnieuw te reserveren. Hermeet vóór elke ongedekte append en hervalidatie na await. Bij A-approval gevolgd door B moeten B's hele tak én A's stale-observe met actuele B-gegevens passen, anders B vooraf weigeren. Geen vrijval door nieuwe meting, timeout, revoke of onbeschikbaarheid. Alleen aantoonbaar onbereikbare takken na duurzaam vastgelegde keuze vrijgeven. Geen pruning of vervanging van oud bewijs. Bij onderschatting FAIL en freeze.
 
 Toets elke tabelrij met werkelijke piek, boeking vóór en rest ná per poging. Kruis exact en +1 per dimensie los en gecombineerd, meervoudige escaping, UTF-8, gedeelde en gekopieerde objecten, volle authentieke log, passend ledger met te groot vervolg, gelijktijdige A/B in beide volgordes, geen allocate, weigering, abort, timeout en tweede lezing. Verwacht vóór tekort nul dispatch, onveranderde originelen, DB en eerdere boekingen. Controleer ook een passend vervolg dat alle verplichtingen exact verbruikt. F2 blijft open tot uitvoeringsbewijs en onafhankelijke toets.
+
+### 95.2.7 Opdrachtgeversbesluit O1–O4 · normatieve registratie O2
+
+Registreert het [opdrachtgeversbesluit O1–O4](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7891977188) na de [onafhankelijke M14-R4-beoordeling](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7891877055). De tekst van §95.2.6 blijft historisch staan. Waar deze paragraaf een zin vervangt, gaat deze paragraaf voor. §§85–86.2, §95.2.6 B, C en D, het besluit B ([optie 1, stop](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7884589599)) en alle overige poorten blijven ongewijzigd. Geen gewijzigd schema, bewijsformaat, verifier, runtime of appcontract. Alle nieuwe uitvoering blijft NOT RUN tot afzonderlijke opdracht en onafhankelijke toets.
+
+#### O2 · Begrensde herstelroute (normatief, vervangt delen van §95.2.6 A.1, A.4 en A.5)
+
+*Telling.* De initiële lezing na D (§86.2) is de eerste, oorspronkelijke blocked-vierling. Een heronderzoek volgens §95.2.6 A voegt hoogstens één nieuwe vierling toe. Er bestaat dus nooit meer dan één heronderzoek per dispatch D.
+
+1. **A.1, vervangt "nul of meer volledige aaneengesloten … vierlingen".** Na D uitsluitend nul, één of twee volledige aaneengesloten prepare/approve/observe/resolve-vierlingen voor deze dispatch: de initiële lezing en hoogstens één heronderzoeksvierling. Een heronderzoek is alleen toegestaan bij **precies één** eerdere, volledige en onbewezen blocked-vierling direct na D. De overige eisen van A.1 blijven gelden (replay vanaf genesis, geen gat, los event, vreemd werk of tweede terminale uitkomst, geen nieuwe poging op ontbrekende private feiten).
+2. **Nul eerdere vierlingen.** Er volgt geen heronderzoek. De initiële lezing volgt §86.2 en blijft hiervan los.
+3. **Tweede onbesliste poging.** Eindigt het heronderzoek opnieuw blocked, dan is verder onderzoek voor deze D afgesloten. De freeze blijft, B blijft gestopt volgens besluit B, en de host meldt dit fail-closed. Er volgt geen derde vierling, geen nieuwe toestemming of nieuw ticket, en geen automatische vervolgstap. Dit concretiseert A.4 ("geen onbeperkte herhaling").
+4. **Langere of afwijkende historie.** Twee of meer eerdere vierlingen vóór een nieuw heronderzoek, een gat, een herhaling, een hernoemde of verwisselde vierling, of een al vastgelegde vertrouwde tegenspraak (A.2): de host weigert **vóór** verbruik van toestemming of ticket, zonder append of DB-write. Een bestaande langere keten blijft volledig bewaard en geblokkeerd. Ze wordt niet ingekort, herschreven of genormaliseerd.
+5. **Tegenspraak tijdens het heronderzoek.** Ontstaat de onverenigbare waarneming pas binnen de nieuwe poging, dan is die poging verbruikt (A.3: afgebroken tickets blijven verbruikt). Er volgt geen append of DB-write, en A.2 blokkeert permanent, ook bij een later passend beeld. Ontvangst, vergelijking en weigering liggen bij de host zelf, niet alleen bij een testcontroller.
+6. **Gegevensbehoud.** Alle oorspronkelijke historie, alle eventbytes, bewijsrecords (A.3), verbruiksbits en DB-beelden blijven behouden. Geen automatische overschrijving, geen stille fallback naar een andere route, geen versoepeling van eigenaar-, gate-, epoch-, budget- of bevoegdheidsgrenzen. Minder automatisch herstel na herhaalde blokkade is een aanvaarde scopebeperking. Het is geen recht op gegevensverlies en geen bewezen handmatig herstel.
+7. **A.5, vervangt "Test ook meerdere historische blocked-vierlingen met nog onbewezen settlement".** De positieve proef blijft: één oude, onbewezen blocked-vierling gevolgd door een nieuwe barrière en een exacte scan leidt tot prior of successor. Vervangende negatieve proeven:
+   * directe eerste lezing intact;
+   * nul eerdere vierlingen: geen heronderzoek;
+   * heronderzoek dat blocked eindigt: daarna geen derde poging, geen verbruik en geen append;
+   * twee of meer eerdere vierlingen, een gat, een herhaling of een vastgelegde tegenspraak: weigering vóór verbruik, geen append, keten byte-gelijk bewaard;
+   * tegenspraak binnen de poging: verbruikt ticket, geen append, permanente blokkade bij de host.
+
+   Alle overige proeven van A.5 blijven verplicht. Vergelijk prefix, DB en consumptie afzonderlijk.
+8. **Compatibiliteit.** Oude enkelvoudige replay en bestaande bewijzen blijven ongewijzigd geldig. Een verifier- of replaywijziging is voor O2 niet geautoriseerd. Vereist de implementatie er toch een, dan stopt alleen het geraakte werk en meldt het de exacte bronpoort. Verruiming tot meerdere heronderzoeken kan later alleen via een apart besluit en een onafhankelijke beoordeling, als backwards-compatibele uitbreiding.
+
+#### O1, O3 en O4 · Uitleg bij bestaande normen (geen nieuwe norm)
+
+* **O1 · D.** Het sluitcriterium voor D is R1-D (§95.2.5) samen met §95.2.6 D:
+  * een vooraf berekende boeking van behouden bewijs (intenties, events, objectrijen, canonieke bytes) per toepasselijke tak, bij reserve en bij dispatch;
+  * de werkelijke omvang op ieder meetpunt ≤ die boeking;
+  * exact/+1 op de normgrenzen 256, 32768, 32768 en 134217728, afzonderlijk en gecombineerd.
+
+  Een gekalibreerde meetwaarde is een regressiepin, geen boeking. Tijdelijke JS-kopieën worden apart gevolgd als regressie- en prestatiegrens. Er volgt geen capaciteitsclaim voor het apparaat en geen sluiting van R08, R09 of fysieke geheugentoetsen.
+* **O3 · C.** Is de actuele eigenaar of gate na verlies niet betrouwbaar vast te stellen, dan is dat een blijvende, fail-closed beperking. Diagnose verkrijgt nooit bevoegdheid of annuleringsrecht, en een hiaat blijft blokkeren. Er is geen nieuw attest geautoriseerd.
+* **O4 · Integrale PASS.** Een registersleutel is PASS alleen bij:
+  * een canonieke synthetische proef op het oorspronkelijke DB-beeld met de onafhankelijke, intacte tegenproef;
+  * aanwezige eerste afwijking, dbDiff, dispatches en measuredWrites;
+  * nul ongeautoriseerde of herstelmutaties;
+  * capaciteit binnen de O1-boeking;
+  * de toepasselijke volgordes AB, BA en stale.
+
+  N/A geldt alleen met een machinaal controleerbare motivering. Alle bestaande registersleutels worden gegenereerd. Wat niet is uitgevoerd, blijft NOT RUN en telt nooit als PASS.
