@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
 import {positions} from '../h1/mix-r2.mjs';
 import {requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
 import {controller,sourcePaths} from './mix-native.mjs';
@@ -11,18 +12,61 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const origin='http://localhost/';
 const order=process.env.M14_ORDER;
 if(order)assert(['AB','BA','stale'].includes(order));
-function sampledRoute(rows){
- const peak=[0,0,0,0];
- for(const row of rows.slice().reverse()){
-  row.used.forEach((v,k)=>peak[k]=Math.max(v,peak[k]));
-  row.remaining=row.used.map((v,k)=>peak[k]-v);
+// Frozen from a separate calibration of group2-1-stage. One reservation
+// across both terminals and all four challenges. No release on abort.
+const diagnostics=process.argv.includes('--diagnose');
+if(diagnostics)assert(!order&&!process.env.ID);
+const boundary=process.argv.includes('--boundary');
+const fixed={AB:[2,18,22,1012497],BA:[2,18,22,1010933],stale:[2,21,22,1023461]};
+const realized=[0,0,0,0];
+if(boundary){
+ assert(order&&process.env.ID==='group2-1-stage');
+ assert(!process.argv.includes('--plan')&&!process.argv.includes('--join'));
+}
+// Fixed test ceilings for the observed subset, before opening any DB.
+// A stale stage adds prepare/approve/observe, never another dispatch.
+function sampledRoute(steps){
+ const ceiling=requireCapacity(boundary?fixed[order]:[2,1+5*steps+4+(order==='stale'?3:0),
+  16+10*steps,(6+steps)*1024*1024]);
+ const rows=[],peak=[0,0,0,0];
+ let booked=null;
+ return {
+  reserve(held){
+   assert(!booked);
+   booked=requireCapacity(ceiling.map((v,k)=>v+held[k]),ceiling);
+  },
+  record(row){
+   requireCapacity(row.used,booked);
+   row.used.forEach((v,k)=>peak[k]=Math.max(v,peak[k]));
+   rows.push(row);
+  },
+  finish(){
+   for(const name of ['host reserve','host prepare','host integrate','ticket issued',
+    'ticket rejected-issued','ticket consumed','resolve'])
+    assert(rows.some(r=>r.point===name),name);
+   const future=[0,0,0,0];
+   for(const row of rows.slice().reverse()){
+    row.used.forEach((v,k)=>future[k]=Math.max(v,future[k]));
+    row.remaining=row.used.map((v,k)=>future[k]-v);
+   }
+   peak.forEach((v,k)=>realized[k]=Math.max(v,realized[k]));
+   return {ceiling,peak,rows};
+  }
+ };
+}
+// Stream the complete traces. Keep only the per-key summary after hashing.
+async function* canonical(path){
+ let rest='';
+ for await(const chunk of createReadStream(path,{encoding:'utf8'})){
+  const lines=(rest+chunk).split('\n');
+  rest=lines.pop();
+  for(const line of lines){
+   const row=JSON.parse(line);
+   assert.equal(JSON.stringify(row),line);
+   yield row;
+  }
  }
- requireCapacity(peak,peak);
- for(const mask of [1,2,4,8,15]){
-  const short=peak.map((v,k)=>v-Number(!!(mask&(1<<k))));
-  assert.throws(()=>requireCapacity(peak,short),/capacity/);
- }
- return {peak,rows};
+ assert.equal(rest,'','missing final LF');
 }
 const cases=[...positions(sourcePaths)];
 assert.equal(cases.length,77);
@@ -55,10 +99,22 @@ if(process.argv.includes('--plan')||process.argv.includes('--join')){
   }
   assert.equal(n,616);
   assert.equal(index.size,539);
-  for(const path of process.argv.slice(process.argv.indexOf('--join')+2)){
-   const phases=(await readFile(path,'utf8')).trimEnd().split('\n').map(JSON.parse);
-   const counts=new Map();
-   for(const r of phases){
+  const paths=process.argv.slice(process.argv.indexOf('--join')+2);
+  const full=process.argv.includes('--full');
+  if(full)assert.equal(paths.length,3);
+  for(const [i,path] of paths.entries()){
+   const order=['AB','BA','stale'][i],counts=new Map();
+   const sequence=full?cases.flatMap(({id,phase},j)=>
+    phase==='admission'&&order!=='BA'?[[id,null]]:expected.slice(j*8,j*8+8)):[];
+   let position=0,control;
+   for await(const r of canonical(path)){
+    if(full){
+     assert.equal(r.order,order);
+     const expected=sequence[position++];
+     assert(expected);
+     assert.equal(r.reachability==='N/A',expected[1]===null);
+     assert.deepEqual([r.key??r.id,r.terminal??null],expected);
+    }
     if(r.reachability==='N/A'){
      assert(cases.some(p=>p.id===r.id&&p.phase==='admission'));
      assert(['AB','stale'].includes(r.order));
@@ -76,8 +132,22 @@ if(process.argv.includes('--plan')||process.argv.includes('--join')){
     assert.equal(r.stale.length,Number(r.order==='stale'));
     const group=r.key.split('/')[0]+'/'+r.order;
     counts.set(group,(counts.get(group)??0)+1);
-    rows.push(r);
+    if(full){
+     if(/\/(abort|loss)\/intact$/.test(r.key))control=r;
+     for(const k of ['seed','lead','dispatches','writes','delta','before','after','targetEvent'])
+      assert.deepEqual(r[k],control[k]);
+     const peak=[0,0,0,0];
+     for(const {used,remaining,parts} of r.capacity.rows.slice().reverse()){
+      assert.equal(Object.values(parts).reduce((a,b)=>a+b,0),used[3]);
+      requireCapacity(used,r.capacity.ceiling);
+      used.forEach((v,k)=>peak[k]=Math.max(v,peak[k]));
+      assert.deepEqual(remaining,used.map((v,k)=>peak[k]-v));
+     }
+     assert.deepEqual(peak,r.capacity.peak);
+    }
+    rows.push({...r,evidence:hash(r),capacity:{peak:r.capacity.peak}});
    }
+   if(full)assert.equal(position,sequence.length);
    for(const count of counts.values())assert.equal(count,8);
   }
  }
@@ -90,8 +160,11 @@ if(process.argv.includes('--plan')||process.argv.includes('--join')){
     const source=!row.id.startsWith('group');
     const evidence=index.get(row.key)??[];
     index.delete(row.key);
-    const recovery=source?'gap: writer lost, reader cannot prove current A authority':'N/A: group, no source diagnosis';
-    row.diagnosis={owner:recovery,gate:recovery};
+    row.diagnosis=source?{
+     basis:evidence.length?'writer loss in partial trials only':'planned writer loss, unmeasured',
+     owner:'gap: A writer closed, B and reader have separate identities',
+     gate:'gap: reader lease cannot attest the original writer generation'
+    }:{owner:'N/A: no source intent',gate:'N/A: no source diagnosis'};
     row.partial=evidence.map(r=>({
      order:r.order??'base',terminal:r.terminal,reachability:'executed',originalDB:true,
      firstFailure:r.first==='blocked'?'resolve: blocked':null,eventNumber:r.firstDeviation??null,
@@ -99,7 +172,7 @@ if(process.argv.includes('--plan')||process.argv.includes('--join')){
      intactControl:row.id+'/'+(r.terminal==='abort'?'abort':'loss')+'/intact',
      dbDiff:{target:r.delta,intervention:r.intervention,recovery:[]},
      dispatches:r.dispatches,measuredWrites:r.writes.length,recoveryWrites:r.recoveryWrites,
-     evidence:hash(r)
+     evidence:r.order?r.evidence:hash(r)
     }));
    }
    emit(row);
@@ -117,6 +190,13 @@ const {chromium}=process.env.PLAYWRIGHT_MODULE?await import(process.env.PLAYWRIG
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM??process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
 const cache=new Map();
 async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
+ const samples=order?sampledRoute(at+prefix.length+2):null;
+ if(boundary){
+  // Exercise the same admission before opening a context or creating a DB.
+  for(const mask of [1,2,4,8,15])
+   assert.throws(()=>samples.reserve(fixed[order].map((_,k)=>Number(!!(mask&(1<<k))))),/capacity/);
+ }
+ samples?.reserve([0,0,0,0]);
  const ctx=await browser.newContext({serviceWorkers:'block'});
  try{
   await ctx.route('**/*',async route=>{
@@ -143,8 +223,8 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    }
   });
   const owner=mode==='group2'?1:2;
-  const windows=[],samples=[];
-  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))),order?row=>samples.push(row):null);
+  const windows=[];
+  const h=await controller(ctx,origin,owner,false,line=>windows.push(JSON.parse(line.slice(line.indexOf(' ')))),samples?.record);
   const seed=requests.length;
   assert.equal(seed,3);
   const a=h.operation(owner,!mode.startsWith('unchanged'),!mode.startsWith('group')),b=h.operation(3-owner);
@@ -206,7 +286,8 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
   assert.deepEqual(final,baseline);
   assert.equal(requests.length,recoveryStart);
   assert.equal(h.measure(),dispatches);
-  let extra={};
+  let extra=diagnostics?{diagnosis:await h.diagnoseClassification(false)}:{};
+  if(diagnostics)assert.equal(requests.length,recoveryStart);
   if(order){
    const events=h.events(),last=events.at(-1),dispatch=events.at(-5);
    assert.equal(last[6],'resolve');
@@ -214,7 +295,7 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    const stale=events.filter(e=>e[6]==='observe'&&e[13][1]==='not-dispatched');
    assert.equal(stale.length,Number(order==='stale'));
    extra={order,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
-    firstDeviation:first==='blocked'?last[4]:null,capacity:sampledRoute(samples)};
+    firstDeviation:first==='blocked'?last[4]:null,capacity:samples.finish()};
   }
   return {...extra,windows,settlement:!intact?'blocked':expected,seed,lead:start-seed,dispatches,writes,delta,before:hash(before),after:hash(after),
    intervention:requests.slice(end,recoveryStart),baseline:hash(baseline),final:hash(final),first,
@@ -228,6 +309,19 @@ const seen=new Set();
 console.error(JSON.stringify({browser:browser.version(),node:process.version}));
 let failures=0;
 try{
+ if(diagnostics){
+  let count=0;
+  for(const pos of cases.filter(p=>!p.mode.startsWith('group'))){
+   for(const abort of [true,false]){
+    const result=await trial(pos,'unproved','intact',abort);
+    assert.equal(result.diagnosis.outcomes.length,8);
+    emit({id:pos.id,terminal:abort?'abort':'complete',...result});
+    count++;
+   }
+  }
+  assert.equal(count,68);
+  return;
+ }
  for(const pos of cases){
   if(process.env.ID&&pos.id!==process.env.ID)continue;
   if(pos.phase==='admission'&&['AB','stale'].includes(order)){
@@ -263,6 +357,7 @@ try{
  const n=cases.filter(p=>(!process.env.ID||p.id===process.env.ID)&&
   !(p.phase==='admission'&&['AB','stale'].includes(order))).length;
  assert.equal(pairs.size,n*8);
+ if(boundary)assert.deepEqual(realized,fixed[order]);
  assert.equal([...seen].filter(k=>matrix.has(k)).length,n*5);
  assert.equal([...seen].filter(k=>controls.has(k)).length,n*2);
 }finally{await browser.close();}

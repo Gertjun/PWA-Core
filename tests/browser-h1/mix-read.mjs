@@ -37,9 +37,10 @@ export async function bindReader(observer,profiles,index,identity){
 
 // One synthetic authority, independent of the extension recorder. Only the
 // exact issued object can advance the lifecycle, including across gate loss.
-export function readAuthority(binding,subject,current){
+export function readAuthority(binding,subject,current,report){
  const frozen=raw(subject);
  let state='prepared',issued;
+ report?.(state,frozen);
  async function live(reader,gate){
   const approved=['received','locking','scanning'].includes(state);
   assert.equal(current(approved),frozen,'stale read');
@@ -47,10 +48,16 @@ export function readAuthority(binding,subject,current){
   assert.equal(current(approved),frozen,'stale read');
  }
  async function advance(reader,ticket,from,to,gate){
-  assert(issued&&ticket===issued&&state===from,'invalid approval');
-  await live(reader,gate);
+  try{
+   assert(issued&&ticket===issued&&state===from,'invalid approval');
+   await live(reader,gate);
+  }catch(error){
+   report?.('rejected-'+from,frozen,ticket);
+   throw error;
+  }
   assert.equal(state,from);
   state=to;
+  report?.(state,frozen,issued);
  }
  return Object.freeze({
   async issue(reader){
@@ -58,6 +65,7 @@ export function readAuthority(binding,subject,current){
    assert.equal(state,'prepared');
    state='issued';
    issued=Object.freeze({subject:frozen,mode:'read-only',decision:'allow'});
+   report?.(state,frozen,issued);
    return issued;
   },
   receive:(r,t)=>advance(r,t,'issued','received',false),

@@ -59,11 +59,12 @@ export async function realm({profiles,index,seed,reader,identity}){
   }
  }
  // No promise gap between the last read callback and the first write.
- function transaction(name,command){
+ function transaction(name,command,interrupt){
   const db=connections.get(name),scope=stores(name);
   equal(db.version,1);equal([...db.objectStoreNames],scope);
   check();
   const tx=db.transaction(scope,command?'readwrite':'readonly');
+  if(interrupt==='tx-open')manager.revoke(owner);
   const image=Object.fromEntries(scope.map(k=>[k,[]]));
   let left=scope.length,error,requests=0,channel,reply;
   // Keep the same native transaction live with bounded IDB requests until
@@ -84,6 +85,7 @@ export async function realm({profiles,index,seed,reader,identity}){
    const abort=()=>{try{tx.abort();}catch{/* terminal event pending */}};
    if(command)signal.addEventListener('abort',abort,{once:true});
    tx.oncomplete=tx.onabort=event=>{
+    if(interrupt==='tx-terminal')manager.revoke(owner);
     channel?.close();
     signal.removeEventListener('abort',abort);
     if(error)reject(error);
@@ -93,6 +95,7 @@ export async function realm({profiles,index,seed,reader,identity}){
     const req=tx.objectStore(k).openCursor();
     req.onsuccess=()=>{
      try{
+      if(interrupt==='tx-cursor'&&!signal.aborted)manager.revoke(owner);
       const cursor=req.result;
       if(cursor){
        const value=cursor.value;
@@ -156,12 +159,27 @@ export async function realm({profiles,index,seed,reader,identity}){
   observed=null;
   return bytes;
  };
- if(reader)api.barrier=async name=>{
+ // Fault source only. Deliberately misattribute a distinct real readonly
+ // transaction's terminal to D. Never use it to authorize settlement.
+ if(reader)api.conflictingFact=async ({name,abort})=>{
+  check();
+  if(!held)throw Error('missing gate');
+  const db=connections.get(name),scope=[...db.objectStoreNames];
+  const tx=db.transaction(scope,'readonly');
+  const terminal=await new Promise(resolve=>{
+   tx.onabort=tx.oncomplete=e=>resolve(e.type);
+   if(abort)tx.abort();
+  });
+  check();
+  return [identity[2],db.name,db.version,scope,generation,terminal];
+ };
+ if(reader)api.barrier=async input=>{
+  const {name,interrupt}=typeof input==='string'?{name:input}:input;
   if(observed)throw Error('unconsumed observation');
   check();
   if(!held||!connections.has(name))throw Error('missing barrier scope');
   const db=connections.get(name),lease=generation,id=crypto.randomUUID();
-  const result=await transaction(name);
+  const result=await transaction(name,null,interrupt);
   check();
   if(!held||lease!==generation||db!==connections.get(name)||result.outcome!=='complete'||
      result.revoked||result.requests!==0)throw Error('unproved settlement');

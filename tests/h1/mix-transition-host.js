@@ -11,7 +11,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
  // Only the fixture bootstrap supplies the browser transport. Neither a
  // proposed extension nor an ACK can select a reader, scan or verifier.
- const profiles=clone(inputs.profiles),{acquire,foreign}=inputs.environment??{};
+ const profiles=clone(inputs.profiles),{acquire,foreign,transient,ticketState}=inputs.environment??{};
  let investigation,retained,successor,readProof=null;
  const deny=reason=>{throw Error('MIX recovery: '+reason);};
  const generation=s=>s.handle.evaluate(api=>api.generation());
@@ -59,7 +59,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   const authority=readAuthority(binding,subject,()=>{
    if(capture()!==q.before)fail();
    return raw(subject);
-  });
+  },ticketState);
   q.authority=authority;q.subject=subject;
   return Object.freeze({...authority,
    async settle(candidate,ticket,withhold){
@@ -143,8 +143,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     c.events.push(e);c.frontier=[c.frontier[0],c.events.length-1,await mixHash(e),c.events.length];
     if(observation)c.checks.push([c.frontier[2],...observation]);
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
-    // Both possible readbacks already resolve to retained objects. Reserve
-    // room for the larger link/outcome plus every owned digest before dispatch.
+    // Readbacks use retained objects. Reserve the larger link/outcome and owned digests.
     if(mixedHistory&&kind==='dispatch'){
      const maximum=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],c.events.length,c.frontier[2],
       'observe',...a.slice(7,11),step,attempt,[c.frontier[2],'complete',c.frontier[2],
@@ -153,7 +152,9 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
       new TextEncoder().encode(raw(c)).length+new TextEncoder().encode(raw(maximum)).length+4+
        (observation?new TextEncoder().encode(raw(c.checks.at(-1))).length+1:0)>MIX_PREFIX_BOUNDS.bytes)fail();
     }
-    const next=raw(c),checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    const next=raw(c);
+    transient?.(kind,next,{before,c,events,bytes,body,values,e,observation});
+    const checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     if(retained)await checkAck(owner,kind!=='approve',false);
     let publish;
     if(capacityAdmission){
@@ -199,8 +200,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    return owner;
   },
 
-  // M13 verifies the exact busy rejection at line 205 in both orders.
-  // Keep the rejection before the first await and any allocation.
+  // M13 pins the pre-await busy rejection in both orders at line 205.
   async reserve(owner,intentId,allocations,step='plan',admission=null){
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
    try{
@@ -211,6 +211,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
     const next=raw(c);
+    transient?.('reserve',next,{before,c,event,allocations});
     inputs.environment?.beforeReserve?.(next,seq+1);
     const opts={interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof};
     const planned=capacityAdmission?await planGroupBook(before,next,p,admission,capacityAdmission,opts,capacityBook?groupContinuation(capacityBook,before,event,admission.step):[],sourceCheck,capacityGroup):null;
@@ -246,6 +247,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     }
     c.objects=[...objects].sort(([x],[y])=>x<y?-1:x>y?1:0);
     const next=raw(c);
+    transient?.('integrate',next,{before,c,bytes,extension,readProof,scan:q.scan,subject:q.subject});
     const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
      groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
     await q.binding.check(q.reader,true);

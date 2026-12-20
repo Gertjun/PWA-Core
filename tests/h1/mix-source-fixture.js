@@ -322,5 +322,6 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   }
   return {id,recover,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
- return {h,recovery,profiles,operation,loseCopy:id=>copies.delete(id),reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
+ const retainedSource=()=>raw([installed,[...copies],[...observations]]);
+ return {h,recovery,profiles,retainedSource,operation,loseCopy:id=>copies.delete(id),reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
 }

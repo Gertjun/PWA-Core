@@ -697,3 +697,50 @@ for(const changed of [true,false])for(const parallel of [true,false])
    }
   }
  });
+
+test('M14 R4 C all source positions × B × terminal × current and private faults',async()=>{
+ const {positions}=await import('./h1/mix-r2.mjs');
+ const {sourcePaths}=await import('./browser-h1/mix-native.mjs');
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const current={markerDrift:'marker',missingInventory:'inventory',revoked:'owner',gateLost:'gate',
+  publication:'publication'};
+ const faults={missingOriginal:'original',missingProof:'proof',badCopy:'copy',badProof:'proof'};
+ const covered=new Set();
+ for(const {mode,phase,id,path,at,prefix} of positions(sourcePaths)){
+  if(mode.startsWith('group'))continue;
+  for(const parallel of [false,true])for(const terminal of ['abort','complete']){
+   const f=await fixture(),a=f.operation(0,!mode.startsWith('unchanged'));
+   if(parallel)await f.operation(2).run('admission');
+   for(const step of [...prefix,...path.slice(0,at).map(([name])=>name)])await a.run(step);
+   await a.run(phase,0,terminal);
+   const before=f.h.snapshot(),db=raw([f.reg(),...f.db]),events=JSON.parse(before).events.map(JSON.parse);
+   const own=events.filter(e=>e[9]===a.id),end=events.length-1;
+   assert.equal(own.at(-1)[13][1],terminal);
+   const dispatch=own.find(e=>e[6]==='dispatch'&&e[11]==='enter-committing')?.[4]??null;
+   const wrong=own.find(e=>e[6]==='observe'&&
+    (e[11]==='admission'&&e[13][1]==='abort'||
+     ['enter-committing','abandon-retire'].includes(e[11])&&e[13][1]==='complete'))?.[4]??null;
+   const diagnose=()=>f.h.diagnoseSource(a.id,before);
+   const control=await diagnose();
+   assert.deepEqual(control.first,{dispatch,incomplete:null,phase:wrong},id);
+   assert.equal(control.wrongPhase,wrong!==null);
+   assert.equal(control.forbiddenDispatch,dispatch!==null);
+   for(const [key,gap] of Object.entries(current))for(const [fault,missing] of Object.entries(faults)){
+    const old=f.control[key],saved=f.control[fault];
+    f.control[key]=key==='publication'?'unknown':true;
+    f.control[fault]=true;
+    const d=await diagnose();
+    assert.deepEqual(d.first,{dispatch,incomplete:end,phase:wrong});
+    assert.equal(d.forbiddenDispatch,dispatch===null?null:true);
+    assert.equal(d.wrongPhase,control.wrongPhase);
+    assert(d.currentGaps.includes(gap)&&d.currentGaps.includes(missing));
+    f.control[key]=old;f.control[fault]=saved;
+    assert.deepEqual(await diagnose(),control);
+    assert.equal(f.h.snapshot(),before);
+    assert.equal(raw([f.reg(),...f.db]),db);
+    covered.add(raw([id,parallel,terminal,key,fault]));
+   }
+  }
+ }
+ assert.equal(covered.size,34*2*2*5*4);
+});
