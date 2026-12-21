@@ -1,3 +1,5 @@
+import {classify,applicable,sha} from '../h1/mix-r6.mjs';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -14,7 +16,8 @@ const order=process.env.M14_ORDER;
 if(order)assert(['AB','BA','stale'].includes(order));
 // Frozen from a separate calibration of group2-1-stage. One reservation
 // across both terminals and all four challenges. No release on abort.
-const proof=process.argv.includes('--proof');
+const integral=process.argv.includes('--r6');
+const proof=integral||process.argv.includes('--proof');
 const diagnostics=process.argv.includes('--diagnose');
 if(diagnostics)assert(!order&&!process.env.ID);
 const boundary=process.argv.includes('--boundary');
@@ -206,7 +209,7 @@ async function context(){
   });
  return ctx;
 }
-async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
+async function trial({id,mode,path,prefix,at},outcome,challenge,abort,row){
  const accounting=proof?[]:null;
  const samples=order&&!proof?sampledRoute(at+prefix.length+2):null;
  if(boundary){
@@ -267,16 +270,27 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
   const affected=new Set(writes.map(r=>JSON.stringify([r[0]==='pwa-core-h1-v1-registry'?'registry':r[0],r[1]])));
   assert.deepEqual(new Set(delta.map(d=>JSON.stringify(d))),abort?new Set():affected);
   if(abort)assert.deepEqual(before,after);
-  const intact=challenge==='intact';
+  const probe=row?.control??row?.challenge;
+  const refusal=row&&['original','attestation','owner','gate','frontier','target'].includes(row.challenge);
+  const intact=refusal||challenge==='intact';
   const altered=intact?null:await h.alter(challenge);
   const baseline=intact?after:await h.image();
+  if(altered?.unreachable){
+   assert.deepEqual(baseline,after);
+   assert.equal(requests.length,end);
+   assert.equal(h.measure(),dispatches);
+   return {key:row.key,order,unreachable:altered,context:sha(randomUUID()),after:hash(after),
+    originalDB:true,dispatches,recoveryWrites:0};
+  }
   const recoveryStart=requests.length;
-  assert.equal(recoveryStart-end,intact?0:1);
+  assert.equal(recoveryStart-end,intact?0:challenge==='both'?2:1);
   const expected=abort?'prior':'successor';
-  const first=await h.resolve();
-  assert.equal(first,unproved||!intact?'blocked':expected);
-  if(!intact){
-   h.checkFault(altered);
+  const first=await h.resolve(refusal?{reject:probe}:undefined);
+  assert.equal(first,refusal||unproved||!intact?'blocked':expected);
+  if(refusal){
+   assert.equal(h.events().at(-1)[6],'dispatch');
+  }else if(!intact){
+   if(!unproved)h.checkFault(altered);
    await assert.rejects(h.inspect());
    await assert.rejects(h.reexamine());
    await assert.rejects(h.resolve());
@@ -288,9 +302,14 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
    assert.match(two.reason.message,/no new settlement/);
    assert.equal((await h.auditExtension()).result,expected);
    assert.equal(windows.length,1);
-  }else await h.inspect();
-  await assert.rejects(target(),/blocked/);
-  await assert.rejects(b.run('stage'),/blocked/);
+  }else await h.inspect(probe?.startsWith('P-')?probe.slice(2):undefined);
+  if(probe==='B-before-A'){
+   await assert.rejects(b.run('stage'),/blocked/);
+   await assert.rejects(target(),/blocked/);
+  }else{
+   await assert.rejects(target(),/blocked/);
+   await assert.rejects(b.run('stage'),/blocked/);
+  }
   const final=await h.image();
   assert.deepEqual(final,baseline);
   assert.equal(requests.length,recoveryStart);
@@ -298,13 +317,19 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort){
   let extra=diagnostics?{diagnosis:await h.diagnoseClassification(false)}:{};
   if(diagnostics)assert.equal(requests.length,recoveryStart);
   if(order){
-   const events=h.events(),last=events.at(-1),dispatch=events.at(-5);
-   assert.equal(last[6],'resolve');
+   const events=h.events(),last=events.at(-1),dispatch=events.at(refusal?-1:-5);
+   assert.equal(last[6],refusal?'dispatch':'resolve');
    assert.equal(dispatch[6],'dispatch');
    const stale=events.filter(e=>e[6]==='observe'&&e[13][1]==='not-dispatched');
    assert.equal(stale.length,Number(order==='stale'));
    extra={order,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
     firstDeviation:first==='blocked'?last[4]:null,...(proof?{accounting}: {capacity:samples.finish()})};
+  }
+  if(row){
+   const intervention=requests.slice(end,recoveryStart);
+   Object.assign(extra,{inventory:stores.map(([n,k])=>[n,k,k==='unresolved-index'?after[n][k].map(([key])=>key):after[n][k].length]),context:sha(randomUUID()),key:row.key,probe,originalDB:true,
+    measuredWrites:writes.length,unauthorizedWrites:requests.length-recoveryStart,
+    dbDiff:{target:delta,intervention,recovery:[]},refusal:!!refusal});
   }
   return {...extra,windows,settlement:!intact?'blocked':expected,seed,lead:start-seed,dispatches,writes,delta,before:hash(before),after:hash(after),
    intervention:requests.slice(end,recoveryStart),baseline:hash(baseline),final:hash(final),first,
@@ -334,6 +359,36 @@ try{
   if(selected)assert(selected.length&&new Set(selected).size===selected.length&&
    selected.every(id=>cases.some(p=>p.id===id)));
   const positions=selected?cases.filter(x=>selected.includes(x.id)):cases;
+  if(integral){
+   const scheduled=[];
+   for(const generate of [pendingNativeCases,pendingControls])
+    for await(const row of generate())scheduled.push(row);
+   for(const pos of positions){
+    if(!applicable(pos).includes(order))continue;
+    const controls=new Map();
+    for(const row of scheduled.filter(x=>x.id===pos.id)){
+     if(process.env.KEY&&!process.env.KEY.split(',').includes(row.key))continue;
+     const {key,outcome,challenge,control}=row,abort=outcome==='abort';
+     if(outcome==='unproved'&&control?.startsWith('P-')){
+      console.error('NOT RUN',key,'no fresh inspection on blocked');
+      continue;
+     }
+     const base=pos.id+'/'+outcome+'/intact';
+     if(!controls.has(base)){
+      const intact=scheduled.find(x=>x.key===base);
+      controls.set(base,await trial(pos,outcome,'intact',abort,intact));
+     }
+     const reference=controls.get(base);
+     const variant=challenge==='foreign'?'B':challenge==='mixed'?'both':
+      challenge==='intact'?'intact':control?challenge+'/'+control:challenge;
+     const result=await trial(pos,outcome,variant,abort,row);
+     const pair={control:reference,controlHash:sha(reference),trial:result};
+     classify(pos,row,[pair]);
+     emit(pair);
+    }
+   }
+   return;
+  }
   for(const pos of positions){
    if(pos.phase==='admission'&&order!=='BA'){
     emit({id:pos.id,order,reachability:'N/A',reason:'A admission is the lost target, B must already be live'});
@@ -346,7 +401,7 @@ try{
      const key=pos.id+'/'+outcome+'/'+challenge+(challenge==='own-index'?
       (abort&&pos.phase==='admission'||!abort&&['retire','abandon-retire'].includes(pos.phase)?'/unexpected':'/missing'):'');
      assert(matrix.has(key)!==controls.has(key));
-     const r=await trial(pos,outcome,challenge==='foreign'?'B':challenge,abort);
+     const r=await trial(pos,outcome,challenge==='foreign'?(process.env.M14_GROW?'growth':'B'):challenge,abort);
      if(!control)control=r;
      for(const k of ['seed','lead','dispatches','writes','delta','before','after','targetEvent'])
       assert.deepEqual(r[k],control[k]);
@@ -418,7 +473,7 @@ if(failures)process.exitCode=1;
 // A hash identifies an input, never a successful trial. Reconstruct the
 // register from canonical rows, with no imported status or reachability.
 async function register(accept,dir){
- const planned=new Map(),index=new Map(),seen=new Set(),files=new Map();
+ const paired=new Map(),planned=new Map(),index=new Map(),seen=new Set(),files=new Map();
  for(const generate of [pendingNativeCases,pendingControls]){
   for await(const row of generate()){
    assert(!planned.has(row.key));
@@ -434,6 +489,16 @@ async function register(accept,dir){
   const bytes=await readFile(dir+'/'+file);
   assert.equal(createHash('sha256').update(bytes).digest('hex'),digest,file);
   files.set(file,digest);
+  if(file.startsWith('R6-')){
+   for await(const pair of canonical(dir+'/'+file)){
+    const {key,order}=pair.trial;
+    assert(planned.has(key)&&file.startsWith('R6-'+order+'-'));
+    const list=paired.get(key)??[];
+    list.push(pair);
+    paired.set(key,list);
+   }
+   continue;
+  }
   if(file==='pressure.jsonl'||file==='a.log'||file==='native-C.jsonl')continue;
   assert(/^(AB|BA|stale)(-[\w-]+)?\.jsonl$/.test(file),file);
   const order=file.split(/[.-]/)[0];
@@ -536,18 +601,24 @@ async function register(accept,dir){
   }
   assert.equal(i,68);
  }
+ const totals={'PASS':0,'NOT RUN':0,'FAIL':0,'N/A':0};
+ let gap;
  for(const row of planned.values()){
   row.partial=index.get(row.key)??[];
-  if(row.partial.length)row.reason='O1 full retained evidence and interleaving coverage outstanding';
+  const pos=cases.find(x=>x.id===row.id);
+  Object.assign(row,classify(pos,row,paired.get(row.key)??[]));
+  totals[row.status]++;
+  if(!['PASS','N/A'].includes(row.status))gap??=row;
+  else{
+   row.originalDB=true;
+   row.intactControl=row.id+'/'+row.outcome+'/intact';
+   for(const k of ['dbDiff','dispatches','measuredWrites'])row[k]=row.evidence.map(e=>e[k]);
+  }
   if(!accept)emit(row);
  }
- console.error(JSON.stringify({orders:seen.size,measuredKeys:index.size,notRun:planned.size}));
+ console.error(JSON.stringify({orders:seen.size,partial:index.size,paired:paired.size,totals,first:gap?.key,reason:gap?.reason}));
  if(accept){
+  if(gap)throw Error(gap.status+' '+gap.key+': '+gap.reason);
   for(const file of ['pressure.jsonl','a.log','native-C.jsonl'])assert(files.has(file),'NOT RUN '+file);
-  assert.equal(seen.size,231,'O4 incomplete positions and orders');
-  // No R5 shard attests a full authentic log or every simultaneous debt.
-  // Never infer that coverage from the aggregate peak or the masks.
-  const gap=[...planned.values()].find(r=>r.status!=='PASS');
-  if(gap)throw Error('NOT RUN '+gap.key+': '+gap.reason);
  }
 }

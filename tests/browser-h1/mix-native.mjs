@@ -1,4 +1,5 @@
-import {capacityPlan,admitNative,boundaryVectors,diagnosisOracle,measureEvidence,investigationBook,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
+import {checkScan} from '../h1/mix-transition-host.js';
+import {diagnosisOracle,measureEvidence,investigationBook,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
 import {probeBlockedHistory,continuation,replayContinuation,auditSettlement} from './mix-read.mjs';
 import {groupPath,routes,positions} from '../h1/mix-r2.mjs';
 import {verifyRetiredInventory} from '../../js/core/h1/retired-history.js';
@@ -39,7 +40,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   observe('ticket '+state);
  }:undefined;
  const transient=sample?(kind,next,locals)=>observe('host '+kind,next,locals):undefined;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,...(accounting?{forecast,charge}:{}),nativeTerminal:()=>log.at(-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,nativeTerminal:()=>log.at(-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -88,51 +89,13 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  function beforeReserve(candidate,count){
   account('reserve',candidate,count,[f.reg(),...f.db],7);
  }
- let book,debt;
- function forecast(before,prefix,paths){
-  const {s,before:prior}=active,profile=createProfileCatalog(f.profiles).resolve(f.profiles[s.i]);
-  const foreign=[...f.db].filter(([v])=>!vaults(s.i).includes(v));
-  const records=[f.retainedSource(),raw([f.reg(),...f.db]),raw(checks),raw(samples),raw(debt??null)];
-  const calculate=()=>nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,debt);
-  book={...calculate(),calculate,prior,points:[],step:JSON.parse(JSON.parse(paths[1][1].at(-2)).events.at(-1))[11]};
-  admit('reserve');
- }
- function admit(point){
-  const {peak}=book.plan;
-  if(point==='dispatch')assert.deepEqual(book.calculate().plan,book.plan);
-  if(pressure?.point===point){
-   pressure.prefix=h.snapshot();
-   pressure.log=raw(log);
-   pressure.peak=peak;
-   const {over}=boundaryVectors(peak).find(x=>x.mask===pressure.mask);
-   if(pressure.mask===8){
-    // Fill the private array with a real, separately retained UTF-8
-    // record. The added comma and outer JSON quoting count as well.
-    const literal=raw(['é😀','"\\\n']);
-    const pad=literal+'x'.repeat(over[3]-size(literal)-1);
-    const bytes=Buffer.byteLength(raw([pad]))-1;
-    assert.equal(bytes,over[3]);
-    pressure.padding=bytes;pressure.retained=pad;
-    admitNative(measureEvidence(book.frame(book.D,log)),[0,0,0,bytes]);
-   }
-   admitNative(peak,over);
-   assert.fail('short reservation admitted');
-  }
-  for(const {held,over} of boundaryVectors(peak)){
-   admitNative(peak,held);
-   assert.throws(()=>admitNative(peak,over),/capacity/);
-  }
-  accounting.push({point,step:book.step,peak,masks:15,
-   branches:book.plan.branches.map(({id,steps})=>[id,steps[0].remaining]),points:book.points});
- }
- function charge(kind,before,next){
-  if(kind==='dispatch'){
-   assert.equal(next,book.D);
-   admit('dispatch');
-  }
-  const current=measureEvidence(book.frame(next,log,[before]));
-  assert(current.every((n,k)=>n<=book.plan.peak[k]),raw({kind,current,peak:book.plan.peak}));
-  book.points.push([kind,current,book.plan.peak.map((v,k)=>v-current[k])]);
+ let debt;
+ function inventory(){
+  const {s,before:prior}=active??{};
+  return {prior,profile:s&&createProfileCatalog(f.profiles).resolve(f.profiles[s.i]),
+   foreign:s&&[...f.db].filter(([v])=>!vaults(s.i).includes(v)),log,debt,
+   source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks),samples:raw(samples),
+   pending:pending?raw([pending.original,pending.event,pending.prior,pending.successor]):'null'};
  }
  function expected(i){
   return {registry:f.reg(),...Object.fromEntries(vaults(i).map(v=>[physical(v),f.db.get(v)]))};
@@ -315,7 +278,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   await call(s.handle,'check');
   if(retiredGate)await retiredGate('readback',s,actual);
   log.push(raw([link,actual]));
-  if(accounting)charge('readback',pending.original,h.snapshot());
+  if(accounting)h.meter('readback');
   pending=null;
   if(!committed)halted=true;
   assert.equal(committed,fault!=='abort');
@@ -435,6 +398,39 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     assert.equal(count,subject.frontier[3]+events.length);
     return raw({...subject,frontier:frontier(),link:pending.link,prior:pending.prior,successor:pending.successor});
    };
+   if(probe?.reject){
+    const reason=probe.reject;
+    if(reason==='owner')await assert.rejects(binding.check(s,true),/foreign reader/);
+    else if(reason==='gate')await assert.rejects(binding.check(observer,false),assert.AssertionError);
+    else if(reason==='original'||reason==='private-missing'){
+     await assert.rejects(h.verifyWithoutOriginal(original),/overgangsbewijs/);
+    }else if(reason==='offered-copy'||reason==='stale-prefix'){
+     const offered=JSON.parse(original);
+     if(reason==='offered-copy')offered.events.reverse();
+     else offered.events.pop();
+     await assert.rejects(h.verify(raw(offered)),/overgangsbewijs/);
+    }else if(reason==='target'){
+     const changed=JSON.parse(original),d=JSON.parse(changed.events.at(-1));
+     d[13][1]=d[13][1]==='registry'?physical(vs[0]):'registry';
+     changed.events[changed.events.length-1]=raw(d);
+     changed.frontier[2]=hash(d);
+     await assert.rejects(h.verify(raw(changed)),/overgangsbewijs/);
+    }else if(reason==='frontier'){
+     assert.throws(()=>h.authorize({...subject,frontier:JSON.parse(h.prefix()).frontier}),/testhost/);
+    }else{
+     const [field,action]=(reason==='attestation'?'observer-absent':reason).split('-');
+     const expected={owner:identity[0],epoch:identity[1],dispatch:identity[2],observer:session,scope, vaults:vs};
+     assert(Object.hasOwn(expected,field));
+     const offered=structuredClone(expected);
+     if(action==='absent')delete offered[field];
+     else offered[field]=identity;
+     assert.throws(()=>h.checkAttestation(offered),/testhost/);
+     h.checkAttestation(expected);
+    }
+    assert.equal(h.snapshot(),original);
+    h.meter('refusal');
+    return 'blocked';
+   }
    if(recovery){
     for(const key of ['prior','successor'])assert.throws(()=>h.authorize({...subject,[key]:external}));
     // Rebuild every affected link so a broken hash cannot mask the error.
@@ -648,13 +644,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }
    pending.audit=audit;pending.read=bytes;
    log.push(raw(subject),scan,bytes);
-   if(accounting){
-    const readProof=raw([link,events,identity[0],identity[1],scan,null]);
-    const held=[original,prior,successor,raw(subject),bytes,raw(scan),readProof,raw(ticket)];
-    const actual=measureEvidence(book.frame(h.snapshot(),log,held));
-    requireCapacity(actual,book.plan.peak);
-    book.points.push(['read',actual,book.plan.peak.map((v,k)=>v-actual[k])]);
-   }
+   if(accounting)h.meter('read');
    if(sample)observe('resolve',h.snapshot(),scan);
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
@@ -1072,7 +1062,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   inspectedSource=null;
   console.log('H1_M14_DIAGNOSIS '+raw({mode,target,id,step:last[11],result,outcomes,lost}));
  }
- async function inspect(){
+ async function inspect(omit){
   assert(recovery&&halted&&!busy&&pending);
   const {observer,classification,event,successor,prior}=pending;
   assert(['prior','successor'].includes(classification));
@@ -1093,6 +1083,20 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.deepEqual(proof.physicalDigests,[...f.db.keys()].map(v=>[v,observed.get(v)]));
    assert.deepEqual(await call(s.handle,'scan'),actual);
    await call(s.handle,'check');
+   if(omit){
+    const c=snapshot(),dispatch=c.events.map(JSON.parse).findLast(e=>e[6]==='dispatch');
+    const profile=createProfileCatalog(f.profiles).resolve(f.profiles[s.i]);
+    const offered={owner:s.session,gate:await call(s.handle,'gateId'),inventory:actual,
+     approval:dispatch[13][0],epoch:s.epoch,schema:Object.entries(actual).map(([k,v])=>[k,Object.keys(v)]),
+     locks:sessionLockNames(profile),catalog:f.profiles,frontier:c.frontier,
+     index:actual.registry['unresolved-index'],
+     anchors:Object.entries(actual.registry).filter(([k])=>k.includes('anchor')),
+     capacity:accounting.at(-1).peak};
+    assert(Object.hasOwn(offered,omit));
+    await h.checkInspection(offered);
+    delete offered[omit];
+    await assert.rejects(h.checkInspection(offered),/incomplete inspection/);
+   }
    sessions.set(s.i,s);
    checks.push(['fresh full P',s.session,s.epoch,classification]);
    if(classification==='successor'){
@@ -1214,7 +1218,46 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(3-owner).map(v=>[v,f.db.get(v)])];
   const [image,other]=structuredClone(baseline);
   let name,store,key,value=null;
-  if(['unknown-metadata','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind)){
+  if(kind==='both'){
+   for(const [dbName,db] of [[physical(vaults(owner)[0]),image[physical(vaults(owner)[0])]],[physical(other[0][0]),other[0][1]]]){
+    const before=catalogImage([image,other]);
+    const [old,after]=await mutate({name:dbName,store:'vault-record',key:'current',value:null},before);
+    assert.deepEqual(old,before);
+    db['vault-record']=[];
+    assert.deepEqual(after,catalogImage([image,other]));
+   }
+   pending.changed=true;
+   return raw([image,other]);
+  }
+  function catalogImage([own,others]){
+   return {...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))};
+  }
+  if(kind.includes('-artifact')){
+   const [action,type]=kind.split('/');
+   const stores=type?[type==='stage'?'staged-candidate':'receipt']:['staged-candidate','receipt'];
+   const missing=action==='missing-artifact';
+   const possible=vaults(owner).flatMap(v=>stores.map(k=>[physical(v),k]));
+   const target=possible.find(([n,k])=>!!image[n][k].length===missing);
+   if(!target)return {unreachable:missing?'absent':'present',rows:possible.map(([n,k])=>[n,k,image[n][k].length])};
+   [name,store]=target;
+   if(missing)key=image[name][store].pop()[0];
+   else{
+    key=pending.event[9];value='unexpected';
+    image[name][store].push([key,value]);
+   }
+  }else if(kind.includes('-index/')){
+   const [role,action]=kind.split('/');
+   name='registry';store='unresolved-index';
+   key=vaults(role==='own-index'?owner:3-owner)[0];
+   const rows=image.registry[store],i=rows.findIndex(([v])=>v===key);
+   if((action==='unexpected')===(i>=0))return {unreachable:i>=0?'present':'absent',rows:[[name,store,Number(i>=0),key]]};
+   if(action==='missing')rows.splice(i,1);
+   else{
+    value=pending.event[12];
+    if(i>=0)rows[i][1]=value;
+    else{rows.push([key,value]);rows.sort(([a],[b])=>a<b?-1:1);}
+   }
+  }else if(['unknown-metadata','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind)){
    if(kind==='unknown-metadata'){
     name=physical(vaults(2)[0]);store='source-cursor';key=['unknown','unknown'];value='unknown';
     other[0][1][store].push([key,value]);
@@ -1256,15 +1299,21 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     assert(index>=0);rows.splice(index,1);
    }
   }else{
-   const foreign=kind==='B';
+   const foreign=kind==='B'||kind==='growth';
    name=physical(vaults(foreign?3-owner:owner)[0]);store='vault-record';key='current';
    const db=foreign?other[0][1]:image[name];
-   assert.equal(db[store].length,1);db[store]=[];
+   assert.equal(db[store].length,1);
+   if(kind==='growth'){
+    value=structuredClone(db[store][0][1]);
+    value.snapshot.envelope+='x'.repeat(300000);
+    db[store][0][1]=value;
+   }else db[store]=[];
   }
   const bytes=raw([image,other]);
+  if(accounting)checkScan(raw(baseline),bytes);
   assert.notEqual(bytes,raw(baseline));
-  const catalog=([own,others])=>({...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))});
-  const replace=['invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
+  const catalog=catalogImage;
+  const replace=kind.endsWith('/wrong')||['growth','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
   pending.changed=true;
   const [before,after]=await mutate({name,store,key,value,replace},catalog(baseline));
   assert.equal(raw(before),raw(catalog(baseline)));
@@ -2597,71 +2646,3 @@ export async function r2(scenario,origin,context){
 
 // Closed synthetic routes only. Keep the candidate and predecessor
 // simultaneously, including the native log before and after the write.
-// Random IDs and digests have the same encoded width as the placeholders.
-function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,stale){
- const branches=[],fixed=[prefix,...records];
- const frame=(capture,history,extra=[])=>({capture,log:raw(history),privateRecords:[...fixed,...extra]});
- const complete=paths.find(([id])=>id==='complete')[1];
- const D=complete.at(-2),c=JSON.parse(D),dispatch=JSON.parse(c.events.at(-1));
- const [,name,delta]=dispatch[13],link=c.frontier[2],proposal=JSON.parse(c.events.at(-3))[13];
- const objects=new Map(c.objects),post=proposal[proposal.length===12?9:15];
- const target=name==='registry'?post:post.find(([v])=>physical(v)===name)[1];
- const successor={...prior,[name]:JSON.parse(objects.get(target))};
- const base=frame(before,log);
- for(const [id,path] of paths){
-  const frames=path.map((capture,i)=>frame(capture,log,[path[i-1]??before]));
-  if(id!=='not-dispatched'){
-   const tx={image:prior[name],outcome:id==='complete'?'complete':'abort',requests:delta.length,revoked:false};
-   const actual=id==='complete'?successor:prior;
-   const history=[...log,raw([link,name,tx])];
-   frames.push(frame(path.at(-1),[...history,raw([link,actual])],[D,raw(prior),raw(successor)]));
-   if(stale&&id==='complete'){
-    const last=JSON.parse(path.at(-1)),a=stale.event;
-    const event=['pwa-core','h1-mix-fixture-event',1,last.frontier[0],last.events.length,last.frontier[2],
-     'observe',...a.slice(7,13),[stale.prep,'not-dispatched',hash(actual.registry),a[13][4],a[13][2]]];
-    last.events.push(raw(event));
-    last.frontier=[event[3],event[4],hash(event),last.events.length];
-    frames.push(frame(raw(last),[...history,raw([link,actual])],[path.at(-1)]));
-   }
-   if(id==='unknown'){branches.push({id,frames});continue;}
-   const scans=new Map([['unproved',null],['read',raw([actual,foreign])]]);
-   const drift=structuredClone(foreign);
-   drift[0][1]['vault-record']=[];
-   scans.set('foreign',raw([actual,drift]));
-   const changed=structuredClone(actual),rows=changed.registry['unresolved-index'];
-   const key=dispatch[10][0],index=rows.findIndex(([v])=>v===key);
-   if(index>=0)rows.splice(index,1);
-   else{
-    const opposite=id==='complete'?prior:successor;
-    const row=opposite.registry['unresolved-index'].find(([v])=>v===key);
-    if(row)rows.push(row);
-   }
-   if(index>=0||rows.some(([v])=>v===key)){
-    rows.sort(([a],[b])=>a<b?-1:1);
-    scans.set('own-index',raw([changed,foreign]));
-   }
-   for(const [variant,scan] of scans){
-    const subject={frontier:c.frontier,scope:dispatch[7],intent:dispatch[9],vs:dispatch[10],
-     attempt:dispatch[12],link,session:dispatch[8],read:dispatch[12],prior:raw(prior),
-     successor:raw(successor),profile,locks:sessionLockNames(profile)};
-
-    const {prepare,bytes}=continuation({...subject,foreign:raw(foreign)},c.frontier,scan);
-    const description=raw({...subject,prepare,foreign:raw(foreign)});
-    const part=JSON.parse(bytes),table=new Map(objects);
-    for(const [h,value] of part.objects){
-     if(table.has(h))assert.equal(table.get(h),value);
-     table.set(h,value);
-    }
-    const candidate=raw({...c,events:[...c.events,...part.events],objects:[...table].sort(),frontier:part.frontier});
-    const readProof=raw([link,part.events,dispatch[8],4,scan,null]);
-    const records=[D,subject.prior,subject.successor,description,bytes,raw(scan),readProof,
-     raw({subject:description,mode:'read-only',decision:'allow'})];
-    const end=frame(candidate,[...history,description,scan,bytes],records);
-    branches.push({id:id+'/'+variant,frames:[...frames.slice(0,path.length-1),end]});
-   }
-  }
-  branches.push({id,frames});
- }
- const plan=capacityPlan(base,branches);
- return {plan,frame,D,successor};
-}

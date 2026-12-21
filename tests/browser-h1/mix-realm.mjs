@@ -132,7 +132,7 @@ export async function realm({profiles,index,seed,reader,identity}){
   }
   return result;
  }
- const api={writeCount:()=>writeCount,enter,leave,open,scan,check,close:async()=>{
+ const api={gateId:()=>{check();return held?generation:null;},writeCount:()=>writeCount,enter,leave,open,scan,check,close:async()=>{
   for(const db of connections.values())db.close();
   await manager.close(owner);
  }};

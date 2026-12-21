@@ -772,3 +772,69 @@ test('M14 R5 §95.2.6 C separates forbidden dispatch from aborted observation',(
  rows.push(make(9,'observe','complete'));
  assert.deepEqual(diagnosisOracle(rows),{dispatch:5,wrong:9});
 });
+
+import {classify,sha} from './h1/mix-r6.mjs';
+import {checkScan,scanGrowth} from './h1/mix-transition-host.js';
+
+test('M14 R6 D-02/03/05 conflict, missing retained copy and UTF-8 scan growth',()=>{
+ const s=raw(['é','"','\\','😀']);
+ assert.throws(()=>measureEvidence(frame([genesis],[['h',s],['h','[]']])),/capacity/);
+ const short=measureEvidence(frame([genesis],[],[],[s]));
+ const actual=measureEvidence(frame([genesis],[],[],[s,s]));
+ assert.throws(()=>requireCapacity(actual,short),/capacity/);
+ for(const field of ['vault-record','unresolved-index']){
+  const scan=value=>raw({[field]:[['key',value]]});
+  const base=scan(s),growth=scan(s+'x'.repeat(scanGrowth));
+  checkScan(base,growth);
+  checkScan(growth,base);
+  checkScan(base,scan('é😀\n"'));
+  assert.throws(()=>checkScan(base,scan(s+'x'.repeat(scanGrowth+1))),/capacity/);
+  assert.throws(()=>checkScan(base,undefined),/capacity/);
+ }
+});
+
+test('M14 R6 D-11 B alone fits, A stale tail blocks before B, timeout cannot consume a ticket',async()=>{
+ const {initial,a,ab,stale}=bookingFixture();
+ const route=steps=>[{id:'AB',steps}];
+ const limited=createCapacityBook(initial,route([a,ab])).snapshot().peak;
+ assert.throws(()=>createCapacityBook(initial,route([a,ab,stale]),limited),/capacity/);
+ const book=createCapacityBook(initial,route([a,ab,stale]));
+ book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
+ const held=book.snapshot();
+ const signal=AbortSignal.timeout(1);
+ await new Promise(resolve=>setTimeout(resolve,10));
+ assert(signal.aborted);
+ assert.deepEqual(book.snapshot(),held);
+ book.commit(book.prepare(ab.binding,ab.frame),ab.binding,a.frame);
+ assert.deepEqual(book.commit(book.prepare(stale.binding,stale.frame),stale.binding,ab.frame).remaining,[0,0,0,0]);
+});
+
+test('M14 R6 O4 paired evidence refuses gaps, duplicate orders, invalid N/A, writes and overflow',()=>{
+ // Validator unit vectors only. No generated fixture is written to the register.
+ const pos={id:'fixture',phase:'stage',prefix:[],at:0};
+ const row={key:'fixture/abort/intact',outcome:'abort',challenge:'intact'};
+ const records=['AB','BA','stale'].map(order=>{
+  const accounting=[];
+  for(let i=0;i<2+Number(order==='stale');i++){
+   for(const point of i===2?['reserve']:['reserve','dispatch']){
+    accounting.push({point,binding:sha(i),masks:15,peak:[1,9,2,100],branches:Array(8).fill([]),
+     points:[['read',[1,9,2,100],[0,0,0,0]]]});
+   }
+  }
+  const control={context:sha([order,0]),order,key:row.key,originalDB:true,seed:3,lead:0,
+   before:sha(1),after:sha(1),final:sha(1),baseline:sha(1),writes:[['registry']],measuredWrites:1,
+   stale:order==='stale'?[2]:[],targetEvent:5,resolveEvent:9,first:'prior',firstDeviation:null,
+   intervention:[],delta:[],dbDiff:{target:[],intervention:[],recovery:[]},dispatches:2,
+   recoveryDispatches:0,recoveryWrites:0,unauthorizedWrites:0,refusal:false,accounting};
+  return {control,controlHash:sha(control),trial:{...structuredClone(control),context:sha([order,1])}};
+ });
+ assert.equal(classify(pos,row,records).status,'PASS');
+ assert.equal(classify(pos,row,records.slice(1)).status,'NOT RUN');
+ assert.throws(()=>classify(pos,row,[...records,records[0]]));
+ for(const mutate of [p=>delete p.control,p=>p.trial.recoveryWrites++,p=>p.trial.unreachable={},
+  p=>p.trial.accounting[0].points[0][1][3]++,p=>p.trial.originalDB=false,p=>p.trial.unauthorizedWrites++,
+  p=>p.control.context=p.trial.context,p=>delete p.trial.dbDiff]){
+  const copy=structuredClone(records);mutate(copy[0]);
+  assert.throws(()=>classify(pos,row,copy));
+ }
+});
