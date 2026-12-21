@@ -82,21 +82,39 @@ export function classify(pos,row,records){
    assert(x.accounting.every(b=>['reserve','dispatch'].includes(b.point)));
    assert.equal(x.accounting.filter(b=>b.point==='dispatch').length,x.dispatches);
    assert.equal(x.accounting.filter(b=>b.point==='reserve').length,x.dispatches+x.stale.length);
-   const attempts=new Set();
+   const attempts=new Map(),dispatched=new Set();
    for(const b of x.accounting){
     digest(b.binding);
     assert.equal(b.masks,15);
     assert(b.branches.length>=8&&b.points.length);
     requireCapacity(b.peak);
-    if(b.point==='reserve')assert(!attempts.has(b.binding));
-    else assert(attempts.has(b.binding));
-    attempts.add(b.binding);
-    for(const [,actual,remaining] of b.points){
+    if(b.point==='reserve'){
+     assert(!attempts.has(b.binding));
+     attempts.set(b.binding,b);
+    }else{
+     assert(!dispatched.has(b.binding));
+     dispatched.add(b.binding);
+     const reservation=attempts.get(b.binding);
+     assert(reservation);
+     assert.deepEqual(b.peak,reservation.peak);
+     assert.deepEqual(b.points,reservation.points);
+     assert.deepEqual(b.branches,reservation.branches);
+     assert(b.points.some(p=>p[0]==='dispatch'));
+    }
+    for(const [kind,actual,remaining,delta,from,to,gate,oldBytes,newBytes] of b.points){
+     digest(from);digest(to);
+     assert(Number.isSafeInteger(oldBytes)&&Number.isSafeInteger(newBytes)&&oldBytes>0&&newBytes>0);
+     assert.equal(delta,newBytes-oldBytes);
+     if(['reserve','prepare','dispatch','observe','integrate'].includes(kind))
+      assert(Number.isSafeInteger(gate)&&gate>0);
      requireCapacity(actual,b.peak);
      assert.deepEqual(remaining,b.peak.map((v,i)=>v-actual[i]));
     }
    }
-   assert.equal(x.accounting.at(-1).points.at(-1)[0],refusal?'refusal':'read');
+   const terminal=x.accounting.at(-1).points.map(p=>p[0]);
+   const suffix=refusal?['dispatch','investigate','refusal']:
+    ['dispatch','investigate','authority','settle','integrate','read'];
+   assert.deepEqual(terminal.slice(-suffix.length),suffix);
   }
   assert.equal(c.baseline,c.after);
   assert.deepEqual(c.intervention,[]);

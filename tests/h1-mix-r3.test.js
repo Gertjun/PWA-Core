@@ -816,9 +816,10 @@ test('M14 R6 O4 paired evidence refuses gaps, duplicate orders, invalid N/A, wri
  const records=['AB','BA','stale'].map(order=>{
   const accounting=[];
   for(let i=0;i<2+Number(order==='stale');i++){
-   for(const point of i===2?['reserve']:['reserve','dispatch']){
+   for(const point of order==='stale'&&i===0?['reserve']:['reserve','dispatch']){
     accounting.push({point,binding:sha(i),masks:15,peak:[1,9,2,100],branches:Array(8).fill([]),
-     points:[['read',[1,9,2,100],[0,0,0,0]]]});
+     points:['dispatch','investigate','authority','settle','integrate','read'].map(kind=>
+      [kind,[1,9,2,100],[0,0,0,0],5,sha('before'),sha('after'),1,75,80])});
    }
   }
   const control={context:sha([order,0]),order,key:row.key,originalDB:true,seed:3,lead:0,
@@ -833,8 +834,34 @@ test('M14 R6 O4 paired evidence refuses gaps, duplicate orders, invalid N/A, wri
  assert.throws(()=>classify(pos,row,[...records,records[0]]));
  for(const mutate of [p=>delete p.control,p=>p.trial.recoveryWrites++,p=>p.trial.unreachable={},
   p=>p.trial.accounting[0].points[0][1][3]++,p=>p.trial.originalDB=false,p=>p.trial.unauthorizedWrites++,
+  p=>p.trial.accounting[0].points[0][3]++,p=>p.trial.accounting[0].points[0][6]=null,
   p=>p.control.context=p.trial.context,p=>delete p.trial.dbDiff]){
   const copy=structuredClone(records);mutate(copy[0]);
   assert.throws(()=>classify(pos,row,copy));
+ }
+});
+
+test('M14 R6 forecast rejects every missing private read slot despite aggregate headroom',async()=>{
+ const {checkReadInventory}=await import('./h1/mix-transition-host.js');
+ const {continuation}=await import('./browser-h1/mix-read.mjs');
+ const frontier=['run',4,'digest',5],D=raw({frontier}),scan=null;
+ const subject={frontier,scope:['s','p','r'],intent:'i',vs:['v'],attempt:'a',link:'digest',
+  session:'owner',read:'read',prior:'{}',successor:'{"changed":true}',foreign:'[]'};
+ const {prepare,bytes}=continuation(subject,frontier,scan);
+ const description=raw({...subject,prepare});
+ const {events}=JSON.parse(bytes);
+ const base={privateRecords:['prefix']};
+ const frame={capture:raw({events}),log:raw([description,scan,bytes]),privateRecords:[
+  ...base.privateRecords,D,subject.prior,subject.successor,description,bytes,raw(scan),
+  raw([subject.link,events,subject.session,4,scan,null]),
+  raw({subject:description,mode:'read-only',decision:'allow'})
+ ]};
+ checkReadInventory(frame,base,D);
+ for(let i=0;i<frame.privateRecords.length;i++){
+  const incomplete=structuredClone(frame);
+  incomplete.privateRecords[i]='omitted';
+  assert.throws(()=>checkReadInventory(incomplete,base,D));
+  incomplete.privateRecords.splice(i,1);
+  assert.throws(()=>checkReadInventory(incomplete,base,D),/incomplete read inventory/);
  }
 });

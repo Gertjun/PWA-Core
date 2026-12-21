@@ -685,7 +685,9 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
   assert(prior&&foreign.length&&profile&&typeof source==='string','MIX capacity: unknown inventory');
   const records=[source,model,checks,samples,raw(debt??null)];
   const calculate=()=>nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,debt);
-  const next=calculate(),e=JSON.parse(JSON.parse(next.D).events.at(-1));
+  let next;
+  try{next=calculate();}catch(error){frozen=true;throw error;}
+  const e=JSON.parse(JSON.parse(next.D).events.at(-1));
   const binding=hash([e[3],e[9],e[12],JSON.parse(before).frontier,++serial,lease,hash(e[13])]);
   const previous=book;
   if(debt)assert(previous&&previous.step==='stage'&&!previous.open,'MIX capacity: missing stale debt');
@@ -695,7 +697,9 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
  }
  function admit(point){
   const {peak}=book.plan,log=inventory().log;
-  if(point==='dispatch')assert.deepEqual(book.calculate().plan,book.plan);
+  if(point==='dispatch'){
+   try{assert.deepEqual(book.calculate().plan,book.plan);}catch(error){frozen=true;throw error;}
+  }
   if(pressure?.point===point){
    pressure.prefix=capture();
    pressure.log=raw(log);
@@ -750,6 +754,29 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
   commit();
  }
  return Object.freeze({forecast,charge,gate,peak:()=>[...book.plan.peak]});
+}
+// Check each serialized field against its independent origin. Comparing
+// only the maximum allows another branch's headroom to hide a lost field.
+// Use the actual post-construction array consumed by capacityPlan.
+export function checkReadInventory(frame,base,dispatch){
+ const records=frame.privateRecords;
+ const n=base.privateRecords.length;
+ assert.equal(records.length,n+8,'MIX capacity: incomplete read inventory');
+ assert.deepEqual(records.slice(0,n),base.privateRecords);
+ const [D,h0,h1,description,extension,scan,proof,ticket]=records.slice(n);
+ const history=JSON.parse(frame.log);
+ assert.deepEqual(history.slice(-3),[description,JSON.parse(scan),extension]);
+ assert.equal(D,dispatch);
+ const subject=JSON.parse(description);
+ assert.equal(h0,subject.prior);
+ assert.equal(h1,subject.successor);
+ assert.equal(ticket,raw({subject:description,mode:'read-only',decision:'allow'}),
+  'MIX capacity: missing or mismatched ticket');
+ const part=JSON.parse(extension),after=JSON.parse(frame.capture);
+ assert.deepEqual(after.events.slice(-4),part.events);
+ assert.equal(proof,raw([subject.link,part.events,subject.session,4,JSON.parse(scan),null]));
+ assert.deepEqual(subject.frontier,JSON.parse(D).frontier);
+ verifyRead(extension,subject,JSON.parse(scan));
 }
 // Random IDs and digests have the same encoded width as the placeholders.
 function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,stale){
@@ -821,6 +848,9 @@ function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,st
  // twice its bytes plus quotes at the next layer. Charge two layers per
  // stored copy (object table, extension, log, scan, proof and old/new
  // candidates). The input is canonical JSON, so contains no raw C0.
+ for(const branch of branches){
+  if(branch.id.includes('/'))checkReadInventory(branch.frames.at(-1),base,D);
+ }
  const concrete=capacityPlan(base,branches);
  const bound=concrete.branches.map(({id,steps})=>{
   const peak=steps.reduce((v,s)=>s.current.map((n,k)=>Math.max(n,v[k])),[0,0,0,0]);
