@@ -1,4 +1,3 @@
-import {checkScan} from '../h1/mix-transition-host.js';
 import {diagnosisOracle,measureEvidence,investigationBook,requireCapacity,capacityLimits} from '../h1/mix-r3.mjs';
 import {probeBlockedHistory,continuation,replayContinuation,auditSettlement} from './mix-read.mjs';
 import {groupPath,routes,positions} from '../h1/mix-r2.mjs';
@@ -22,7 +21,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  let controllerScans=0,consumedRead=null;
  const call=(handle,key,arg)=>{
   if(key==='scan')controllerScans++;
-  if(!sample)return invoke(handle,key,arg);
+  if(!sample)return invoke(handle,key,arg).then(value=>{if(accounting&&key!=='leave')h.validate();return value;});
   observe('before '+key);
   return invoke(handle,key,arg).then(value=>{
    observe('after '+key,h.snapshot(),value);
@@ -34,13 +33,17 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  let inspectedSource=null;
  // Test-only accounting. Keep evidence of failed transitions as well as
  // successful ones. Never serialize handles or give the meter an authority.
- const tickets=[],inFlight=[];
- const ticketState=sample?(state,frozen,ticket)=>{
+ const tickets=[],inFlight=[];let temporary=null;
+ const ticketState=sample||accounting?(state,frozen,ticket)=>{
+  // A recheck owns a separate fixed-width book (ticket plus receipt).
+  // Do not duplicate its lifecycle in the first reader's ledger.
+  if(accounting&&spent)return;
   tickets.push(raw([state,frozen,ticket]));
+  if(accounting&&!spent)h.intermediate('ticket '+state,ticket??frozen);
   observe('ticket '+state);
  }:undefined;
  const transient=sample?(kind,next,locals)=>observe('host '+kind,next,locals):undefined;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,nativeTerminal:()=>log.at(-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -92,7 +95,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  let debt;
  function inventory(){
   const {s,before:prior}=active??{};
-  return {prior,profile:s&&createProfileCatalog(f.profiles).resolve(f.profiles[s.i]),
+  return {prior,tickets:raw(tickets),temporary:raw(temporary),profile:s&&createProfileCatalog(f.profiles).resolve(f.profiles[s.i]),
    foreign:s&&[...f.db].filter(([v])=>!vaults(s.i).includes(v)),log,debt,
    source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks),samples:raw(samples),
    pending:pending?raw([pending.original,pending.event,pending.prior,pending.successor]):'null'};
@@ -208,6 +211,16 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.deepEqual(await preflight(s),before);
    fault=null;
    return {committed:false,denied:true};
+  }
+  if(pressure?.interrupt){
+   const prefix=h.snapshot(),ledger=h.ledger(),db=await fullImage(),count=measure();
+   const signal=pressure.interrupt();
+   if(!signal.aborted)await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+   assert.throws(h.validate,/interrupted booking/);
+   assert.equal(h.ledger(),ledger);assert.equal(h.snapshot(),prefix);
+   assert.deepEqual(await fullImage(),db);assert.equal(measure(),count);
+   pressure.result={prefix:hash(prefix),ledger:hash(ledger),db:hash(db),dispatches:count};
+   throw Error('interrupted booking');
   }
   await unlock(s);
   await append('approve',[prep,epoch,'allow']);
@@ -419,17 +432,17 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
      assert.throws(()=>h.authorize({...subject,frontier:JSON.parse(h.prefix()).frontier}),/testhost/);
     }else{
      const [field,action]=(reason==='attestation'?'observer-absent':reason).split('-');
-     const expected={owner:identity[0],epoch:identity[1],dispatch:identity[2],observer:session,scope, vaults:vs};
+     const expected={owner:identity[0],epoch:identity[1],dispatch:identity[2],observer:session,scope,vaults:vs};
      assert(Object.hasOwn(expected,field));
      const offered=structuredClone(expected);
      if(action==='absent')delete offered[field];
      else offered[field]=identity;
-     assert.throws(()=>h.checkAttestation(offered),/testhost/);
-     h.checkAttestation(expected);
+     const candidate={...subject,link:offered.dispatch,session:offered.observer,scope:offered.scope,vs:offered.vaults};
+     assert.throws(()=>h.authorize(candidate,offered.owner??null,offered.epoch??null),/testhost/);
     }
     assert.equal(h.snapshot(),original);
     h.meter('refusal');
-    return 'blocked';
+    return (await h.freezeStatus()).result;
    }
    if(recovery){
     for(const key of ['prior','successor'])assert.throws(()=>h.authorize({...subject,[key]:external}));
@@ -472,7 +485,20 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     throw Error('revoked reader denied');
    }
    let scan=null;
-   if(recovery)scan=await authority.settle(observer,ticket,fault==='withhold'||fault==='withhold-abort');
+   if(recovery)try{
+    scan=await authority.settle(observer,ticket,fault==='withhold'||fault==='withhold-abort');
+   }catch(error){
+    if(error.message!=='MIX recovery: contradictory settlement')throw error;
+    const state=await h.freezeStatus();
+    assert(state.consumed&&state.contradiction);
+    await assert.rejects(authority.consume(observer,ticket),/invalid approval/);
+    await assert.rejects(h.integrate(original,'{}',ticket,f.recovery));
+    await assert.rejects(h.acquireSuccessor(f.recovery));
+    assert.throws(()=>h.authorize(subject));
+    assert.deepEqual(await h.freezeStatus(),state);
+    pending.contradiction=state.contradiction;
+    return state.result;
+   }
    else await authority.consume(observer,ticket);
    await assert.rejects(authority.consume(observer,ticket),/invalid approval/);
    if(!recovery&&fault!=='withhold'){
@@ -491,6 +517,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    record('resolve',[observed,attempt,link,session,a,b,result]);
    const bytes=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
    // Keep provenance and native inputs outside the submitted extension.
+   if(accounting){temporary=bytes;h.intermediate('quartet',[events,scan,bytes]);}
    const audit=candidate=>{
     authority.verify(ticket,subject);
     assert.deepEqual(snapshot().events.slice(0,subject.frontier[3]),JSON.parse(original).events);
@@ -644,6 +671,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }
    pending.audit=audit;pending.read=bytes;
    log.push(raw(subject),scan,bytes);
+   temporary=null;
    if(accounting)h.meter('read');
    if(sample)observe('resolve',h.snapshot(),scan);
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
@@ -667,7 +695,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert(busy&&!spent&&!consumedRead&&!extension);
   return winner;
  }
- async function reexamine(bound=capacityLimits,revokeAt=0){
+ async function reexamine(bound=capacityLimits,revokeAt=0,omit){
   assert(recovery&&halted&&!busy&&!spent&&!extension&&pending?.unproved&&
    pending.classification==='blocked'&&(!pending.changed||pending.drift),'no new settlement');
   h.checkHistory(h.snapshot());
@@ -698,6 +726,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const previous=raw([old.frontier,F,pending.read,unproved,original,h.prefix(),logBytes]);
    const fixed=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
     old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db])];
+   if(accounting)fixed.push(raw(tickets),h.ledger(),f.retainedSource(),raw(pending.event));
    const stable=()=>{
     assert(busy&&s.page.isClosed()&&h.snapshot()===first&&raw(log)===logBytes);
     assert(b.handle===handle&&b.session===owner[0]&&b.epoch===owner[1]);
@@ -928,6 +957,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const sealed=Object.freeze({...proposed,peak,durable});
    investigation.publish(sealed);
    extension=sealed;
+   if(accounting&&candidate.result!=='blocked')await inspection(reader,JSON.parse(scan)[0],omit,JSON.parse(candidate.candidate).frontier,identity);
    externalCosts.set(extension,raw({inventory,forecasts:routes.map(r=>r.peak)}));
    trace('H1_M14_READ_WINDOW '+raw({writes,scanHashes:[hash(scan),hash(repeat)],
     dispatches:JSON.parse(candidate.bytes).events.map(JSON.parse).filter(e=>e[6]==='dispatch').length}));
@@ -1062,6 +1092,34 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   inspectedSource=null;
   console.log('H1_M14_DIAGNOSIS '+raw({mode,target,id,step:last[11],result,outcomes,lost}));
  }
+ // The same live permission check gates publication of readiness for a
+ // separate ACK. Read-only rechecks never set readiness.
+ async function inspection(s,actual,omit,frontier,[owner,epoch]){
+  const dispatch=snapshot().events.map(JSON.parse).findLast(e=>e[6]==='dispatch');
+  const profile=createProfileCatalog(f.profiles).resolve(f.profiles[s.i]);
+  const offered={owner,gate:await call(s.handle,'gateId'),inventory:actual,
+   approval:dispatch[13][0],epoch,schema:Object.entries(actual).map(([k,v])=>[k,Object.keys(v)]),
+   locks:sessionLockNames(profile),catalog:f.profiles,frontier,
+   index:actual.registry['unresolved-index'],
+   anchors:Object.entries(actual.registry).filter(([k])=>k.includes('anchor')),
+   capacity:accounting.at(-1).peak};
+  if(omit){
+   assert(Object.hasOwn(offered,omit));
+   if(omit==='gate'){
+    await unlock(s);
+    await assert.rejects(h.inspectCurrent(offered,s),assert.AssertionError);
+   }else if(omit==='owner'){
+    await assert.rejects(h.inspectCurrent(offered,sessions.get(3-s.i)),/inspection owner/);
+   }else{
+    if(omit==='epoch')offered.epoch='expired';
+    else delete offered[omit];
+    await assert.rejects(h.inspectCurrent(offered,s),new RegExp('incomplete inspection '+omit));
+   }
+   assert(!pending.ready);
+   return;
+  }
+  assert.equal(await h.inspectCurrent(offered,s),extension?.result??pending.classification);
+ }
  async function inspect(omit){
   assert(recovery&&halted&&!busy&&pending);
   const {observer,classification,event,successor,prior}=pending;
@@ -1083,19 +1141,9 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.deepEqual(proof.physicalDigests,[...f.db.keys()].map(v=>[v,observed.get(v)]));
    assert.deepEqual(await call(s.handle,'scan'),actual);
    await call(s.handle,'check');
-   if(omit){
-    const c=snapshot(),dispatch=c.events.map(JSON.parse).findLast(e=>e[6]==='dispatch');
-    const profile=createProfileCatalog(f.profiles).resolve(f.profiles[s.i]);
-    const offered={owner:s.session,gate:await call(s.handle,'gateId'),inventory:actual,
-     approval:dispatch[13][0],epoch:s.epoch,schema:Object.entries(actual).map(([k,v])=>[k,Object.keys(v)]),
-     locks:sessionLockNames(profile),catalog:f.profiles,frontier:c.frontier,
-     index:actual.registry['unresolved-index'],
-     anchors:Object.entries(actual.registry).filter(([k])=>k.includes('anchor')),
-     capacity:accounting.at(-1).peak};
-    assert(Object.hasOwn(offered,omit));
-    await h.checkInspection(offered);
-    delete offered[omit];
-    await assert.rejects(h.checkInspection(offered),/incomplete inspection/);
+   if(accounting){
+    await inspection(s,actual,omit,snapshot().frontier,[s.session,s.epoch]);
+    if(omit)return;
    }
    sessions.set(s.i,s);
    checks.push(['fresh full P',s.session,s.epoch,classification]);
@@ -1122,7 +1170,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
      assert.deepEqual(await preflight(s),active.before);
     }
     const foreignIntent=snapshot().events.map(JSON.parse).find(e=>e[8]===sessions.get(2).session)[9];
-    await denied(x=>x.payload[13][0][1]=foreignIntent,/overgangsbewijs/);
+    await denied(x=>x.payload[13][0][1]=foreignIntent,accounting?/unplanned append prepare/:/overgangsbewijs/);
     const copied={...f.recovery};
     await assert.rejects(ack==='stage-ack'?h.startStageAck(copied,q.attempt,q.payload,q.values):
      h.startCommitStep(copied,q.attempt,ack,q.payload,q.values),/testhost/);
@@ -1232,17 +1280,48 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   function catalogImage([own,others]){
    return {...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))};
   }
-  if(kind.includes('-artifact')){
+  if(kind.startsWith('scan-')){
+   const [,side,action]=kind.split('-');
+   const own=side==='index';
+   name=own?'registry':physical(other[0][0]);
+   store=own?'unresolved-index':'vault-record';
+   const rows=own?image.registry[store]:other[0][1][store];
+   const i=own?rows.findIndex(([v])=>v===vaults(owner)[0]):0;
+   assert(i>=0);
+   key=rows[i][0];
+   const bytes=size(rows[i][1]);
+   const literal='é😀"\\\n';
+   const n=action==='growth'?bytes+300000:action==='shrink'?bytes-1:bytes;
+   const part=literal.repeat(Math.floor((n-2)/(size(literal)-2)));
+   value=part+'x'.repeat(n-size(part));
+   assert.equal(size(value),n);
+   rows[i][1]=value;
+   const before=raw(baseline),after=raw([image,other]);
+   const plus=structuredClone([image,other]);
+   (own?plus[0].registry[store]:plus[1][0][1][store])[i][1]+='x';
+   const limit=Math.max(0,n-bytes),ledger=h.ledger(),prefix=h.snapshot(),db=await nativeFault(ctx,origin,null,catalogImage(baseline));
+   assert.equal(h.scanAdmission(before,after,limit,n),limit);
+   assert.throws(()=>h.scanAdmission(before,raw(plus),limit, n),/capacity/);
+   assert.equal(h.ledger(),ledger);assert.equal(h.snapshot(),prefix);
+   assert.deepEqual(await nativeFault(ctx,origin,null,catalogImage(baseline)),db);
+   assert(!pending.started);
+  }else if(kind.includes('-artifact')){
    const [action,type]=kind.split('/');
    const stores=type?[type==='stage'?'staged-candidate':'receipt']:['staged-candidate','receipt'];
    const missing=action==='missing-artifact';
    const possible=vaults(owner).flatMap(v=>stores.map(k=>[physical(v),k]));
-   const target=possible.find(([n,k])=>!!image[n][k].length===missing);
+   const opposite=JSON.parse(terminal==='abort'?successor:prior);
+   // Prefer the actual transaction's artifact, also for the second vault.
+   const changed=possible.find(([n,k])=>raw(image[n][k])!==raw(opposite[n][k]));
+   const target=changed&&!!image[changed[0]][changed[1]].length===missing?changed:possible.find(([n,k])=>!!image[n][k].length===missing);
    if(!target)return {unreachable:missing?'absent':'present',rows:possible.map(([n,k])=>[n,k,image[n][k].length])};
    [name,store]=target;
    if(missing)key=image[name][store].pop()[0];
    else{
-    key=pending.event[9];value='unexpected';
+    if(action==='retained-artifact-original'){
+     assert(changed&&opposite[name][store].length===1);
+     [key,value]=opposite[name][store][0];
+    }else{key=pending.event[9];value='unexpected';}
     image[name][store].push([key,value]);
    }
   }else if(kind.includes('-index/')){
@@ -1310,10 +1389,10 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }else db[store]=[];
   }
   const bytes=raw([image,other]);
-  if(accounting)checkScan(raw(baseline),bytes);
+  if(accounting)h.scanAdmission(raw(baseline),bytes);
   assert.notEqual(bytes,raw(baseline));
   const catalog=catalogImage;
-  const replace=kind.endsWith('/wrong')||['growth','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
+  const replace=kind.startsWith('scan-')||kind.endsWith('/wrong')||['growth','invalid-ledger','wrong-index','wrong-foreign-index'].includes(kind);
   pending.changed=true;
   const [before,after]=await mutate({name,store,key,value,replace},catalog(baseline));
   assert.equal(raw(before),raw(catalog(baseline)));
@@ -2086,9 +2165,10 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   return result;
  }
  const measure=()=>snapshot().events.map(JSON.parse).filter(e=>e[6]==='dispatch').length;
+ const fullImage=()=>image();
  const image=()=>nativeFault(ctx,origin,null,{...expected(1),...expected(2)});
  const alter=kind=>prepareFault(kind,(change,catalog)=>nativeFault(ctx,origin,change,catalog));
- return {measure,image,shortage,secondBlocked,drift:async()=>{pending.drift=await alter('own');},boundedRace,race,events:()=>snapshot().events.map(JSON.parse),alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ return {state:()=>[h.snapshot(),h.ledger(),raw(log),measure()],contradiction:()=>pending?.contradiction,measure,image,shortage,secondBlocked,drift:async()=>{pending.drift=await alter('own');},boundedRace,race,events:()=>snapshot().events.map(JSON.parse),alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();

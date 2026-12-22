@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {compareCategories} from './mix-transition-host.js';
 import {requireCapacity} from './mix-r3.mjs';
 
 export const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -78,7 +79,11 @@ export function classify(pos,row,records){
    assert.equal(x.firstDeviation,blocked?x.resolveEvent:null);
    const refusal=x===r&&['original','attestation','owner','gate','frontier','target'].includes(row.challenge);
    assert.equal(x.refusal,refusal);
-   assert.equal(x.resolveEvent,x.targetEvent+(refusal?0:4));
+   if(x.contradiction){
+    assert(blocked&&!refusal&&row.outcome!=='unproved');
+    assert.deepEqual(JSON.parse(x.contradiction).slice(1),row.outcome==='abort'?['abort','successor']:['complete','prior']);
+   }
+   assert.equal(x.resolveEvent,x.targetEvent+(refusal||x.contradiction?0:4));
    assert(x.accounting.every(b=>['reserve','dispatch'].includes(b.point)));
    assert.equal(x.accounting.filter(b=>b.point==='dispatch').length,x.dispatches);
    assert.equal(x.accounting.filter(b=>b.point==='reserve').length,x.dispatches+x.stale.length);
@@ -101,18 +106,24 @@ export function classify(pos,row,records){
      assert.deepEqual(b.branches,reservation.branches);
      assert(b.points.some(p=>p[0]==='dispatch'));
     }
-    for(const [kind,actual,remaining,delta,from,to,gate,oldBytes,newBytes] of b.points){
+    for(const [kind,actual,remaining,delta,from,to,gate,oldBytes,newBytes,detail] of b.points){
      digest(from);digest(to);
      assert(Number.isSafeInteger(oldBytes)&&Number.isSafeInteger(newBytes)&&oldBytes>0&&newBytes>0);
      assert.equal(delta,newBytes-oldBytes);
      if(['reserve','prepare','dispatch','observe','integrate'].includes(kind))
       assert(Number.isSafeInteger(gate)&&gate>0);
      requireCapacity(actual,b.peak);
-     assert.deepEqual(remaining,b.peak.map((v,i)=>v-actual[i]));
+     if(detail){
+      assert.equal(detail.delta,delta);
+      assert.equal(detail.measured,detail.predicted);
+      compareCategories(b.limits,detail.actual);
+      assert.deepEqual(remaining,detail.rest.reduce((v,[,r])=>v.map((x,k)=>Math.max(x,r[k])),[0,0,0,0]));
+      requireCapacity(actual.map((x,k)=>x+remaining[k]),b.peak);
+     }else assert.deepEqual(remaining,b.peak.map((v,i)=>v-actual[i]));
     }
    }
    const terminal=x.accounting.at(-1).points.map(p=>p[0]);
-   const suffix=refusal?['dispatch','investigate','refusal']:
+   const suffix=x.contradiction?['dispatch','investigate','authority','settle','contradiction']:refusal?['dispatch','investigate','refusal']:
     ['dispatch','investigate','authority','settle','integrate','read'];
    assert.deepEqual(terminal.slice(-suffix.length),suffix);
   }

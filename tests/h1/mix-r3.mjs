@@ -97,7 +97,7 @@ function checkAppend(before,step){
  const objects=new Map(b.objects);
  if(a.objects.some(([h,s])=>objects.get(h)!==s))fail();
 }
-export function createCapacityBook(initial,routes,limits=capacityLimits,archive=[]){
+export function createCapacityBook(initial,routes,limits=capacityLimits,archive=[],signal){
  if(!Array.isArray(archive)||!Array.from(archive).every(s=>typeof s==='string'))fail();
  const history=Object.freeze([...archive]);
  const original=raw(initial),plan=raw(routes),bound=Object.freeze([...vector(limits)]);
@@ -148,6 +148,7 @@ export function createCapacityBook(initial,routes,limits=capacityLimits,archive=
    return evidence();
   },
   prepare(binding,candidate){
+   signal?.throwIfAborted();
    const frame=parse(raw(candidate)),key=raw(binding);
    // An exact shared prefix preserves every still possible continuation.
    // A terminal path is not a license to extend it without a new booking.
@@ -162,6 +163,7 @@ export function createCapacityBook(initial,routes,limits=capacityLimits,archive=
    return ticket;
   },
   commit(ticket,binding,observed){
+   signal?.throwIfAborted();
    const selected=tickets.get(ticket);if(selected===undefined)fail();
    tickets.delete(ticket);issued.delete(selected);
    // Recheck the exact prestate and gate/delta binding after the caller's

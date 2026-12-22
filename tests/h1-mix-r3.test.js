@@ -801,10 +801,16 @@ test('M14 R6 D-11 B alone fits, A stale tail blocks before B, timeout cannot con
  const book=createCapacityBook(initial,route([a,ab,stale]));
  book.commit(book.prepare(a.binding,a.frame),a.binding,initial);
  const held=book.snapshot();
+ const source=new AbortController();
+ const interrupted=createCapacityBook(initial,route([a,ab,stale]),undefined,[],source.signal);
+ interrupted.commit(interrupted.prepare(a.binding,a.frame),a.binding,initial);
+ const ticket=interrupted.prepare(ab.binding,ab.frame);
  const signal=AbortSignal.timeout(1);
+ signal.addEventListener('abort',()=>source.abort(signal.reason),{once:true});
  await new Promise(resolve=>setTimeout(resolve,10));
- assert(signal.aborted);
- assert.deepEqual(book.snapshot(),held);
+ assert.throws(()=>interrupted.commit(ticket,ab.binding,a.frame),{name:'TimeoutError'});
+ assert.throws(()=>interrupted.prepare(ab.binding,ab.frame),{name:'TimeoutError'});
+ assert.deepEqual(interrupted.snapshot(),held);
  book.commit(book.prepare(ab.binding,ab.frame),ab.binding,a.frame);
  assert.deepEqual(book.commit(book.prepare(stale.binding,stale.frame),stale.binding,ab.frame).remaining,[0,0,0,0]);
 });
@@ -864,4 +870,41 @@ test('M14 R6 forecast rejects every missing private read slot despite aggregate 
   incomplete.privateRecords.splice(i,1);
   assert.throws(()=>checkReadInventory(incomplete,base,D),/incomplete read inventory/);
  }
+});
+
+test('M14 R7 host enumerates registry overtakes and excludes nested or physical overtakes',async()=>{
+ const {interleavings}=await import('./h1/mix-transition-host.js');
+ const rows=interleavings();
+ assert.equal(rows.length,new Set(rows).size);
+ assert.deepEqual(rows.slice(0,2),['AB','BA']);
+ const {positions}=await import('./h1/mix-r2.mjs');
+ const {sourcePaths}=await import('./browser-h1/mix-native.mjs');
+ const registry=new Set([...positions(sourcePaths)].map(p=>p.phase));
+ for(const local of ['stage','promote','remove-artifact','abandon-remove-stage'])
+  assert(registry.delete(local));
+ assert.deepEqual(new Set(rows.slice(2)),new Set([...registry].map(step=>'stage/registry/'+step+'/stale')));
+});
+
+test('M14 R7 incremental reserve burns IDs, binds the owner and freezes on invalid replay',async()=>{
+ const {createMixTransitionHost}=await import('./h1/mix-transition-host.js');
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const c=JSON.parse((await fixture()).h.snapshot()),objects=new Map(c.objects);
+ const [profiles,,registry,vaults,staticIds]=JSON.parse(c.events[0])[13];
+ const read=h=>JSON.parse(objects.get(h));
+ const host=await createMixTransitionHost({profiles,registry:read(registry),runId:c.frontier[0],
+  vaults:vaults.map(([v,h])=>[v,read(h)]),staticIds,allocationOnly:true});
+ const owner=host.bindOwner(profiles[0],crypto.randomUUID());
+ const id=crypto.randomUUID(),r=crypto.randomUUID(),batch=[[id,'intent',[null,0]]];
+ await assert.rejects(host.reserve({...owner},id,batch));
+ const [a,b]=await Promise.allSettled([host.reserve(owner,id,batch),host.reserve(owner,id,batch)]);
+ assert.equal(a.status,'fulfilled');
+ assert.equal(b.status,'rejected');
+ const inspect=v=>host.reserve(owner,id,[[v,'temporary-inspect',[null,0]]],'inspect');
+ await inspect(r);
+ const old=host.snapshot();
+ assert.equal((await host.verify(old)).eventCount,3);
+ await assert.rejects(inspect(r));
+ await assert.rejects(inspect(crypto.randomUUID()));
+ assert.equal(old,host.snapshot());
+ await assert.rejects(host.verify(raw({...JSON.parse(old),frontier:c.frontier})));
 });

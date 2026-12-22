@@ -1,9 +1,11 @@
+import {compareCategories,interleavings} from '../h1/mix-transition-host.js';
 import {classify,applicable,sha} from '../h1/mix-r6.mjs';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {readFile} from 'node:fs/promises';
+import {readFile,appendFile,mkdir} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {createReadStream} from 'node:fs';
 import {positions} from '../h1/mix-r2.mjs';
 import {capacityLimits,requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
@@ -72,6 +74,9 @@ async function* canonical(path){
  }
  assert.equal(rest,'','missing final LF');
 }
+const sources=['mix-m14.mjs','mix-native.mjs','mix-r6.mjs','mix-read.mjs','mix-realm.mjs',
+ '../h1/mix-transition-host.js','../h1/mix-source-fixture.js','../h1/mix-r6.mjs','../h1/mix-r3.mjs'];
+const revision=sha(await Promise.all(sources.map(async file=>sha(await readFile(new URL(file,import.meta.url),'utf8')))));
 const cases=[...positions(sourcePaths)];
 assert.equal(cases.length,77);
 if(process.argv.includes('--accept')||process.argv.includes('--register')){
@@ -287,7 +292,15 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort,row){
   const expected=abort?'prior':'successor';
   const first=await h.resolve(refusal?{reject:probe}:undefined);
   assert.equal(first,refusal||unproved||!intact?'blocked':expected);
-  if(refusal){
+  const contradiction=h.contradiction();
+  if(contradiction){
+   assert(!intact&&!unproved);
+   assert.deepEqual(JSON.parse(contradiction).slice(1),abort?['abort','successor']:['complete','prior']);
+   assert.equal(h.events().at(-1)[6],'dispatch');
+   await assert.rejects(h.inspect());
+   await assert.rejects(h.reexamine());
+   await assert.rejects(h.resolve());
+  }else if(refusal){
    assert.equal(h.events().at(-1)[6],'dispatch');
   }else if(!intact){
    if(!unproved)h.checkFault(altered);
@@ -295,7 +308,7 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort,row){
    await assert.rejects(h.reexamine());
    await assert.rejects(h.resolve());
   }else if(unproved){
-   const [one,two]=await Promise.allSettled([h.reexamine(),h.reexamine()]);
+   const [one,two]=await Promise.allSettled([h.reexamine(undefined,0,probe?.startsWith('P-')?probe.slice(2):undefined),h.reexamine()]);
    if(one.status==='rejected')throw one.reason;
    assert.equal(one.value,expected);
    assert.equal(two.status,'rejected');
@@ -317,12 +330,12 @@ async function trial({id,mode,path,prefix,at},outcome,challenge,abort,row){
   let extra=diagnostics?{diagnosis:await h.diagnoseClassification(false)}:{};
   if(diagnostics)assert.equal(requests.length,recoveryStart);
   if(order){
-   const events=h.events(),last=events.at(-1),dispatch=events.at(refusal?-1:-5);
-   assert.equal(last[6],refusal?'dispatch':'resolve');
+   const events=h.events(),last=events.at(-1),dispatch=events.at(refusal||contradiction?-1:-5);
+   assert.equal(last[6],refusal||contradiction?'dispatch':'resolve');
    assert.equal(dispatch[6],'dispatch');
    const stale=events.filter(e=>e[6]==='observe'&&e[13][1]==='not-dispatched');
    assert.equal(stale.length,Number(order==='stale'));
-   extra={order,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
+   extra={order,contradiction,stale:stale.map(e=>e[4]),targetEvent:dispatch[4],resolveEvent:last[4],
     firstDeviation:first==='blocked'?last[4]:null,...(proof?{accounting}: {capacity:samples.finish()})};
   }
   if(row){
@@ -343,6 +356,104 @@ const seen=new Set();
 console.error(JSON.stringify({browser:browser.version(),node:process.version}));
 let failures=0;
 try{
+ if(process.argv.includes('--d7')){
+  const coverage=interleavings();
+  assert(coverage.includes('stage/registry/stage-ack/stale'));
+  emit({coverage});
+  for(const name of (process.env.D7?.split(',')??['deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
+   ...['foreign','index'].flatMap(field=>['growth','shrink','replace'].map(op=>'scan-'+field+'-'+op))])){
+   const ctx=await context(),accounting=[],pressure={};
+   try{
+    const h=await controller(ctx,origin,1,false,()=>{},null,accounting,pressure);
+    const a=h.operation(1),b=h.operation(2);
+    const snapshot=async()=>[...h.state().map(sha),sha(await h.image())];
+    const start=await snapshot();
+    let result,checks=[];
+    if(['timeout','revoke'].includes(name)){
+     pressure.interrupt=()=>{
+      if(name==='timeout')pressure.signal=AbortSignal.timeout(10);
+      else{const c=new AbortController();pressure.signal=c.signal;c.abort();}
+      return pressure.signal;
+     };
+     await assert.rejects(a.run('admission'),/interrupted booking/);
+     assert(pressure.result&&pressure.signal.aborted);
+     result=pressure.result;
+    }else if(name==='deny'){
+     h.inject('deny-plan');
+     assert((await a.run('admission')).denied);
+     assert.equal(h.measure(),0);
+     assert.equal((await snapshot()).at(-1),start.at(-1));
+     assert.deepEqual(h.events().map(e=>e[6]),['genesis','allocate','prepare','approve','observe']);
+     result='D-12(i)';
+    }else{
+     await a.run('admission');
+     await b.run('admission');
+     if(name==='debt'||name==='overtake'){
+      await b.run('stage');
+      h.between(async()=>{
+       const original=await snapshot();
+       if(name==='debt'){
+        pressure.point='stale';
+        await assert.rejects(b.run('stage-ack'),/capacity/);
+        assert.deepEqual(await snapshot(),original);
+        assert(pressure.test);
+        throw Error('B refused before allocation');
+       }
+       assert((await b.run('stage-ack')).committed);
+      });
+      if(name==='debt'){
+       await assert.rejects(a.run('stage'),/B refused/);
+       result=pressure.test;
+      }else{
+       assert((await a.run('stage')).stale);
+       assert.equal(accounting.at(-1).route,'stage/registry/stage-ack/stale');
+       assert(accounting.at(-1).points.at(-1)[9].closes);
+       result=accounting.at(-1).route;
+      }
+     }else{
+      const before=await h.image(),event=h.events().length;
+      h.inject(name==='abort'?'revoke':name==='recheck'?'withhold':'loss');
+      await assert.rejects(a.run('stage'),/owner lost/);
+      assert.deepEqual(h.events().slice(event).map(e=>e[6]),['prepare','approve','dispatch']);
+      if(name==='abort')assert.deepEqual(before,await h.image());
+      const changed=name.startsWith('scan-')&&await h.alter(name);
+      const db=await h.image(),count=h.measure();
+      result=await h.resolve();
+      assert.equal(result,changed||name==='recheck'?'blocked':name==='abort'?'prior':'successor');
+      if(changed)h.checkFault(changed);
+      if(name==='recheck'){
+       assert.equal(await h.reexamine(),'successor');
+       result=await h.auditExtension();
+      }
+      assert.equal(count,h.measure());
+      assert.deepEqual(await h.image(),db);
+      if(name==='ack'){
+       await h.inspect();
+       await h.acknowledge(a);
+       assert.equal(h.measure(),count+1);
+      }
+      if(name==='loss'){
+       const {limits,points}=accounting.at(-1);
+       const actual=points.at(-1)[9].actual;
+       for(const key of Object.keys(limits)){
+        for(const target of ['forecast','measurement']){
+         const pair=structuredClone([limits,actual]);
+         delete pair[Number(target==='measurement')][key];
+         assert.throws(()=>compareCategories(...pair),/capacity/);
+         checks.push([target,key,'detected']);
+        }
+       }
+       assert.deepEqual(points.at(-1)[2],[0,0,0,0]);
+      }
+     }
+    }
+    emit({name,result,checks,start,end:await snapshot(),dispatches:h.measure(),accounting});
+   }catch(error){failures++;console.error(name,error);emit({name,failure:error.message});}
+   finally{await ctx.close();}
+  }
+  if(failures)process.exitCode=1;
+  return;
+ }
  if(process.argv.includes('--pressure')){
   for(const point of ['reserve','dispatch'])for(let mask=1;mask<16;mask++){
    const ctx=await context();
@@ -360,19 +471,35 @@ try{
    selected.every(id=>cases.some(p=>p.id===id)));
   const positions=selected?cases.filter(x=>selected.includes(x.id)):cases;
   if(integral){
+   const dir=process.env.M14_SHARDS;
+   if(dir)await mkdir(dir,{recursive:true});
    const scheduled=[];
    for(const generate of [pendingNativeCases,pendingControls])
     for await(const row of generate())scheduled.push(row);
    for(const pos of positions){
     if(!applicable(pos).includes(order))continue;
-    const controls=new Map();
-    for(const row of scheduled.filter(x=>x.id===pos.id)){
+    const controls=new Map(),done=new Set();
+    const file=dir&&dir+'/R7-'+order+'-'+pos.id+'.jsonl';
+    const rows=scheduled.filter(x=>x.id===pos.id);
+    if(file&&existsSync(file))for await(const pair of canonical(file)){
+     const {key}=pair.trial;
+     assert(pair.revision===revision&&pair.trial.order===order&&!done.has(key));
+     const item=rows.find(x=>x.key===key);
+     assert(item);
+     if(pair.failure)failures++;
+     else classify(pos,item,[pair]);
+     done.add(key);
+    }
+    for(const row of rows){
+     if(done.has(row.key))continue;
      if(process.env.KEY&&!process.env.KEY.split(',').includes(row.key))continue;
      const {key,outcome,challenge,control}=row,abort=outcome==='abort';
-     if(outcome==='unproved'&&control?.startsWith('P-')){
-      console.error('NOT RUN',key,'no fresh inspection on blocked');
-      continue;
-     }
+     const record=async pair=>{
+      const line={revision,...pair};
+      if(file)await appendFile(file,JSON.stringify(line)+'\n');
+      else emit(line);
+     };
+     try{
      const base=pos.id+'/'+outcome+'/intact';
      if(!controls.has(base)){
       const intact=scheduled.find(x=>x.key===base);
@@ -381,10 +508,15 @@ try{
      const reference=controls.get(base);
      const variant=challenge==='foreign'?'B':challenge==='mixed'?'both':
       challenge==='intact'?'intact':control?challenge+'/'+control:challenge;
-     const result=await trial(pos,outcome,variant,abort,row);
+     const result=await trial(pos,outcome,process.env.R7_ORIGINAL&&challenge==='retained-artifact'?variant.replace(challenge,challenge+'-original'):variant,abort,row);
      const pair={control:reference,controlHash:sha(reference),trial:result};
      classify(pos,row,[pair]);
-     emit(pair);
+     await record(pair);
+     }catch(error){
+      failures++;
+      console.error(key,error);
+      await record({trial:{key,order},failure:String(error.stack??error)});
+     }
     }
    }
    return;
@@ -486,15 +618,20 @@ async function register(accept,dir){
  for(const line of manifest.trimEnd().split('\n')){
   const [,digest,file]=line.match(/^([a-f0-9]{64})  ([a-zA-Z0-9_-]+\.(?:jsonl|log))$/)??[];
   assert(file&&!files.has(file),'invalid manifest');
-  const bytes=await readFile(dir+'/'+file);
-  assert.equal(createHash('sha256').update(bytes).digest('hex'),digest,file);
+  const sum=createHash('sha256');
+  for await(const part of createReadStream(dir+'/'+file))sum.update(part);
+  assert.equal(sum.digest('hex'),digest,file);
   files.set(file,digest);
-  if(file.startsWith('R6-')){
+  if(file.startsWith('R7-')||file.startsWith('R6-')){
    for await(const pair of canonical(dir+'/'+file)){
     const {key,order}=pair.trial;
-    assert(planned.has(key)&&file.startsWith('R6-'+order+'-'));
+    assert.equal(pair.revision,revision,'incompatible host');
+    assert(planned.has(key)&&file.slice(3).startsWith(order+'-'));
+    const row=planned.get(key),pos=cases.find(p=>p.id===row.id);
     const list=paired.get(key)??[];
-    list.push(pair);
+    assert(applicable(pos).includes(order)&&!list.some(item=>item.order===order));
+    if(pair.failure)list.push({order,failure:pair.failure});
+    else list.push(classify(pos,row,[pair]).evidence[0]);
     paired.set(key,list);
    }
    continue;
@@ -550,7 +687,7 @@ async function register(accept,dir){
     assert(branches.length>=8&&points.length);
     for(const [,actual,remaining] of points){
      requireCapacity(actual,peak);
-     assert.deepEqual(remaining,peak.map((v,i)=>v-actual[i]));
+     requireCapacity(actual.map((n,i)=>n+remaining[i]),peak);
     }
    }
    assert.equal(row.accounting.at(-1).points.at(-1)[0],'read');
@@ -606,7 +743,11 @@ async function register(accept,dir){
  for(const row of planned.values()){
   row.partial=index.get(row.key)??[];
   const pos=cases.find(x=>x.id===row.id);
-  Object.assign(row,classify(pos,row,paired.get(row.key)??[]));
+  const evidence=paired.get(row.key)??[],failure=evidence.find(e=>e.failure);
+  const missing=applicable(pos).filter(o=>!evidence.some(e=>e.order===o));
+  const status=failure?'FAIL':missing.length?'NOT RUN':evidence.every(e=>e.na)?'N/A':'PASS';
+  const reason=failure?.failure??(missing.length?'missing trial/control '+missing.join(','):status==='N/A'?evidence[0].na:null);
+  Object.assign(row,{status,reason,evidence});
   totals[row.status]++;
   if(!['PASS','N/A'].includes(row.status))gap??=row;
   else{

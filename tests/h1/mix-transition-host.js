@@ -1,18 +1,18 @@
 import {bindReader,readAuthority,readIds,verifyRead} from '../browser-h1/mix-read.mjs';
 import {createMixEvidenceHost} from './mix-evidence-host.js';
-import {mixHash,MIX_PREFIX_BOUNDS,verifyMixAllocationPrefix} from '../../js/core/h1/mix-evidence-prefix.js';
+import {createMixAllocationReplay,mixHash,MIX_PREFIX_BOUNDS,verifyMixAllocationPrefix} from '../../js/core/h1/mix-evidence-prefix.js';
 import {verifyMixTransitionEvidence} from '../../js/core/h1/mix-transition-evidence.js';
 const raw=JSON.stringify,clone=x=>JSON.parse(raw(x));
 const fail=()=>{throw new Error('H1 MIX-testhost weigert overgang.');};
 export async function createMixTransitionHost(inputs,{interleaved=false,groupStage=false,groupStageAck=false,groupPromote=false,groupComplete=false,groupCleanup=false,mixedHistory=false}={}){
  const {readSourcePreview,readSourceMarker,readRecoveryCopy,verifyRecoveryCopy,readPublication,capacityAdmission,capacityGroup=false}=inputs;
- const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();
+ const allocation=await createMixEvidenceHost(inputs),owners=new WeakMap();if(inputs.allocationOnly)return allocationPrefixHost(allocation,inputs);
  const profiles=clone(inputs.profiles),{acquire,foreign,transient,ticketState,route}=inputs.environment??{};
  if(acquire&&!['proof','regression'].includes(route))fail();
  const meter=route==='proof'?nativeMeter(inputs.environment,()=>capture(),()=>privateState()):null;
- let investigation,retained,successor,readProof=null,recheck=null,contradiction=null;
+ let investigation,retained,successor,readProof=null,recheck=null,contradiction=null,recheckReader;
  const deny=reason=>{throw Error('MIX recovery: '+reason);};
- const generation=s=>s.handle.evaluate(api=>api.generation());
+ const generation=s=>s.handle.evaluate(api=>api.generation()).then(v=>{meter?.validate();return v;});
  const scanPage=s=>s.handle.evaluate(api=>api.scan());
  async function investigate(before,nextOwner){
   meter?.charge('investigate',before,before);
@@ -29,18 +29,18 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    if(proof.outstanding!==d[12])fail();
    const identity=[o.sessionId,o.epoch,c.frontier[2],...readIds(c,proof)];
    const index=profiles.findIndex(p=>raw([p.scopeId,p.profileId,p.roleId])===raw(o.scope));
-   const reader=await acquire(index,null,true,clone(identity));
-   const binding=await bindReader(reader,profiles,index,identity);
+   const reader=await acquire(index,null,true,clone(identity));meter?.validate();
+   const binding=await bindReader(reader,profiles,index,identity);meter?.validate();
    const live=Object.freeze({...reader});
    investigation={index,before,nextOwner,reader,live,binding,identity,d,physical:proof.physicalDigests};
    return {reader,identity:clone(identity)};
   }finally{busy=false;}
  }
- function authorize(description){
+ function authorize(description,owner=investigation.identity[0],epoch=investigation.identity[1]){
   const q=investigation;
-  if(!q||q.authority||capture()!==q.before)fail();
+  if(contradiction||!q||q.authority||capture()!==q.before)fail();
   const subject=clone(description),{binding,d,live}=q;
-  if(subject.session!==q.identity[3]||subject.read!==q.identity[4])fail();
+  if(owner!==q.identity[0]||epoch!==q.identity[1]||subject.session!==q.identity[3]||subject.read!==q.identity[4])fail();
   if(raw([subject.scope,subject.intent,subject.vs,subject.attempt,subject.link,subject.frontier,
    subject.profile,subject.locks])!==raw([d[7],d[9],d[10],d[12],q.identity[2],
    JSON.parse(q.before).frontier,binding.profile,binding.locks]))fail();
@@ -63,21 +63,21 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   meter?.charge('authority',q.before,q.before);
   return Object.freeze({...authority,
    async settle(candidate,ticket,withhold){
-    await authority.consume(candidate,ticket);
+    await authority.consume(candidate,ticket);meter?.validate();
     const lease=await generation(live);
     if(!lease)fail();
     let scan=null;
     if(!withhold){
      const captureScan=async()=>raw([await scanPage(live),await foreign(q.index,true)]);
-     scan=await captureScan();
-     if(await captureScan()!==scan)fail();
+     scan=await captureScan();meter?.intermediate('scan',scan);
+     const repeat=await captureScan();meter?.intermediate('repeat',[scan,repeat]);if(repeat!==scan)fail();
     }
-    await authority.finish(candidate,ticket);
+    await authority.finish(candidate,ticket);meter?.validate();
     authority.verify(ticket,subject);
     if(await generation(live)!==lease)deny('stale gate');
     q.scan=scan;q.ticket=ticket;q.lease=lease;
     meter?.charge('settle',q.before,q.before);
-    return scan;
+    checkTerminal(q);return scan;
    }
   });
  }
@@ -101,7 +101,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   }finally{busy=false;}
  }
  async function checkAck(owner,gate,inventory=true){
-  if(!successor||retained.source||owner!==retained.nextOwner||retained.result!=='successor'||
+  if(!successor||meter&&!successor.inspected||retained.source||owner!==retained.nextOwner||retained.result!=='successor'||
    !['stage','promote'].includes(retained.d[11]))deny('owner');
   const {s,binding,live}=successor,{identity,subject,scan}=retained;
   if(s.session!==identity[0]||s.epoch!==identity[1])deny('identity');
@@ -126,7 +126,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
    const o=owners.get(owner);if(!o||busy)fail();busy=true;
    try{
-    if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
+    if(contradiction)fail();if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
     const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
     const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
     if(!a||a[8]!==o.sessionId)fail();
@@ -186,7 +186,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
      advanceAdmissionBook(book,before,next,p);
      capacityBook=book;
     }else publish=inputs.checkModel?.(kind,attempt,step,body);
-    if(lease)await meter.gate(lease);if(capture()!==before)fail();publish?.();commitCost?.();prefix=p;original=next;
+    if(lease)await meter.gate(lease);if(capture()!==before)fail();commitCost?.();publish?.();prefix=p;original=next;
     return checked;
    }finally{busy=false;}
  }
@@ -205,7 +205,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
    try{
     if(capacityAdmission&&(typeof capacityAdmission!=='function'||!admission||(!capacityGroup&&(capacityBook||prefix))||!mixedHistory||!interleaved||inputs.environment||step!=='plan'))fail();
-    if(retained)await checkAck(owner,true);
+    if(contradiction)fail();if(retained)await checkAck(owner,true);
     if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
     const before=capture(),p=prefix??before,c=JSON.parse(before),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
@@ -229,6 +229,14 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    }finally{busy=false;}
   },
   investigate,authorize,acquireSuccessor,
+  async freezeStatus(){
+   const q=investigation;
+   if(!q||retained||capture()!==q.before)fail();
+   const proof=await verifyMixTransitionEvidence(q.before,q.before,prefix,{interleaved,groupStage,groupStageAck,
+    groupPromote,groupComplete,groupCleanup,mixedHistory});
+   if(proof.outstanding!==q.d[12])fail();
+   return {result:'blocked',consumed:!!q.ticket,contradiction};
+  },
   // §95.2.7. Validate the private original, not just the supplied suffix.
   checkHistory,
   // Negative probe only. No path to issue, store or consume an approval.
@@ -257,7 +265,8 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
      if(current.opening)deny('consumed');
      current.opening=true;
      const reader=await acquire(q.index,null,true,clone(id));
-     current.handle=reader.handle;
+     current.handle=reader.handle;recheckReader=reader;
+     current.binding=await bindReader(reader,profiles,q.index,id);
      return reader;
     },
     async compare(result,inject){
@@ -293,7 +302,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
    });
   },
   async integrate(before,bytes,ticket,nextOwner){
-   if(busy||!mixedHistory||!prefix)fail();
+   if(contradiction||busy||!mixedHistory||!prefix)fail();
    if(retained)deny('consumed');
    if(before!==capture())deny('stale frontier');
    busy=true;
@@ -307,6 +316,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
     if(await generation(q.live)!==q.lease)deny('stale gate');
     q.authority.verify(ticket,q.subject);
     const result=verifyRead(bytes,q.subject,q.scan);
+    checkTerminal(q);
     retained={...q,result,events:extension.events};
     readProof=evidence();
     c.events.push(...extension.events);
@@ -331,27 +341,41 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   capacityStatus:()=>capacityBook?.snapshot()??null,
   capacityEvidence:()=>capacityBook?.evidence()??Object.freeze([]),
   snapshot:capture,
-  async checkInspection(offered){
-   if(!successor||!meter||!retained||retained.result==='blocked')deny('inspection');
-   const {binding,s,live}=successor,frontier=JSON.parse(capture()).frontier;
-   await binding.check(s,true);
+  async inspectCurrent(offered,reader){
+   if(!meter||!retained||contradiction)deny('inspection');
+   const later=retained.result==='blocked';
+   const q=later?recheck:successor;
+   if(!q||later&&!['prior','successor'].includes(q.result))deny('inspection');
+   if(reader!==(later?recheckReader:q.s))deny('inspection owner');
+   const binding=later?q.binding:q.binding;
+   const live=later?reader:q.live;
+   const frontier=JSON.parse(later?q.proof.candidate:capture()).frontier;
+   await binding.check(reader,true);
    const image=await scanPage(live),lease=await generation(live);
-   const expected={owner:retained.identity[0],gate:lease,inventory:image,
-    approval:retained.d[13][0],epoch:retained.identity[1],schema:Object.entries(image).map(([k,v])=>[k,Object.keys(v)]),
+   const [owner,epoch]=later?q.id:retained.identity;
+   const result=later?q.result:retained.result;
+   const wanted=retained.subject[result];
+   if(raw(image)!==wanted||raw(await foreign(retained.index,true))!==retained.subject.foreign)deny('inspection inventory');
+   const expected={owner,gate:lease,inventory:image,
+    approval:retained.d[13][0],epoch,schema:Object.entries(image).map(([k,v])=>[k,Object.keys(v)]),
     locks:binding.locks,catalog:profiles,frontier,index:image.registry['unresolved-index'],
     anchors:Object.entries(image.registry).filter(([k])=>k.includes('anchor')),
     capacity:meter.peak()};
-   if(!lease||raw(offered)!==raw(expected))deny('incomplete inspection');
-   await binding.check(s,true);
-   if(await generation(live)!==lease||raw(JSON.parse(capture()).frontier)!==raw(frontier))deny('stale inspection');
+   if(!lease)deny('inspection gate');
+   for(const key of Object.keys(expected)){
+    if(raw(offered[key])!==raw(expected[key]))deny('incomplete inspection '+key);
+   }
+   await binding.check(reader,true);
+   if(await generation(live)!==lease||raw(JSON.parse(later?q.proof.candidate:capture()).frontier)!==raw(frontier))deny('stale inspection');
+   if(!later)successor.inspected=true;
+   return result;
   },
   verifyWithoutOriginal:supplied=>verifyMixTransitionEvidence(supplied,undefined,prefix,{mixedHistory}),
-  checkAttestation(offered){
-   const q=investigation;
-   if(!q||raw(offered)!==raw({owner:q.identity[0],epoch:q.identity[1],dispatch:q.identity[2],
-    observer:q.identity[3],scope:q.d[7],vaults:q.d[10]}))fail();
-  },
   meter:kind=>meter.charge(kind,capture(),capture()),
+  scanAdmission:(...args)=>meter.scanAdmission(...args),
+  ledger:()=>meter.ledger(),
+  validate:()=>meter?.validate(),
+  intermediate:(label,slot)=>meter?.intermediate(label,slot),
   prefix:()=>prefix??capture(),
   async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
   async append(owner,attempt,kind,payload,values=[]){return record(owner,attempt,kind,payload,values,null);},
@@ -499,10 +523,29 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
   if(gaps.has('publication')&&!publicationBlocked)publicationBlocked=null;
   return result();
  }
+ // V-1. Settlement is necessary but never supplies a positive result.
+ function checkTerminal(q){
+  if(contradiction)deny('permanent contradiction');
+  if(!q.scan)return;
+  const [image,other]=JSON.parse(q.scan),s=q.subject;
+  if(raw(other)!==s.foreign)return;
+  const [link,name,tx]=JSON.parse(inputs.environment.nativeTerminal(true));
+  if(link!==s.link||name!==q.d[13][1]||raw(tx.image)!==raw(JSON.parse(s.prior)[name])||
+   tx.requests!==q.d[13][2].length)fail();
+  if(tx.outcome==='unknown')return;
+  if(!['abort','complete'].includes(tx.outcome))fail();
+  if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){
+   contradiction=raw([link,tx.outcome,tx.outcome==='complete'?'prior':'successor']);
+   meter?.charge('contradiction',q.before,q.before);
+   deny('contradictory settlement');
+  }
+ }
  function privateState(){
   const q=retained??investigation;
-  return [prefix,q?.identity,q?.d,q?.subject,q?.scan,q?.ticket,q?.events,
-   readProof,recheck,contradiction].map(x=>raw(x??null));
+  return {prefix:prefix??capture(),identity:raw(q?.identity??null),dispatch:raw(q?.d??null),
+   subject:raw(q?.subject??null),scan:raw(q?.scan??null),ticket:raw(q?.ticket??null),
+   events:raw(q?.events??null),proof:raw(readProof),investigation:raw(recheck??null),
+   conflict:raw(contradiction)};
  }
  async function nativePlan(before,next,p,admission){
   if(!admission&&JSON.parse(JSON.parse(next).events.at(-1))[6]==='allocate')fail();
@@ -669,13 +712,61 @@ export function checkScan(original,changed){
   Buffer.byteLength(changed)>Buffer.byteLength(original)+scanGrowth)
   throw Error('MIX capacity: unbounded scan');
 }
-function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
+// The verifier permits one suspended group stage, overtaken by one
+// disjoint allocation + registry transition. No second suspension.
+export function interleavings(){
+ const registry=[...new Set([...groupSteps,...sourceSteps])].filter(s=>
+  !localGroupSteps.includes(s)&&s!=='abandon-remove-stage');
+ return ['AB','BA',...registry.map(step=>'stage/registry/'+step+'/stale')];
+}
+const fields=['capture','log','prefix','identity','dispatch','subject','scan','ticket','events','proof',
+ 'investigation','conflict','source','model','checks','samples','pending','debt','ledger','open',
+ 'candidate','replacement','previous','tickets','temporary'];
+const length=s=>Buffer.byteLength(s);
+export function compareCategories(limits,actual){
+ for(const k of fields){
+  assert(Number.isSafeInteger(limits[k])&&Number.isSafeInteger(actual[k])&&
+   actual[k]>0&&actual[k]<=limits[k],'MIX capacity: '+k+' '+actual[k]+' / '+limits[k]);
+ }
+ assert.equal(Object.keys(actual).length,fields.length);
+ assert.equal(Object.keys(limits).length,fields.length);
+}
+function nativeMeter(environment,capture,state){
+ const {inventory,accounting,pressure,gateId}=environment;
  assert(typeof inventory==='function'&&Array.isArray(accounting),'MIX capacity: missing host binding');
  let book,frozen=false,serial=0;
+ const ledger=()=>raw(book?[book.binding,book.ledger,book.open,book.live]:null);
+ function validate(){
+  if(!book)return;
+  if(environment.signal?.aborted)frozen=true;
+  assert(!frozen,'MIX capacity: interrupted booking');
+  const current=inventory();
+  for(const key of ['source','model','checks','samples','pending','tickets']){
+   if(size(current[key])>book.limits[key]){frozen=true;failBudget(key);}
+  }
+  if(size(current.log)>book.limits.log){frozen=true;failBudget('native log');}
+ }
+ function failBudget(field){throw Error('MIX capacity: '+field);}
+ function scanAdmission(base,changed,bound=scanGrowth,fieldLimit){
+  validate();
+  assert(book&&capture()===book.D&&!book.scanning,'MIX capacity: scan window');
+  checkScan(base,changed);
+  const [own,foreign]=JSON.parse(base),[next,other]=JSON.parse(changed);
+  if(fieldLimit!==undefined){
+   const candidates=[...next.registry['unresolved-index'],...other[0][1]['vault-record']];
+   const initial=[...own.registry['unresolved-index'],...foreign[0][1]['vault-record']];
+   assert(candidates.every((r,i)=>raw(r)===raw(initial[i])||size(r[1])<=fieldLimit),'MIX capacity: scan length');
+  }
+  const growth=(a,b)=>Math.max(0,size(b)-size(a));
+  const added=growth(own.registry,next.registry)+growth(foreign,other)+
+   Object.keys(own).filter(k=>k!=='registry').reduce((n,k)=>n+growth(own[k],next[k]),0);
+  assert(Number.isSafeInteger(bound)&&bound>=0&&bound<=scanGrowth&&added<=bound,'MIX capacity: scan field');
+  return added;
+ }
  const digits=v=>v.map(n=>String(n).padStart(9,'0'));
  const empty=digits([0,0,0,0]);
  async function gate(expected){
-  const lease=await gateId();
+  const lease=await gateId();validate();
   assert(Number.isSafeInteger(lease)&&lease>0&&(!expected||lease===expected),'MIX capacity: stale gate');
   return lease;
  }
@@ -684,16 +775,32 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
   const {prior,foreign,profile,log,source,model,checks,samples,debt}=inventory();
   assert(prior&&foreign.length&&profile&&typeof source==='string','MIX capacity: unknown inventory');
   const records=[source,model,checks,samples,raw(debt??null)];
+  assert.deepEqual(records,[inventory().source,inventory().model,inventory().checks,inventory().samples,raw(inventory().debt??null)]);
   const calculate=()=>nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,debt);
   let next;
   try{next=calculate();}catch(error){frozen=true;throw error;}
   const e=JSON.parse(JSON.parse(next.D).events.at(-1));
   const binding=hash([e[3],e[9],e[12],JSON.parse(before).frontier,++serial,lease,hash(e[13])]);
   const previous=book;
-  if(debt)assert(previous&&previous.step==='stage'&&!previous.open,'MIX capacity: missing stale debt');
-  book={...next,binding,calculate,points:[],step:e[11],ledger:[binding,empty,empty],
+  const route=debt?'stage/registry/'+e[11]+'/stale':null;
+  if(debt)assert(previous&&previous.step==='stage'&&!previous.open&&
+   interleavings().includes(route)&&debt.event[12]===previous.attempt&&
+   debt.approval===JSON.parse(before).frontier[2],'MIX capacity: missing stale debt');
+  book={...next,binding,attempt:e[12],calculate,points:[],intermediate:[],step:e[11],ledger:[binding,empty,empty],
+   live:next.plan.branches.map(b=>b.id),route,stale:debt?previous:null,
    schedule:debt?'stale':'serial',open:debt?previous.ledger:null};
-  try{admit('reserve');}catch(error){book=previous;throw error;}
+  try{
+   if(debt&&pressure?.point==='stale'){
+    const alone=nativeForecast(before,prefix,paths,profile,prior,foreign,log,
+     [source,model,checks,samples,'null'],null).plan.peak;
+    const held=134217728-next.plan.peak[3]+1;
+    assert(held>=0&&next.plan.peak[3]>alone[3]);
+    admitNative(alone,[0,0,0,held]);
+    pressure.test={withoutTail:alone,withTail:next.plan.peak,held};
+    admitNative(next.plan.peak,[0,0,0,held]);
+   }
+   admit('reserve');
+  }catch(error){book=previous;throw error;}
  }
  function admit(point){
   const {peak}=book.plan,log=inventory().log;
@@ -722,7 +829,7 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
    admitNative(peak,held);
    assert.throws(()=>admitNative(peak,over),/capacity/);
   }
-  accounting.push({point,schedule:book.schedule,binding:book.binding,step:book.step,peak,masks:15,
+  accounting.push({point,intermediate:book.intermediate,route:book.route,limits:book.limits,schedule:book.schedule,binding:book.binding,step:book.step,peak,masks:15,
    branches:book.plan.branches.map(({id,steps})=>[id,steps[0].remaining]),points:book.points});
  }
  function charge(kind,before,next,candidate='null',stage=false,lease=null){
@@ -732,28 +839,96 @@ function nativeMeter({inventory,accounting,pressure,gateId},capture,state){
    assert.equal(next,book.D);
    admit('dispatch');
   }
-  // Sample the live fields independently. Never take a forecast frame,
-  // path object, or cached private inventory as the measurement.
-  const {log,source,model,checks,samples,pending,debt}=inventory();
-  const records=[...state(),source,model,checks,samples,pending,raw(debt??null),
-   raw(book.ledger),raw(book.open),candidate,raw([book.binding,empty,empty])];
-  if(next!==before)records.push(before);
-  const current=measureEvidence({capture:next,log:raw(log),privateRecords:records});
-  const peak=book.plan.peak;
-  try{requireCapacity(current,peak);}catch(error){frozen=true;throw error;}
-  const remaining=peak.map((v,k)=>v-current[k]);
-  const cost=Buffer.byteLength(next)-Buffer.byteLength(before);
-  const oldBytes=Buffer.byteLength(before),newBytes=Buffer.byteLength(next);
-  const previous=book.ledger;
+  validate();
+  if(kind==='investigate')book.scanning=true;
+  const previous=book.ledger,peak=book.plan.peak,priorPoint=book.points.at(-1);
+  const last=JSON.parse(JSON.parse(next).events.at(-1));
+  const stale=kind==='observe'&&book.stale&&last[12]===book.stale.attempt;
+  const expected=book.captures.get(next);
+  if(before!==next&&kind!=='integrate'&&!expected)failBudget('unplanned append '+kind);
+  // Calculate the append difference from the serialized component changes,
+  // independently of the measured lengths of the two complete captures.
+  const a=JSON.parse(before),b=JSON.parse(next);
+  const delta=Object.keys(b).reduce((n,k)=>n+size(b[k])-size(a[k]),0);
+  const oldBytes=length(before),newBytes=length(next);
+  assert.equal(delta,newBytes-oldBytes);
+  const terminal=['read','readback'].includes(kind)||kind==='observe'&&last[13][1]==='not-dispatched';
+  let live=book.live;
+  if(kind==='approve')live=live.filter(id=>(id==='not-dispatched')===(last[13][2]==='deny'));
+  if(kind==='dispatch')live=live.filter(id=>id!=='not-dispatched');
+  if(kind==='investigate')live=live.filter(id=>id.includes('/'));
+  if(kind==='observe'&&!stale)live=live.filter(id=>id===last[13][1]);
+  if(kind==='integrate'){
+   const [,,,resolve]=JSON.parse(candidate).events.map(JSON.parse);
+   const result=resolve[13].at(-1);
+   live=live.filter(id=>result==='blocked'?id.includes('/'):id===(result==='prior'?'abort/read':'complete/read'));
+   assert(live.length,'MIX capacity: no applicable read');
+  }
+  if(terminal&&(!book.open||stale))live=[];
+  if(kind==='readback'&&book.open)live=['complete'];
+  const tree=book.plan.branches.filter(b=>live.includes(b.id));
+  const remainingFor=now=>tree.map(({id,steps})=>{
+   const tail=steps.filter(step=>step.events>=now[1]);
+   const future=tail.reduce((max,s)=>max.map((x,k)=>Math.max(x,s.bound[k])),[...now]);
+   return [id,future.map((x,k)=>x-now[k])];
+  });
+  const sample=()=>{
+   const {log,source,model,checks,samples,pending,debt,tickets,temporary}=inventory();
+   const slots={...state(),source,model,checks,samples,pending,debt:raw(debt??null),
+    ledger:raw(previous),open:raw(book.open),candidate,replacement:raw([book.binding,empty,empty]),
+    previous:next===before?'null':before,tickets,temporary};
+   const actual={capture:newBytes,log:size(log)};
+   for(const [key,value] of Object.entries(slots))actual[key]=size(value);
+   compareCategories(book.limits,actual);
+   const current=measureEvidence({capture:next,log:raw(log),privateRecords:Object.values(slots)});
+   assert.equal(current[3],Object.values(actual).reduce((n,x)=>n+x,fields.length-1));
+   requireCapacity(current,peak);
+   return {current,actual};
+  };
+  let initial;
+  try{initial=sample();}catch(e){frozen=true;throw e;}
   const commit=()=>{
-   assert(!frozen&&capture()===before&&book.ledger===previous,'stale cost ledger');
+   validate();
+   assert(capture()===before&&book.ledger===previous,'stale cost ledger');
+   const {current,actual}=stage?sample():initial;
+   assert.deepEqual(actual,initial.actual,'MIX capacity: evidence changed during await');
+   const rest=remainingFor(current);
+   const remaining=rest.reduce((v,[,r])=>v.map((x,k)=>Math.max(x,r[k])),[0,0,0,0]);
+   const parts=priorPoint?.[9].actual;
+   const predicted=parts?Object.keys(actual).reduce((n,k)=>n+actual[k]-parts[k],0):delta;
+   const measured=parts?current[3]-priorPoint[1][3]:newBytes-oldBytes;
+   assert.equal(measured,predicted);
+   const row=[kind,current,remaining,delta,hash(before),hash(next),lease,oldBytes,newBytes,
+    {actual,rest,delta,measured,predicted,remeasured:stage,rows:b.objects.length-a.objects.length}];
    book.ledger=[book.binding,digits(current),digits(remaining)];
-   book.points.push([kind,current,remaining,cost,hash(before),hash(next),lease,oldBytes,newBytes]);
+   book.live=live;
+   book.points.push(row);
+   if(stale){
+    row[9].closes=book.stale.binding;
+    book.stale.live=[];
+    book.stale.ledger=[book.stale.binding,digits(current),empty];
+   }
   };
   if(stage)return commit;
   commit();
  }
- return Object.freeze({forecast,charge,gate,peak:()=>[...book.plan.peak]});
+ function intermediate(label,value){
+  validate();
+  const c=capture();
+  const {log,source,model,checks,samples,pending,debt,tickets}=inventory();
+  const slots={...state(),source,model,checks,samples,pending,debt:raw(debt??null),
+   ledger:raw(book.ledger),open:raw(book.open),candidate:'null',replacement:'null',
+   previous:'null',tickets,temporary:raw(value)};
+  const actual={capture:length(c),log:size(log)};
+  for(const [key,record] of Object.entries(slots))actual[key]=size(record);
+  try{
+   compareCategories(book.limits,actual);
+   const v=measureEvidence({capture:c,log:raw(log),privateRecords:Object.values(slots)});
+   requireCapacity(v,book.plan.peak);
+   book.intermediate.push([label,v,actual]);
+  }catch(error){frozen=true;throw error;}
+ }
+ return Object.freeze({forecast,charge,gate,ledger,validate,intermediate,scanAdmission,peak:()=>[...book.plan.peak]});
 }
 // Check each serialized field against its independent origin. Comparing
 // only the maximum allows another branch's headroom to hide a lost field.
@@ -781,6 +956,7 @@ export function checkReadInventory(frame,base,dispatch){
 // Random IDs and digests have the same encoded width as the placeholders.
 function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,stale){
  const branches=[],fixed=[prefix,...records];
+ assert.deepEqual(fixed,[prefix,...records]);
  const frame=(capture,history,extra=[])=>({capture,log:raw(history),privateRecords:[...fixed,...extra]});
  const complete=paths.find(([id])=>id==='complete')[1];
  const D=complete.at(-2),c=JSON.parse(D),dispatch=JSON.parse(c.events.at(-1));
@@ -789,6 +965,7 @@ function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,st
  const target=name==='registry'?post:post.find(([v])=>physical(v)===name)[1];
  const successor={...prior,[name]:JSON.parse(objects.get(target))};
  const base=frame(before,log);
+ assert.deepEqual(base.privateRecords,[prefix,...records]);assert.equal(base.log,raw(log));
  for(const [id,path] of paths){
   const frames=path.map((capture,i)=>frame(capture,log,[path[i-1]??before]));
   if(id!=='not-dispatched'){
@@ -852,20 +1029,99 @@ function nativeForecast(before,prefix,paths,profile,prior,foreign,log,records,st
   if(branch.id.includes('/'))checkReadInventory(branch.frames.at(-1),base,D);
  }
  const concrete=capacityPlan(base,branches);
- const bound=concrete.branches.map(({id,steps})=>{
-  const peak=steps.reduce((v,s)=>s.current.map((n,k)=>Math.max(n,v[k])),[0,0,0,0]);
-  const read=id.includes('/');
-  const image=size([prior,successor,foreign]);
-  // Old capture and pending dispatch, model before/after, ticket and
-  // subject, attempt and log. Include the event envelope and ledger.
-  peak[3]+=4*Buffer.byteLength(D)+16*image+size(records)+size(dispatch)+1024;
-  if(read){
-   peak[2]+=dispatch[10].length+2;
-   peak[3]+=8*4*(image+scanGrowth+2);
-  }
-  requireCapacity(peak);
-  return {id,steps:[{remaining:peak.map((n,k)=>n-concrete.base[k])}]};
+ // Bound categories separately. A quoted canonical string expands by at
+ // most 2*n+2 per extra layer. A changed scan is bounded before the
+ // cooperative fixture writer can install it. Prefix and logs do not
+ // borrow unused capacity from each other.
+ const q=n=>2*n+2, image=size([prior,successor,foreign]),scan=image+scanGrowth;
+ const maximum=fn=>Math.max(...branches.flatMap(b=>b.frames.map(fn)));
+ const d=length(D),event=size(dispatch),capture=maximum(f=>length(f.capture))+q(scan);
+ const subject=maximum(f=>size(f.privateRecords[fixed.length+3]??'null'));
+ const ext=maximum(f=>size(f.privateRecords[fixed.length+4]??'null'))+q(q(scan));
+ // variations emits at most three labels per row. The cooperative
+ // writer adds at most one row per table. Labels contain a short DB
+ // name, a fixed store name, a decimal index and an enumerated action.
+ const rows=db=>Object.values(db).reduce((n,list)=>n+list.length+1,0);
+ const maxRows=Object.keys(prior).reduce((n,k)=>n+Math.max(rows(prior[k]),rows(successor[k])),0)+
+  foreign.reduce((n,[,db])=>n+rows(db),0);
+ const limits={
+  capture,log:maximum(f=>length(f.log))+q(scan)+q(q(scan))+1024,
+  prefix:size(prefix),identity:512,dispatch:q(event),subject,scan:q(q(scan)),
+  ticket:q(subject)+256,events:ext,proof:ext+q(q(scan))+1024,investigation:6,conflict:512,
+  source:size(records[0])+q(image),model:size(records[1])+q(image),
+  checks:size(records[2])+2048+3*128*maxRows,samples:size(records[3]),pending:q(size(D)+event+q(image)+16),
+  debt:size(records[4]),ledger:512,open:512,candidate:ext,replacement:512,
+  previous:size(D)+q(image)+1024,tickets:10*(q(subject)+q(q(subject))+256),temporary:2*q(q(scan))+ext
+ };
+ const bytes=Object.values(limits).reduce((n,x)=>n+x,fields.length-1);
+ const captures=new Map();
+ const bound=concrete.branches.map(({id,steps},n)=>{
+  const frames=branches[n].frames;
+  const tail=steps.slice(1).map(({current},i)=>{
+   const frame=frames[i],read=id.includes('/')&&i===frames.length-1;
+   captures.set(frame.capture,id);
+   const limit=[...current];
+   if(read)limit[2]+=dispatch[10].length+2;
+   limit[3]=read?bytes:bytes-limits.scan-limits.candidate-limits.tickets-limits.temporary;
+   return {events:current[1],bound:requireCapacity(limit)};
+  });
+  const max=tail.reduce((v,s)=>v.map((x,k)=>Math.max(x,s.bound[k])),[...concrete.base]);
+  tail[0].remaining=max.map((n,k)=>n-concrete.base[k]);
+  return {id,steps:tail};
  });
  const peak=bound.reduce((v,b)=>v.map((n,k)=>Math.max(n,concrete.base[k]+b.steps[0].remaining[k])),[...concrete.base]);
- return {plan:{peak,branches:bound},frame,D};
+ return {plan:{peak,branches:bound},frame,D,limits,captures};
+}
+
+
+// Allocation-only host. No transition or storage capabilities. Every append
+// passes the same genesis and semantic replay as verifyMixAllocationPrefix.
+// After replay rejection discard the tracker (accept mutates private sets).
+async function allocationPrefixHost(base,inputs){
+ if(inputs.environment||inputs.capacityAdmission)fail();
+ const original=base.snapshot(),owners=new WeakMap(),profiles=clone(inputs.profiles);
+ const genesis=await verifyMixAllocationPrefix(base.snapshot(),original);
+ const replay=createMixAllocationReplay(profiles,genesis.excludedIds);
+ const length=x=>Buffer.byteLength(raw(x));
+ let vector=requireCapacity([0,1,original.objects.length,length(original)+4]);
+ let locked=false,failed=false;
+ return Object.freeze({
+  bindOwner(profile,session){
+   const owner=base.bindOwner(profile,session);
+   owners.set(owner,clone([session,[profile.scopeId,profile.profileId,profile.roleId],
+    profile.required.map(ref=>profile.domains.find(d=>d.domainRef===ref).vaultId)]));
+   return owner;
+  },
+  snapshot:()=>raw(original),
+  vector:()=>[...vector],
+  async verify(supplied){
+   if(locked)fail();
+   locked=true;
+   try{
+    const proof=await verifyMixAllocationPrefix(JSON.parse(supplied),original);
+    assert.deepEqual(replay.proof().allocations,proof.allocations);
+    assert.deepEqual(vector,[proof.intentCount,proof.eventCount,original.objects.length,Buffer.byteLength(supplied)+4]);
+    return proof;
+   }finally{locked=false;}
+  },
+  async reserve(owner,intent,batch,step='plan'){
+   if(locked||failed||!owners.has(owner))fail();
+   locked=true;
+   try{
+    const [session,scope,vs]=owners.get(owner),prev=original.frontier,seq=prev[3];
+    const attempt=crypto.randomUUID(),list=clone(batch);
+    assert.deepEqual(list,batch);
+    const tuple=['pwa-core','h1-mix-fixture-event',1,prev[0],seq,prev[2],'allocate',
+     scope,session,intent,vs,step,attempt,[list,prev]];
+    const event=raw(tuple),frontier=[prev[0],seq,await mixHash(event),seq+1];
+    const next=requireCapacity([vector[0]+Number(list.some(x=>x[1]==='intent')),seq+1,vector[2],
+     vector[3]+1+length(event)+length(frontier)-length(prev)]);
+    try{replay.accept(tuple,prev);}catch(error){failed=true;throw error;}
+    original.events.push(event);
+    original.frontier=frontier;
+    vector=next;
+    return attempt;
+   }finally{locked=false;}
+  }
+ });
 }
