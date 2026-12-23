@@ -10,6 +10,7 @@ import {fixture,options} from '../h1/mix-source-fixture.js';
 import {bindReader,readIds,readAuthority,verifyRead} from './mix-read.mjs';
 import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
+import {scanRows} from '../h1/mix-transition-host.js';
 const raw=JSON.stringify,hash=x=>createHash('sha256').update(raw(x)).digest('hex');
 const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const invoke=(handle,key,arg)=>Promise.resolve(handle.evaluate((api,[k,x])=>api[k](x),[key,arg]));
@@ -21,7 +22,15 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  let controllerScans=0,consumedRead=null;
  const call=(handle,key,arg)=>{
   if(key==='scan')controllerScans++;
-  if(!sample)return invoke(handle,key,arg).then(value=>{if(accounting&&key!=='leave')h.validate();return value;});
+  if(!sample)return invoke(handle,key,arg).then(value=>{
+   if(accounting&&key!=='leave'){
+    // Synthetic evidence that exists only during this one check.
+    const extra=pressure?.transient?.(key);
+    if(extra)checks.push(extra);
+    try{h.validate();}finally{if(extra)assert.equal(checks.pop(),extra);}
+   }
+   return value;
+  });
   observe('before '+key);
   return invoke(handle,key,arg).then(value=>{
    observe('after '+key,h.snapshot(),value);
@@ -33,7 +42,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  let inspectedSource=null;
  // Test-only accounting. Keep evidence of failed transitions as well as
  // successful ones. Never serialize handles or give the meter an authority.
- const tickets=[],inFlight=[];let temporary=null;
+ const tickets=[],inFlight=[];let temporary=null,draft=null;
  const ticketState=sample||accounting?(state,frozen,ticket)=>{
   // A recheck owns a separate fixed-width book (ticket plus receipt).
   // Do not duplicate its lifecycle in the first reader's ledger.
@@ -44,7 +53,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   observe('ticket '+state);
  }:undefined;
  const transient=sample?(kind,next,locals)=>observe('host '+kind,next,locals):undefined;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,witness,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId').then(value=>{witness?.push({gate:value});return value;}),route:accounting?'proof':'regression',accounting,inventory,pressure,witness,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -99,9 +108,16 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   return {prior,tickets:raw(tickets),temporary:raw(temporary),profile:s&&createProfileCatalog(f.profiles).resolve(f.profiles[s.i]),
    foreign:s&&[...f.db].filter(([v])=>!vaults(s.i).includes(v)),log,debt,
    source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks),samples:raw(samples),
-   // The first scan of the step stays retained until the step ends.
-   before:active?raw(active.before):'null',
-   pending:pending?raw([pending.original,pending.event,pending.prior,pending.successor]):'null'};
+   // The first scan, the second scan before dispatch and the readback
+   // stay retained until the step ends. Each is its own observation.
+   before:active?raw(active.before):'null',current:raw(active?.current??null),readback:raw(active?.readback??null),
+   // The unpublished part of a read: its subject, events and objects.
+   draft:draft?raw(draft()):'null',
+   pending:retainedPending()};
+ }
+ function retainedPending(){
+  return pending?raw([pending.original,pending.event,pending.prior,pending.successor,pending.link,pending.terminal??null,
+   pending.classification??null,pending.unproved??null,pending.subject??null]):'null';
  }
  function expected(i){
   return {registry:f.reg(),...Object.fromEntries(vaults(i).map(v=>[physical(v),f.db.get(v)]))};
@@ -110,6 +126,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const page=await browserContext.newPage();
   await page.goto(origin);
   const handle=await page.evaluateHandle(realm,{profiles:f.profiles,index:i,seed,reader,identity});
+  if(identity)witness?.push({reader:{index:i,reader,identity}});
   return {page,handle,i};
  }
  async function lock(s){
@@ -137,7 +154,9 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   await call(s.handle,'close');await s.page.close();sessions.delete(i);
  }
  // Initial full catalog under disjoint owners, once in a fresh context.
+ if(accounting)h.genesis(raw(expected(1)));
  await bind(1,expected(1));await bind(2,{[physical(vaults(2)[0])]:f.db.get(vaults(2)[0])});
+ if(accounting)h.meter('binding');
  async function foreign(i,settling=false,owners=sessions){
   const evidence=[];
   for(const [j,s] of owners)if(j!==i){
@@ -245,6 +264,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   }
   await lock(s);
   const current=await preflight(s);
+  if(accounting)active.current=current;
   if(frontier()[2]!==approval||raw(current)!==raw(before)){
    assert.notDeepEqual(current.registry,before.registry);
    assert.notEqual(frontier()[2],approval);
@@ -284,6 +304,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   if(step==='admission'&&tx.outcome==='complete')s.admitted=id;
   const committed=tx.outcome==='complete';
   const actual=await call(s.handle,'scan');
+  if(accounting)active.readback=actual;
   assert.deepEqual(actual,committed?after:before);
   await foreign(which);
   const journal=actual.registry[source?'source-intent':'journal'].find(([k])=>k===id)?.[1];
@@ -413,6 +434,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const prepare=record('prepare',[attempt,link,frontier(),a,b]);
    const subject=Object.freeze({frontier:frontier(),scope,intent,vs,attempt,link,session,read,
     prior,successor,profile,locks,prepare,foreign:external});
+   draft=()=>[subject,events,[...objects]];
    // The independent authority checks the exact proposed read prefix before
    // allowing any scan. Only the linked approval may extend it under this gate.
    const prepared=raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3],link,
@@ -685,14 +707,16 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     pending.observer=observer;
     checks.push(['integrated '+event[11],result,link,previous]);
    }
-   pending.audit=audit;pending.read=bytes;
+   // The audit keeps the subject. Its scan and quartet are the very
+   // strings of the native log.
+   pending.audit=audit;pending.read=bytes;pending.subject=subject;
    log.push(raw(subject),scan,bytes);
-   temporary=null;
+   temporary=draft=null;
    if(accounting)h.meter('read');
    if(sample)observe('resolve',h.snapshot(),scan);
    checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,read]);
    return result;
-  }finally{await unlock(observer);}
+  }finally{draft=null;await unlock(observer);}
  }
  // A separate terminal read-only chain. h continues to own and verify
  // the exact original path through the first blocked quartet.
@@ -742,7 +766,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const previous=raw([old.frontier,F,pending.read,unproved,original,h.prefix(),logBytes]);
    const fixed=[previous,first,original,h.prefix(),pending.read,unproved,old.prior,old.successor,
     old.foreign,raw(proof),raw(identity),raw(checks),raw(samples),raw([f.reg(),...f.db])];
-   if(accounting)fixed.push(raw(tickets),h.ledger(),f.retainedSource(),raw(pending.event));
+   if(accounting)fixed.push(raw(tickets),h.ledger(),f.retainedSource(),retainedPending(),...h.retained());
    const stable=()=>{
     assert(busy&&s.page.isClosed()&&h.snapshot()===first&&raw(log)===logBytes);
     assert(b.handle===handle&&b.session===owner[0]&&b.epoch===owner[1]);
@@ -1312,6 +1336,25 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash([wanted,other])]);
    return bytes;
   }
+  if(kind.startsWith('rows-')){
+   // Many short rows stay far below the byte bound of the scan, but each
+   // costs its own labels in the retained notes.
+   name=physical(other[0][0]);store='source-cursor';
+   const rows=other[0][1][store],n=scanRows+Number(kind==='rows-over'),ids=Array.from({length:n},(_,i)=>'r'+String(i).padStart(3,'0'));
+   assert.equal(rows.length,0);
+   rows.push(...ids.map(id=>[id,'']));
+   const bytes=raw([image,other]);
+   h.scanAdmission(raw(baseline),bytes);
+   const seen=structuredClone(baseline);
+   for(const key of ids){
+    await mutate({name,store,key,value:''},catalogImage(seen));
+    seen[1][0][1][store].push([key,'']);
+   }
+   pending.changed=true;
+   assert.equal(raw(seen),bytes);
+   checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash(seen)]);
+   return bytes;
+  }
   function catalogImage([own,others]){
    return {...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))};
   }
@@ -1326,8 +1369,9 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    key=rows[i][0];
    const bytes=size(rows[i][1]);
    const literal='é😀"\\\n';
-   const n=action==='growth'?bytes+300000:action==='shrink'?bytes-1:bytes;
-   const part=literal.repeat(Math.floor((n-2)/(size(literal)-2)));
+   const n=['growth','quotes'].includes(action)?bytes+300000:action==='shrink'?bytes-1:bytes;
+   // Only quotes double again in every further string layer.
+   const part=(action==='quotes'?'"':literal).repeat(Math.floor((n-2)/(action==='quotes'?2:size(literal)-2)));
    value=part+'x'.repeat(n-size(part));
    assert.equal(size(value),n);
    rows[i][1]=value;

@@ -820,12 +820,13 @@ test('M14 R6 O4 paired evidence refuses gaps, duplicate orders, invalid N/A, wri
  const pos={id:'fixture',phase:'stage',prefix:[],at:0};
  const row={key:'fixture/abort/intact',outcome:'abort',challenge:'intact'};
  const records=['AB','BA','stale'].map(order=>{
-  const accounting=[];
+  const append=kind=>[kind,[1,9,2,100],[0,0,0,0],5,sha('before'),sha('after'),1,75,80];
+  const accounting=[{point:'reserve',step:'genesis',binding:sha('genesis'),masks:15,peak:[1,9,2,100],branches:[[]],
+   points:['genesis','binding'].map(append)}];
   for(let i=0;i<2+Number(order==='stale');i++){
    for(const point of order==='stale'&&i===0?['reserve']:['reserve','dispatch']){
-    accounting.push({point,binding:sha(i),masks:15,peak:[1,9,2,100],branches:Array(8).fill([]),
-     points:['dispatch','investigate','authority','settle','integrate','read'].map(kind=>
-      [kind,[1,9,2,100],[0,0,0,0],5,sha('before'),sha('after'),1,75,80])});
+    accounting.push({point,binding:sha(i),masks:15,peak:[1,9,2,100],branches:Array(15).fill([]),
+     points:['dispatch','investigate','authority','settle','integrate','read'].map(append)});
    }
   }
   const control={context:sha([order,0]),order,key:row.key,originalDB:true,seed:3,lead:0,
@@ -839,8 +840,9 @@ test('M14 R6 O4 paired evidence refuses gaps, duplicate orders, invalid N/A, wri
  assert.equal(classify(pos,row,records.slice(1)).status,'NOT RUN');
  assert.throws(()=>classify(pos,row,[...records,records[0]]));
  for(const mutate of [p=>delete p.control,p=>p.trial.recoveryWrites++,p=>p.trial.unreachable={},
-  p=>p.trial.accounting[0].points[0][1][3]++,p=>p.trial.originalDB=false,p=>p.trial.unauthorizedWrites++,
-  p=>p.trial.accounting[0].points[0][3]++,p=>p.trial.accounting[0].points[0][6]=null,
+  p=>p.trial.accounting[1].points[0][1][3]++,p=>p.trial.accounting.shift(),p=>p.trial.accounting[0].points.pop(),
+  p=>p.trial.accounting.push(p.trial.accounting.shift()),p=>p.trial.accounting[1].branches.pop(),p=>p.trial.originalDB=false,p=>p.trial.unauthorizedWrites++,
+  p=>p.trial.accounting[1].points[0][3]++,p=>p.trial.accounting[1].points[0][6]=null,
   p=>p.control.context=p.trial.context,p=>delete p.trial.dbDiff]){
   const copy=structuredClone(records);mutate(copy[0]);
   assert.throws(()=>classify(pos,row,copy));
@@ -955,4 +957,46 @@ test('M14 R7-C reconstructed evidence refuses empty, substituted, missing and ex
   assert.throws(()=>comparePoint(point,less,actual),/unknown category/);
  }
  assert.throws(()=>comparePoint(point,{...expected,other:'null'},actual),/unknown category/);
+});
+
+test('M14 R7-D sealed cost book has a fixed width and returns its own costs',async()=>{
+ const {sealForecast,openForecast,evidenceFields}=await import('./h1/mix-transition-host.js');
+ const cost=n=>Object.fromEntries(evidenceFields.map((k,i)=>[k,n+i]));
+ const make=n=>({branches:[{id:'complete',points:[{kind:'swap',mid:false,digest:'a'.repeat(64),cost:cost(n),vector:[1,2,3,n]},
+  {kind:'scan',mid:true,digest:null,cost:cost(n+1),vector:[1,2,3,n+1]}]}],windows:[['complete',cost(n)]]});
+ const small=sealForecast(make(4)),large=sealForecast(make(134217728));
+ assert.equal(small.length,large.length);
+ const {branches,windows}=openForecast(large);
+ assert.deepEqual(branches,make(134217728).branches);
+ assert.deepEqual(windows.get('complete'),cost(134217728));
+ // A counter outside the fixed width is refused, never truncated.
+ for(const n of [1e9,-1,0.5])assert.throws(()=>sealForecast(make(n)),/counter/);
+});
+
+test('M14 R7-D scan bound counts added rows per store and prices all their labels',async()=>{
+ const {scanRows,scanRowGrowth,labelBound,readLabels}=await import('./h1/mix-transition-host.js');
+ const vault='00000000-0000-4000-8000-00000000abcd',other='00000000-0000-4000-8000-00000000ef01';
+ const image=()=>[{registry:{'unresolved-index':[['a','1'],['b','2']],journal:[]},['pwa-core-h1-v1-vault:'+vault]:{'vault-record':[['current','x']],'source-cursor':[]}},
+  [[other,{'vault-record':[['current','y']],'source-cursor':[]}]]];
+ const base=image(),stores=([own,foreign])=>[...Object.values(own),...foreign.map(([,db])=>db)].flatMap(db=>Object.values(db));
+ assert.equal(scanRowGrowth(base,image()),0);
+ for(const i of stores(base).keys()){
+  for(const values of ['same','different']){
+   const next=image(),rows=stores(next)[i];
+   for(let n=0;n<scanRows;n++)rows.push(['r'+n,values==='same'?'':String(n)]);
+   assert.equal(scanRowGrowth(base,next),scanRows);
+   const exact=Buffer.byteLength(JSON.stringify(JSON.stringify(readLabels(...next))));
+   assert(exact<=labelBound(...base,scanRows)+4,'unpriced labels '+i);
+   // One priced row, as before R7-D, does not cover these notes.
+   assert(exact>labelBound(...base,1)+4);
+   rows.push(['z','']);
+   assert.equal(scanRowGrowth(base,next),scanRows+1);
+  }
+ }
+ // Removed rows elsewhere do not make room for more added ones.
+ const moved=image(),[index]=stores(moved);
+ stores(moved).at(-1).push(...index.splice(0,2));
+ assert.equal(scanRowGrowth(base,moved),2);
+ const strange=image();strange[0].registry.extra=[];
+ assert.throws(()=>scanRowGrowth(base,strange),/scan catalog/);
 });

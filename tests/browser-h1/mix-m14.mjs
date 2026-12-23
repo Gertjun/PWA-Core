@@ -209,6 +209,8 @@ if(process.argv.includes('--accept')||process.argv.includes('--register')){
 }
 // §95.2.6 D. Which row of the cost table a measured append belongs to.
 function costRow(kind,step,stale){
+ if(['genesis','binding'].includes(kind))return 'genesis en binding';
+ if(kind==='swap')return 'wissel van kostenboek';
  if(kind==='reserve')return 'allocate';
  if(kind==='prepare')return step==='admission'?'prepare admission':
   ['stage','promote','remove-artifact','abandon-remove-stage'].includes(step)?'prepare physical':
@@ -241,8 +243,8 @@ function coverageKeys(){
 function report(base,h,witness,accounting,from,branch){
  const evidence=verifyEvidence(witness,h.state()[0]);
  const bookings=accounting.slice(from).filter(x=>x.point==='reserve'),rows=[];
- assert(bookings.length);
- for(const booking of bookings)for(const [kind,measured,rest,delta,,,,,,detail] of booking.points)
+ assert(bookings.length&&accounting[0].step==='genesis'&&from>0);
+ for(const booking of [accounting[0],...bookings])for(const [kind,measured,rest,delta,,,,,,detail] of booking.points)
   rows.push({row:costRow(kind,booking.step,!!detail.closes||kind==='observe'&&detail.branch==='not-dispatched'),kind,step:booking.step,branch:detail.branch,exact:detail.exact,
    measured,booked:detail.ceilingBefore,rest,append:[delta,detail.predictedAppend],objects:[detail.rows,detail.predictedRows],total:[detail.measured,detail.predicted]});
  const last=bookings.at(-1),end=last.points.at(-1),cost=last.costs.find(b=>b.id===end[9].branch);
@@ -302,67 +304,125 @@ async function coverageTable(paths){
  console.log(out.join('\n'));
  if(counts.FAIL||counts['NOT RUN'])process.exitCode=1;
 }
-// Each mutation runs the D7 set on a scratch copy outside the repository.
-// The original sources and the working tree are never written.
+// Each mutation runs the D7 set on a scratch copy outside the repository,
+// until its first failing proof. The original sources and the working tree
+// are never written. A change is [file, source text, replacement].
 function mutations(){
  const N='browser-h1/mix-native.mjs',H='h1/mix-transition-host.js';
- const state={prefix:'prefix:prefix??capture()',identity:'identity:raw(q?.identity??null)',dispatch:'dispatch:raw(q?.d??null)',
-  subject:'subject:raw(q?.subject??null)',scan:'scan:raw(q?.scan??null)',ticket:'ticket:raw(q?.ticket??null)',
-  events:'events:raw(q?.events??null)',proof:'proof:raw(readProof)',conflict:'conflict:raw(contradiction)'};
- const stated=Object.entries(state).map(([k,s])=>[s+(k==='conflict'?'}':','),k+":'null'"+(k==='conflict'?'}':',')]);
- const inventory=[['source','source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks)',"source:'null',model:raw([f.reg(),...f.db]),checks:raw(checks)"],
-  ['model','source:f.retainedSource(),model:raw([f.reg(),...f.db])',"source:f.retainedSource(),model:'[]'"],
+ const state={prefix:'prefix:prefix??capture(),',catalog:'catalog:raw([genesis,sessions,profiles]),',
+  reader:'reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding.profile,q.binding.locks]:null),',
+  successor:'successor:raw(successor?[successor.binding.profile,successor.binding.locks,!!successor.inspected]:null),',
+  identity:'identity:raw(q?.identity??null),',dispatch:'dispatch:raw(q?.d??null),',subject:'subject:raw(q?.subject??null),',
+  scan:'scan:raw(q?.scan??null),',ticket:'ticket:raw(q?.ticket??null),',events:'events:raw(q?.events??null),',
+  proof:'proof:raw(readProof),',conflict:'conflict:raw(contradiction)};'};
+ const stated=Object.entries(state).map(([k,s])=>[H,s,k+":'null'"+(k==='conflict'?'};':',')]);
+ const inventory=[['source','source:f.retainedSource(),model',"source:'null',model"],
+  ['model','model:raw([f.reg(),...f.db]),checks',"model:'[]',checks"],
   ['checks',"checks:raw(checks),samples:raw(samples),\n   // The","checks:'[]',samples:raw(samples),\n   // The"],
-  ['pending',"pending:pending?raw([pending.original,pending.event,pending.prior,pending.successor]):'null'","pending:'null'"],
+  ['pending','pending:retainedPending()}',"pending:'null'}"],
+  ['pending.unproved','pending.unproved??null','null'],
+  ['pending.subject','pending.subject??null','null'],
+  ['draft',"draft:draft?raw(draft()):'null'","draft:'null'"],
   ['before',"before:active?raw(active.before):'null'","before:'null'"],
+  ['tweede scan voor dispatch (W-1)','current:raw(active?.current??null)',"current:'null'"],
+  ['readback','readback:raw(active?.readback??null)',"readback:'null'"],
   ['log','.includes(v)),log,debt','.includes(v)),log:[],debt'],
   ['tickets','tickets:raw(tickets),temporary',"tickets:'[]',temporary"],
   ['temporary (charge)','temporary:raw(temporary),profile',"temporary:'null',profile"]];
  const slots=[['temporary (tussenbeeld)',"previous:'null',temporary:raw(value)","previous:'null',temporary:'null'"],
-  ['debt','pending,debt:raw(debt??null),\n   ledger',"pending,debt:'null',\n   ledger"],['ledger','ledger:raw(book.ledger),open',"ledger:'null',open"],
-  ['open','open:raw(book.open),tickets',"open:'null',tickets"],['candidate','given={candidate,',"given={candidate:'null',"],
-  ['replacement','replacement:raw([book.binding,empty,empty]),previous',"replacement:'null',previous"],
-  ['previous',"previous:next===before?'null':before","previous:'null'"],
-  ['capture','actual={capture:length(next),log',"actual={capture:4,log"]];
+  ['debt','draft,debt:raw(debt??null),\n   ledger',"draft,debt:'null',\n   ledger"],
+  ['ledger','ledger:raw(book.ledger),open',"ledger:'null',open"],
+  ['open','open:raw(book.open),book',"open:'null',book"],
+  ['kostenboek (W-2)','book:bookSlot(book),plan',"book:'null',plan"],
+  ['voorspelde beelden (W-2)','plan:planSlot(book),\n   tickets',"plan:'null',\n   tickets"],
+  ['candidate','given={candidate,',"given={candidate:'null',"],
+  ['replacement','replacement:replaced??raw([book.binding,empty,empty]),previous',"replacement:'null',previous"],
+  ['vervangen kostenboek (W-2)','replaced??raw([book.binding,empty,empty])','raw([book.binding,empty,empty])'],
+  ['previous',"previous:next===before?'null':before}","previous:'null'}"],
+  ['capture','actual={capture:length(next),log','actual={capture:4,log']];
+ const report='witness?.push({point:{label,mid,attempt:book.attempt,binding:book.binding,capture:next,';
+ const older='mid?(c=>raw({...c,events:c.events.slice(0,-1)}))(JSON.parse(next)):next';
+ const kept='  tickets.push(raw([state,frozen,ticket]));',told='  witness?.push({ticket:[state,frozen,ticket??null]});\n';
+ const ticketPoint="h.intermediate('ticket '+state,ticket??frozen);";
+ const scanPoint="meter?.intermediate('scan',scan);",scanCost="mid('scan',2,{...allowed,tickets:ticketRows(8),temporary:size(raw(scan))+two}),";
+ const published="branches.push({id:terminal+'/'+kind,points:[...until,...published]});";
+ const bound='JSON.parse(before).frontier,++serial,lease,hash(e[13])',plan="   if(kind==='dispatch'||!open.length)book.plan=null;";
+ const gate='if(!live(book).length||waiting){window(';
  return [
-  ...inventory.map(([k,a,b])=>['leeg: '+k,N,[[a,b]]]),
-  ...stated.map((r,i)=>['leeg: '+Object.keys(state)[i],H,[r]]),
-  ['leeg: hele private hoststaat',H,stated],
-  ...slots.map(([k,a,b])=>['leeg: '+k,H,[[a,b]]]),
-  ['restgrens: book.ceiling=ceiling verwijderd',H,[['   book.ceiling=ceiling;\n','']]],
-  ['restgrens: controle op verlaagde grens verwijderd',H,[['try{requireCapacity(total,book.ceiling);}','try{requireCapacity(total,book.peak);}']]],
-  ['prognose: één byte te laag per punt',H,[['cost[k],fields.length-1),[i,e,o]','cost[k],fields.length-2),[i,e,o]']]],
-  ['prognose: native regel ontbreekt',H,[["point('observe',path.at(-1),{...refused,log:size(written)","point('observe',path.at(-1),{...refused,log:size(log)"]]],
-  ['prognose: objectrij ontbreekt',H,[['vector:[i,e,o+rows,bytes]','vector:[i,e,o+rows-1,bytes]']]],
-  ['prognose: restschuld van A ontbreekt',H,[['  if(debt&&complete){','  if(false){']]],
-  ['prognose: active.before ontbreekt',H,[['before:size(own)}','before:none}']]],
-  ['prognose: unknown zonder native complete',H,[["for(const terminal of ['abort','complete'])branches.push({id:id+","for(const terminal of ['abort'])branches.push({id:id+"]]],
-  ['V-1: tegenspraakpoort verwijderd',H,[["if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){","if(false){"]]]
+  ...inventory.map(([k,a,b])=>['leeg: '+k,[N,a,b]]),
+  ...stated.map((r,i)=>['leeg: '+Object.keys(state)[i],r]),
+  ['leeg: hele private hoststaat',...stated],
+  ...slots.map(([k,a,b])=>['leeg: '+k,[H,a,b]]),
+  // Removed from the measurement and from its forecast alike, so that
+  // only the witness can still notice.
+  ['ongemeld en ongeprijsd: pending.unproved',[N,'pending.unproved??null','null'],[H,'classification,unproved,subject]));','classification,null,subject]));']],
+  ['ongemeld en ongeprijsd: draft',[N,"draft:draft?raw(draft()):'null'","draft:'null'"],[H,'const draft=n=>size(','const draft=n=>6+0*size(']],
+  ['ongemeld en ongeprijsd: kostenboek',[H,'book:bookSlot(book),plan',"book:'null',plan"],
+   [H,'p.cost.book=text(null);','p.cost.book=6;'],[H,"cost.book=text(id==='suspended'?null:id);",'cost.book=6;']],
+  ['getuige: tussenbeeld één gebeurtenis ouder',[H,report,report.replace('capture:next','capture:'+older)]],
+  ['getuige: tussenbeelden niet gemeld',[H,report,'if(!mid)'+report]],
+  ['getuige: geweigerde overgang niet gemeld',[N,told,"  if(!state.startsWith('rejected-'))"+told.trim()+'\n']],
+  ['geweigerde overgang niet bewaard',[N,kept,"  if(!state.startsWith('rejected-'))"+kept.trim()]],
+  ['geweigerde overgang niet bewaard en niet gemeld',[N,told+kept,"  if(state.startsWith('rejected-'))return;\n"+told+kept]],
+  ['tussenbeeld weg: scan',[H,scanPoint,'']],
+  ['tussenbeeld weg: repeat',[H,"meter?.intermediate('repeat',[scan,repeat]);",'']],
+  ['tussenbeeld weg: quartet',[N,"h.intermediate('quartet',[events,scan,bytes]);",'']],
+  ['tussenbeeld weg: alle ticketbeelden',[N,ticketPoint,'']],
+  ['tussenbeeld weg, ook uit de prognose: scan',[H,scanPoint,''],[H,scanCost,'']],
+  ['tussenbeeld weg, ook uit de prognose: alle ticketbeelden',[N,ticketPoint,''],
+   [H,published,published.replace(']}',"].filter(p=>!p.kind.startsWith('ticket '))}")]],
+  ['binding zonder frontier',[H,bound,bound.replace('JSON.parse(before).frontier','null')]],
+  ['binding zonder poort',[H,bound,bound.replace('lease','0')]],
+  ['binding zonder delta',[H,bound,bound.replace('hash(e[13])','null')]],
+  ['leesidentiteit bij een verzoek vervangen',[H,'identity:raw(q?.identity??null)',"identity:raw(q?.identity?[q.identity[0],q.identity[1],q.identity[2],q.identity[4],q.identity[3]]:null)"]],
+  ['rest altijd nul',[H,'const remaining=rest.reduce((v,[,r])=>top(v,r),zero);','const remaining=zero;']],
+  ['geboekte rest altijd nul',[H,'book.ledger=[book.binding,digits(current),digits(remaining)];','book.ledger=[book.binding,digits(current),empty];']],
+  ['restgrens: book.ceiling=ceiling verwijderd',[H,'   book.ceiling=ceiling;\n','']],
+  ['restgrens: controle op verlaagde grens verwijderd',[H,'try{requireCapacity(sum,book.ceiling);}','try{requireCapacity(sum,book.peak);}']],
+  ['verzegelde prognose achteraf gewijzigd',[H,plan,"   if(kind==='dispatch')book.sealed=book.sealed.replace('000','001');\n"+plan]],
+  ['zegelcontrole weg en prognose achteraf gewijzigd',[H,plan,"   if(kind==='dispatch')book.sealed=book.sealed.replace('000','001');\n"+plan],
+   [H,"assert.equal(hash(b.sealed),b.seal,'MIX capacity: changed forecast');",'']],
+  ['validate: geen grens binnen een verplichting',[H,'actual[key]>near[key]){','false){']],
+  ['validate: som van de categorieën niet begrensd',[H,'if(sum>book.ceiling[3]){','if(false){']],
+  ['validate: niet gemeten tussen twee boekingen',[H,gate,'if(!live(book).length&&!waiting)return;\n  if(waiting){window(']],
+  ['validate: niet gemeten terwijl A wacht',[H,gate,'if(waiting)return;\n  if(!live(book).length){window(']],
+  ['venster zonder grens',[H,"if(actual[key]>cost[key])failBudget('window '","if(false)failBudget('window '"]],
+  ['scan: rijgrens weg',[H,"<=scanRows,'MIX capacity: scan rows'","<=1e9,'MIX capacity: scan rows'"]],
+  ['scan: labels voor één extra rij geprijsd',[H,'labelBound(actual,foreign,scanRows)','labelBound(actual,foreign,1)']],
+  ['prognose: stringlaag van proof ontbreekt',[H,'proof:size(raw(readProof))+three','proof:size(raw(readProof))+two']],
+  ['prognose: stringlaag van scan ontbreekt',[H,'scan:size(raw(scan))+two,ticket','scan:size(raw(scan))+one,ticket']],
+  ['prognose: één byte te laag per punt',[H,'n+cost[k],fields.length-1);','n+cost[k],fields.length-2);']],
+  ['prognose: native regel ontbreekt',[H,'{...both,log:size(written),previous:size(D)}','{...both,log:size(log),previous:size(D)}']],
+  ['prognose: objectrij ontbreekt',[H,'vector:[i,e,o+rows,0]','vector:[i,e,o+rows-1,0]']],
+  ['prognose: restschuld van A ontbreekt',[H,'  if(debt&&complete){','  if(false){']],
+  ['prognose: unknown zonder native complete',[H,"for(const terminal of ['abort','complete']){\n    const last=","for(const terminal of ['abort']){\n    const last="]],
+  ['genesis: geen boeking vooraf (W-3)',[N,' if(accounting)h.genesis(raw(expected(1)));\n','']],
+  ['genesis: binding niet gemeten (W-3)',[N,"\n if(accounting)h.meter('binding');",'']],
+  ['V-1: tegenspraakpoort verwijderd',[H,"if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){",'if(false){']]
  ];
 }
 async function mutate(){
- const root=new URL('../..',import.meta.url).pathname,rows=mutations(),list=[['geen',null,[]],...rows];
+ // MUTATION selects names, PART splits them.
+ const root=new URL('../..',import.meta.url).pathname,select=new RegExp(process.env.MUTATION??''),[part,parts]=(process.env.PART??'0/1').split('/').map(Number);
+ const list=[['geen'],...mutations()].filter(([name])=>select.test(name)).filter((_,i)=>i%parts===part);
+ assert(list.length,'empty selection');
  const base=await mkdtemp(join(tmpdir(),'m14-mutation-'));
  let bad=0,next=0;
  async function worker(){
   while(next<list.length){
-   const n=next++,[name,file,changes]=list[n],dir=join(base,String(n));
+   const n=next++,[name,...changes]=list[n],dir=join(base,String(n));
    for(const part of ['js','tests'])await cp(join(root,part),join(dir,part),{recursive:true,filter:p=>!p.includes('node_modules')});
-   if(file){
-    const path=join(dir,'tests',file);
-    let text=await readFile(path,'utf8');
-    for(const [from,to] of changes){
-     assert.equal(text.split(from).length,2,name+': source text not unique');
-     text=text.replace(from,()=>to);
-    }
-    await writeFile(path,text);
+   for(const [file,from,to] of changes){
+    const path=join(dir,'tests',file),text=await readFile(path,'utf8');
+    assert.equal(text.split(from).length,2,name+': source text not unique');
+    await writeFile(path,text.replace(from,()=>to));
    }
    const {code,stdout}=await new Promise(done=>execFile(process.execPath,[join(dir,'tests/browser-h1/mix-m14.mjs'),'--d7'],
-    {maxBuffer:2**31-1,env:{...process.env,D7:name.includes('unknown')?'unknown':process.env.MUTATION_D7??''}},(error,stdout)=>done({code:error?.code??0,stdout})));
+    {maxBuffer:2**31-1,env:{...process.env,D7:process.env.MUTATION_D7??'',D7_FIRST:changes.length?'1':''}},(error,stdout)=>done({code:error?.code??0,stdout})));
    const results=stdout.split('\n').filter(Boolean).map(JSON.parse).filter(x=>x.name),failed=results.filter(x=>x.failure);
-   const ok=results.length>0&&(name==='geen'?code===0&&!failed.length:code!==0&&failed.length>0);
+   const ok=results.length>0&&(changes.length?code!==0&&failed.length>0:code===0&&!failed.length);
    if(!ok)bad++;
-   emit({mutation:name,verdict:ok?name==='geen'?'PASS':'ontdekt':'ONOPGEMERKT',proofs:results.length,failed:failed.length,
+   emit({mutation:name,verdict:ok?changes.length?'ontdekt':'PASS':'ONOPGEMERKT',proofs:results.length,
     by:failed.map(x=>x.name),first:failed[0]?.failure.split('\n')[0].slice(0,200)});
    await rm(dir,{recursive:true});
   }
@@ -429,8 +489,9 @@ function watched(witness,h){
  return {...h,
   async alter(kind){
    witness.push({alter:{kind}});
-   const result=await h.alter(kind);
-   witness.push({alter:{done:true,unreachable:!!result?.unreachable}});
+   let result;
+   try{result=await h.alter(kind);}
+   finally{witness.push({alter:{done:true,unreachable:!result||!!result.unreachable}});}
    return result;
   },
   async inspect(omit){
@@ -597,6 +658,46 @@ function consumed(booking,id){
  assert.deepEqual(peak,cost.peak);
  assert.deepEqual(rows.at(-1)[2],[0,0,0,0]);
  return {step:booking.step,booked:cost.peak,measured:peak,rest:rows.at(-1)[2],closes:rows.at(-1)[9].closes};
+}
+// Evidence that appears and disappears around a single native answer. In
+// a live obligation, between two bookings and while A waits for B.
+async function transient(h,a,b,name,pressure){
+ const [at,length]=name.split('-'),note=['transient',length==='large'?'x'.repeat(4096):''];
+ let seen=0;
+ const arm=()=>{pressure.transient=()=>{
+  if(seen++)return null;
+  if(length!=='held')return note;
+  // Another retained obligation. Every field fits, their total does not.
+  pressure.held=[0,0,0,pressure.ceiling];
+  return null;
+ };};
+ let step;
+ if(at==='wait'){
+  await b.run('stage');
+  h.between(async()=>{arm();assert((await b.run('stage-ack')).committed);});
+  step=()=>a.run('stage');
+ }else if(at==='idle'){arm();step=()=>a.run('stage');}
+ else{
+  pressure.ceiling=capacityLimits[3];
+  pressure.late=async point=>{if(point==='observe'){pressure.late=null;arm();}};
+  h.inject('deny-plan');
+  step=()=>a.run('stage');
+ }
+ const db=await h.image();
+ if(length==='small'&&at!=='live'){
+  const {committed,stale}=await step();
+  assert(committed||stale);
+  delete pressure.transient;
+  return 'accepted by the bound, refused by the witness';
+ }
+ await assert.rejects(step(),/MIX capacity: (retained|window)/);
+ assert.equal(seen,1);
+ delete pressure.transient;delete pressure.held;
+ // Without the transient evidence the host still stays frozen.
+ const state=h.state();
+ await assert.rejects(a.run('stage'));await assert.rejects(b.run('stage'));
+ assert.deepEqual([h.state(),await h.image()],[state,db]);
+ return 'refused';
 }
 // V-1. Consumed ticket, no append, open dispatch and a permanent stop.
 async function contradicted(h,abort,db,state){
@@ -816,7 +917,9 @@ try{
   emit({coverage});
   for(const name of (process.env.D7?process.env.D7.split(','):['exact','unknown','conflict-complete','conflict-abort',
    ...['exact','events','objects','bytes','all','record','readback'].map(x=>'late-'+x),'no-allocate','deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
-   ...['foreign','index'].flatMap(field=>['growth','shrink','replace'].map(op=>'scan-'+field+'-'+op))])){
+   ...['foreign','index'].flatMap(field=>['growth','quotes','shrink','replace'].map(op=>'scan-'+field+'-'+op)),'rows-exact','rows-over',
+   ...['live','idle','wait'].flatMap(at=>[at+'-large',at+'-small']),'live-held'])){
+   const passing=/^(live|idle|wait)-/.test(name),window=/^(idle|wait)-/.test(name);
    const witness=[],ctx=await context(witness),accounting=[],pressure={};
    try{
     const h=watched(witness,await controller(ctx,origin,1,false,()=>{},null,accounting,pressure,witness));
@@ -843,7 +946,9 @@ try{
     }else{
      await a.run('admission');
      await b.run('admission');
-     if(name==='exact'){
+     if(passing){
+      result=await transient(h,a,b,name,pressure);
+     }else if(name==='exact'){
       // D-12(m). Both a plain step and an overtaken one consume every
       // obligation that was priced before their first append.
       const from=accounting.length;
@@ -888,7 +993,7 @@ try{
       const [plan,dispatch]=booked;
       assert.equal(plan.binding,dispatch.binding);
       assert.equal(plan.step,'stage');
-      assert.deepEqual(plan.points.map(p=>p[0]),['prepare','approve','dispatch','observe','readback']);
+      assert.deepEqual(plan.points.map(p=>p[0]),['swap','prepare','approve','dispatch','observe','readback']);
       assert.deepEqual(plan.points[0][9].ceilingBefore,plan.peak);
       assert.deepEqual(plan.points.at(-1)[2],[0,0,0,0]);
       result='D-12(h)';
@@ -920,7 +1025,13 @@ try{
       await assert.rejects(a.run('stage'),/owner lost/);
       assert.deepEqual(h.events().slice(event).map(e=>e[6]),['prepare','approve','dispatch']);
       if(name==='abort')assert.deepEqual(before,await h.image());
-      const changed=name.startsWith('scan-')&&await h.alter(name);
+      if(name==='rows-over'){
+       // One row more than priced is refused before the first change.
+       const state=h.state(),db=await h.image();
+       await assert.rejects(h.alter(name),/scan rows/);
+       assert.deepEqual([h.state(),await h.image()],[state,db]);
+      }
+      const changed=(name.startsWith('scan-')||name==='rows-exact')&&await h.alter(name);
       const db=await h.image(),count=h.measure();
       result=await h.resolve();
       assert.equal(result,changed||name==='recheck'?'blocked':name==='abort'?'prior':'successor');
@@ -957,10 +1068,23 @@ try{
       }
      }
     }
+    if(window&&name.endsWith('-small')){
+     // Too small for the bound of the host. The witness knows the exact
+     // contents and refuses any other.
+     assert.throws(()=>verifyEvidence(witness,h.state()[0]),/evidence checks missing or changed at window/);
+     emit({name,result,start,end:await snapshot(),dispatches:h.measure()});
+     continue;
+    }
+    if(window){
+     // The refused measurement itself reached the witness.
+     assert.throws(()=>verifyEvidence(witness,h.state()[0]),/evidence checks missing or changed/);
+     witness.splice(witness.findLastIndex(x=>x.point),1);
+    }
     const evidence=verifyEvidence(witness,h.state()[0]);
     emit({name,result,evidence,checks,start,end:await snapshot(),dispatches:h.measure(),accounting});
    }catch(error){failures++;console.error(name,error);emit({name,failure:error.message});}
    finally{await ctx.close();}
+   if(failures&&process.env.D7_FIRST)break;
   }
   if(failures)process.exitCode=1;
   return;
