@@ -360,7 +360,7 @@ try{
   const coverage=interleavings();
   assert(coverage.includes('stage/registry/stage-ack/stale'));
   emit({coverage});
-  for(const name of (process.env.D7?.split(',')??['deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
+  for(const name of (process.env.D7?.split(',')??['no-allocate','deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
    ...['foreign','index'].flatMap(field=>['growth','shrink','replace'].map(op=>'scan-'+field+'-'+op))])){
    const ctx=await context(),accounting=[],pressure={};
    try{
@@ -388,7 +388,20 @@ try{
     }else{
      await a.run('admission');
      await b.run('admission');
-     if(name==='debt'||name==='overtake'){
+     if(name==='no-allocate'){
+      const offset=h.events().length,index=accounting.length;
+      assert((await a.run('stage')).committed);
+      assert.deepEqual(h.events().slice(offset).map(e=>e[6]),['prepare','approve','dispatch','observe']);
+      const booked=accounting.slice(index);
+      assert.deepEqual(booked.map(b=>b.point),['reserve','dispatch']);
+      const [plan,dispatch]=booked;
+      assert.equal(plan.binding,dispatch.binding);
+      assert.equal(plan.step,'stage');
+      assert.deepEqual(plan.points.map(p=>p[0]),['prepare','approve','dispatch','observe','readback']);
+      assert.deepEqual(plan.points[0][9].ceilingBefore,plan.peak);
+      assert.deepEqual(plan.points.at(-1)[2],[0,0,0,0]);
+      result='D-12(h)';
+     }else if(name==='debt'||name==='overtake'){
       await b.run('stage');
       h.between(async()=>{
        const original=await snapshot();

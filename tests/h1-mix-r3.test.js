@@ -908,3 +908,18 @@ test('M14 R7 incremental reserve burns IDs, binds the owner and freezes on inval
  assert.equal(old,host.snapshot());
  await assert.rejects(host.verify(raw({...JSON.parse(old),frontier:c.frontier})));
 });
+
+test('M14 R7-B remaining commitment cannot regrow inside the original peak',async()=>{
+ const {remainingCeiling}=await import('./h1/mix-transition-host.js');
+ const peak=[8,80,40,8000],used=[1,10,5,1000],rest=[1,4,2,500];
+ const cap=remainingCeiling(peak,used,rest);
+ assert.deepEqual(cap,[2,14,7,1500]);
+ assert(Object.isFrozen(cap));
+ assert.deepEqual(remainingCeiling(cap,cap,[0,0,0,0]),cap);
+ for(let i=0;i<4;i++){
+  const extra=rest.with(i,rest[i]+1);
+  assert.doesNotThrow(()=>remainingCeiling(peak,used,extra));
+  assert.throws(()=>remainingCeiling(cap,used,extra),/capacity/);
+  assert.throws(()=>remainingCeiling(cap,used,rest.with(i,-1)),/capacity/);
+ }
+});

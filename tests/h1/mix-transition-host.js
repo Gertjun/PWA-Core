@@ -731,6 +731,13 @@ export function compareCategories(limits,actual){
  assert.equal(Object.keys(actual).length,fields.length);
  assert.equal(Object.keys(limits).length,fields.length);
 }
+// The next commitment must fit the last private reservation, even when
+// a more expensive branch was discarded and the initial peak still fits.
+export function remainingCeiling(ceiling,current,remaining){
+ requireCapacity(current,ceiling);
+ requireCapacity(remaining);
+ return requireCapacity(current.map((n,i)=>n+remaining[i]),ceiling);
+}
 function nativeMeter(environment,capture,state){
  const {inventory,accounting,pressure,gateId}=environment;
  assert(typeof inventory==='function'&&Array.isArray(accounting),'MIX capacity: missing host binding');
@@ -786,7 +793,7 @@ function nativeMeter(environment,capture,state){
   if(debt)assert(previous&&previous.step==='stage'&&!previous.open&&
    interleavings().includes(route)&&debt.event[12]===previous.attempt&&
    debt.approval===JSON.parse(before).frontier[2],'MIX capacity: missing stale debt');
-  book={...next,binding,attempt:e[12],calculate,points:[],intermediate:[],step:e[11],ledger:[binding,empty,empty],
+  book={...next,ceiling:requireCapacity(next.plan.peak),binding,attempt:e[12],calculate,points:[],intermediate:[],step:e[11],ledger:[binding,empty,empty],
    live:next.plan.branches.map(b=>b.id),route,stale:debt?previous:null,
    schedule:debt?'stale':'serial',open:debt?previous.ledger:null};
   try{
@@ -841,7 +848,7 @@ function nativeMeter(environment,capture,state){
   }
   validate();
   if(kind==='investigate')book.scanning=true;
-  const previous=book.ledger,peak=book.plan.peak,priorPoint=book.points.at(-1);
+  const previous=book.ledger,peak=book.ceiling,priorPoint=book.points.at(-1);
   const last=JSON.parse(JSON.parse(next).events.at(-1));
   const stale=kind==='observe'&&book.stale&&last[12]===book.stale.attempt;
   const expected=book.captures.get(next);
@@ -894,13 +901,17 @@ function nativeMeter(environment,capture,state){
    assert.deepEqual(actual,initial.actual,'MIX capacity: evidence changed during await');
    const rest=remainingFor(current);
    const remaining=rest.reduce((v,[,r])=>v.map((x,k)=>Math.max(x,r[k])),[0,0,0,0]);
+   let ceiling;
+   try{ceiling=remainingCeiling(peak,current,remaining);}
+   catch(error){frozen=true;throw error;}
    const parts=priorPoint?.[9].actual;
    const predicted=parts?Object.keys(actual).reduce((n,k)=>n+actual[k]-parts[k],0):delta;
    const measured=parts?current[3]-priorPoint[1][3]:newBytes-oldBytes;
    assert.equal(measured,predicted);
    const row=[kind,current,remaining,delta,hash(before),hash(next),lease,oldBytes,newBytes,
-    {actual,rest,delta,measured,predicted,remeasured:stage,rows:b.objects.length-a.objects.length}];
+    {actual,rest,delta,measured,predicted,ceilingBefore:peak,ceilingAfter:ceiling,remeasured:stage,rows:b.objects.length-a.objects.length}];
    book.ledger=[book.binding,digits(current),digits(remaining)];
+   book.ceiling=ceiling;
    book.live=live;
    book.points.push(row);
    if(stale){
@@ -924,7 +935,7 @@ function nativeMeter(environment,capture,state){
   try{
    compareCategories(book.limits,actual);
    const v=measureEvidence({capture:c,log:raw(log),privateRecords:Object.values(slots)});
-   requireCapacity(v,book.plan.peak);
+   requireCapacity(v,book.ceiling);
    book.intermediate.push([label,v,actual]);
   }catch(error){frozen=true;throw error;}
  }
