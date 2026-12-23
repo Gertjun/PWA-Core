@@ -16,7 +16,7 @@ const invoke=(handle,key,arg)=>Promise.resolve(handle.evaluate((api,[k,x])=>api[
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 const auditRecords=new WeakMap(),externalCosts=new WeakMap();
-export async function controller(ctx,origin,recovery,overlap=false,trace=console.log,sample=null,accounting=null,pressure=null){
+export async function controller(ctx,origin,recovery,overlap=false,trace=console.log,sample=null,accounting=null,pressure=null,witness=null){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
  let controllerScans=0,consumedRead=null;
  const call=(handle,key,arg)=>{
@@ -38,12 +38,13 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   // A recheck owns a separate fixed-width book (ticket plus receipt).
   // Do not duplicate its lifecycle in the first reader's ledger.
   if(accounting&&spent)return;
+  witness?.push({ticket:[state,frozen,ticket??null]});
   tickets.push(raw([state,frozen,ticket]));
   if(accounting&&!spent)h.intermediate('ticket '+state,ticket??frozen);
   observe('ticket '+state);
  }:undefined;
  const transient=sample?(kind,next,locals)=>observe('host '+kind,next,locals):undefined;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId'),route:accounting?'proof':'regression',accounting,inventory,pressure,witness,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -98,6 +99,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   return {prior,tickets:raw(tickets),temporary:raw(temporary),profile:s&&createProfileCatalog(f.profiles).resolve(f.profiles[s.i]),
    foreign:s&&[...f.db].filter(([v])=>!vaults(s.i).includes(v)),log,debt,
    source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks),samples:raw(samples),
+   // The first scan of the step stays retained until the step ends.
+   before:active?raw(active.before):'null',
    pending:pending?raw([pending.original,pending.event,pending.prior,pending.successor]):'null'};
  }
  function expected(i){
@@ -205,9 +208,14 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert.deepEqual(proposal[4],digestSet(before,event[10]));
   assert.deepEqual(proposal[proposal.length===12?9:15],local?digestSet(after,event[10]):hash(registry));
   if(fault==='deny-plan'){
-   assert.equal(step,'admission');
+   // The regression route only refuses an admission. A booked route may
+   // refuse every step before its dispatch, with the unchanged journal.
+   if(!accounting)assert.equal(step,'admission');
+   const row=before.registry[source?'source-intent':'journal'].find(([k])=>k===id);
+   assert.equal(!row,step==='admission');
    await append('approve',[prep,epoch,'deny']);
-   await append('observe',[prep,'not-dispatched',hash(before.registry),digestSet(before,event[10]),null]);
+   await pressure?.late?.('observe');
+   await append('observe',[prep,'not-dispatched',hash(before.registry),digestSet(before,event[10]),row?hash(row[1]):null]);
    assert.deepEqual(await preflight(s),before);
    fault=null;
    return {committed:false,denied:true};
@@ -280,9 +288,16 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   await foreign(which);
   const journal=actual.registry[source?'source-intent':'journal'].find(([k])=>k===id)?.[1];
   await call(s.handle,'check');
+  if(fault==='unknown-complete'){
+   assert(committed&&accounting);
+   await append('observe',[link,'unknown',null,null,null]);
+   halted=true;pending=null;
+   return {committed:false};
+  }
   if(fault==='unknown'){
    // Harness-only rollback check above. The evidence gets no terminal or bytes.
-   assert(!committed&&source&&step==='promote');
+   assert(!committed);
+   if(!accounting)assert(source&&step==='promote');
    await append('observe',[link,'unknown',null,null,null]);
    halted=true;pending=null;
    return {committed:false};
@@ -291,6 +306,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   await call(s.handle,'check');
   if(retiredGate)await retiredGate('readback',s,actual);
   log.push(raw([link,actual]));
+  await pressure?.late?.('readback');
   if(accounting)h.meter('readback');
   pending=null;
   if(!committed)halted=true;
@@ -1277,6 +1293,25 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    pending.changed=true;
    return raw([image,other]);
   }
+  if(kind==='opposite'){
+   // The database shows exactly the other hypothesis. One request per
+   // changed row of the actual transaction, outside the read-only resolver.
+   const wanted=JSON.parse(terminal==='abort'?successor:prior),bytes=raw([wanted,other]);
+   h.scanAdmission(raw(baseline),bytes);
+   for(const [dbName,db] of Object.entries(wanted))for(const [store,rows] of Object.entries(db)){
+    const have=image[dbName][store],same=(a,b)=>raw(a)===raw(b);
+    const changes=[...have.filter(([k])=>!rows.some(r=>same(r[0],k))).map(([k])=>[k,null,false]),
+     ...rows.filter(r=>!have.some(x=>same(x,r))).map(([k,v])=>[k,v,have.some(x=>same(x[0],k))])];
+    for(const [key,value,replace] of changes){
+     await mutate({name:dbName,store,key,value,replace},catalogImage([image,other]));
+    }
+   }
+   pending.changed=true;
+   const [,after]=await mutate(null,catalogImage([wanted,other]));
+   assert.equal(raw(after),raw(catalogImage([wanted,other])));
+   checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash([wanted,other])]);
+   return bytes;
+  }
   function catalogImage([own,others]){
    return {...own,...Object.fromEntries(others.map(([v,db])=>[physical(v),db]))};
   }
@@ -2167,8 +2202,11 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  const measure=()=>snapshot().events.map(JSON.parse).filter(e=>e[6]==='dispatch').length;
  const fullImage=()=>image();
  const image=()=>nativeFault(ctx,origin,null,{...expected(1),...expected(2)});
- const alter=kind=>prepareFault(kind,(change,catalog)=>nativeFault(ctx,origin,change,catalog));
- return {state:()=>[h.snapshot(),h.ledger(),raw(log),measure()],contradiction:()=>pending?.contradiction,measure,image,shortage,secondBlocked,drift:async()=>{pending.drift=await alter('own');},boundedRace,race,events:()=>snapshot().events.map(JSON.parse),alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
+ const alter=kind=>prepareFault(kind,async(change,catalog)=>{
+  const result=await nativeFault(ctx,origin,change,catalog);
+  return change===null?[null,result]:result;
+ });
+ return {state:()=>[h.snapshot(),h.ledger(),raw(log),measure(),h.prefix()],measuring:()=>h.meter('read'),contradiction:()=>pending?.contradiction,measure,image,shortage,secondBlocked,drift:async()=>{pending.drift=await alter('own');},boundedRace,race,events:()=>snapshot().events.map(JSON.parse),alter,rejectSwap,diagnoseNative,diagnoseClassification,revokedRead,reexamine,auditExtension,unknownStore,challengeRoute,ordinaryIndex,setDonor:x=>{donor=x;},aborted,capacity,priorCancel,chain,retired,reservations,graph,switchProfile,rejectOwners,forbidden,prepareFault,checkFault,between:fn=>{interleave=fn;},inspect,acknowledge,operation:f.operation,sourceCycle,resolve,report,inject:value=>{fault=value;},
   revision,tamper};
  async function revision(op,id,ordinal,phase,alsoReject=[],owner=2){
    const old=await verify();

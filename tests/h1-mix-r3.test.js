@@ -923,3 +923,36 @@ test('M14 R7-B remaining commitment cannot regrow inside the original peak',asyn
   assert.throws(()=>remainingCeiling(cap,used,rest.with(i,-1)),/capacity/);
  }
 });
+
+test('M14 R7-C each branch keeps its own costs and never borrows headroom from another',async()=>{
+ const {branchBooking,coveringBranches,evidenceFields}=await import('./h1/mix-transition-host.js');
+ const cost=change=>({...Object.fromEntries(evidenceFields.map(k=>[k,4])),...change});
+ const point=(kind,change,vector)=>({kind,mid:false,cost:cost(change),vector});
+ const a={id:'a',points:[point('prepare',{log:9},[1,2,3,50]),point('observe',{log:20},[1,3,3,70])]};
+ const b={id:'b',points:[point('prepare',{scan:9},[1,2,5,60])]};
+ const {peak,limits,costs}=branchBooking([1,1,1,40],[a,b]);
+ assert.deepEqual(peak,[1,3,5,70]);
+ assert.deepEqual(costs.map(x=>[x.id,x.peak,x.remaining]),[['a',[1,3,3,70],[0,2,2,30]],['b',[1,2,5,60],[0,1,4,20]]]);
+ assert.equal(limits.log,20);
+ assert.equal(limits.scan,9);
+ assert.equal(costs[0].limits.scan,4);
+ const options=[a.points[0],b.points[0]].map(point=>({point}));
+ assert.equal(coveringBranches(options,cost({log:9}),[1,2,3,50]).length,1);
+ // Both fields fit the joint maximum, but no single branch contains them.
+ assert.equal(coveringBranches(options,cost({log:9,scan:9}),[1,2,3,55]).length,0);
+ assert.equal(coveringBranches(options,cost({log:9}),[1,2,5,50]).length,0);
+});
+
+test('M14 R7-C reconstructed evidence refuses empty, substituted, missing and extra categories',async()=>{
+ const {comparePoint}=await import('./h1/mix-r6.mjs');
+ const expected={capture:'{}',log:'["x"]',scan:'"y"'},actual={capture:2,log:5,scan:7};
+ const point={kind:'read',expected,actual};
+ comparePoint(point,{...expected},{...actual});
+ for(const k of Object.keys(expected)){
+  for(const value of ['null','[]','"z"'])assert.throws(()=>comparePoint(point,{...expected,[k]:value},actual),/missing or changed/);
+  assert.throws(()=>comparePoint(point,{...expected},{...actual,[k]:actual[k]-1}),/evidence size/);
+  const less={...expected};delete less[k];
+  assert.throws(()=>comparePoint(point,less,actual),/unknown category/);
+ }
+ assert.throws(()=>comparePoint(point,{...expected,other:'null'},actual),/unknown category/);
+});
