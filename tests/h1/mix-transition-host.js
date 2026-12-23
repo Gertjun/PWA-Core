@@ -12,7 +12,7 @@ export async function createMixTransitionHost(inputs,{interleaved=false,groupSta
  const meter=route==='proof'?nativeMeter(inputs.environment,()=>capture(),()=>privateState()):null;
  let investigation,retained,successor,readProof=null,recheck=null,contradiction=null,recheckReader;
  const deny=reason=>{throw Error('MIX recovery: '+reason);};
- const generation=s=>s.handle.evaluate(api=>api.generation()).then(v=>{meter?.validate();return v;});
+ const generation=s=>Promise.resolve(s.handle.evaluate(api=>api.generation())).then(v=>{meter?.validate();return v;});
  const scanPage=s=>s.handle.evaluate(api=>api.scan());
  async function investigate(before,nextOwner){
   meter?.charge('investigate',before,before);

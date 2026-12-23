@@ -12,7 +12,7 @@ import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
 const raw=JSON.stringify,hash=x=>createHash('sha256').update(raw(x)).digest('hex');
 const physical=v=>'pwa-core-h1-v1-vault:'+v;
-const invoke=(handle,key,arg)=>handle.evaluate((api,[k,x])=>api[k](x),[key,arg]);
+const invoke=(handle,key,arg)=>Promise.resolve(handle.evaluate((api,[k,x])=>api[k](x),[key,arg]));
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 const auditRecords=new WeakMap(),externalCosts=new WeakMap();
