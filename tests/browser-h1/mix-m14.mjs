@@ -10,7 +10,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
 import {createReadStream} from 'node:fs';
-import {getHeapSnapshot} from 'node:v8';
+import {getHeapSnapshot,setFlagsFromString} from 'node:v8';
+import {runInNewContext} from 'node:vm';
 import {positions} from '../h1/mix-r2.mjs';
 import {capacityLimits,requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
 import {controller,sourcePaths,reexaminationCases} from './mix-native.mjs';
@@ -311,8 +312,8 @@ async function coverageTable(paths){
 function mutations(){
  const N='browser-h1/mix-native.mjs',H='h1/mix-transition-host.js';
  const state={prefix:'prefix:prefix??capture(),',catalog:'catalog:raw([genesis,sessions,profiles]),',
-  reader:'reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding.profile,q.binding.locks]:null),',
-  successor:'successor:raw(successor?[successor.binding.profile,successor.binding.locks,!!successor.inspected,successor.credential]:null),',
+  reader:'reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding?.profile??null,q.binding?.locks??null]:null),',
+  successor:'successor:raw(successor?[successor.binding?.profile??null,successor.binding?.locks??null,!!successor.inspected,successor.credential]:null),',
   identity:'identity:raw(q?.identity??null),',dispatch:'dispatch:raw(q?.d??null),',subject:'subject:raw(q?.subject??null),',
   scan:'scan:raw(q?.scan??null),',ticket:'ticket:raw(q?.held??null),',events:'events:raw(q?.events??null),',
   proof:'proof:raw(readProof),',conflict:'conflict:raw(contradiction)};'};
@@ -330,7 +331,8 @@ function mutations(){
   ['log','.includes(v)),log,debt','.includes(v)),log:[],debt'],
   ['tickets','tickets:raw(tickets),temporary',"tickets:'[]',temporary"],
   ['doelbeeld voor dispatch (W-4)','active.after??null:null)','null:null)'],
-  ['scans in de hand (N-6)','flight:raw(flight),\n',"flight:'[]',\n"],
+  ['scans in de hand (N-6)','flight:raw(flight),proposal',"flight:'[]',proposal"],
+  ['voorstellen (W-5)','proposal:f.retainedProposals(),',"proposal:'[[],[]]',"],
   ['temporary (charge)','temporary:raw(temporary),profile',"temporary:'null',profile"]];
  const slots=[['temporary (tussenbeeld)',"previous:'null',temporary:raw(value)","previous:'null',temporary:'null'"],
   ['debt','draft,debt:raw(debt??null),\n   ledger',"draft,debt:'null',\n   ledger"],
@@ -338,9 +340,9 @@ function mutations(){
   ['open','open:raw(book.open),book',"open:'null',book"],
   ['kostenboek (W-2)','book:bookSlot(book),plan',"book:'null',plan"],
   ['voorspelde beelden (W-2)','plan:planSlot(book),\n   tickets',"plan:'null',\n   tickets"],
-  ['candidate','given={candidate,',"given={candidate:'null',"],
-  ['replacement','replacement:replaced??raw([book.binding,empty,empty]),previous',"replacement:'null',previous"],
-  ['vervangen kostenboek (W-2)','replaced??raw([book.binding,empty,empty])','raw([book.binding,empty,empty])'],
+  ['candidate',':{candidate,replacement',":{candidate:'null',replacement"],
+  ['replacement','replacement:raw([book.binding,empty,empty]),previous',"replacement:'null',previous"],
+  ['vervangen kostenboek (W-2)','replacement:closedBook(given.replacing)','replacement:raw([book.binding,empty,empty])'],
   ['previous',"previous:next===before?'null':before}","previous:'null'}"],
   ['capture','actual={capture:length(next),log','actual={capture:4,log']];
  const report='tell({label,mid,attempt:book.attempt,binding:book.binding,capture:next,';
@@ -351,10 +353,10 @@ function mutations(){
  const published="branches.push({id:terminal+'/'+kind,points:[...until,...published]});";
  const bound='JSON.parse(before).frontier,++serial,lease,hash(e[13])',plan="   if(kind==='dispatch'||!open.length)book.plan=null;";
  const gate='if(!live(book).length||waiting){window(',report2='  tell({label,window:true';
- const measured='const log=inventory().log,slots=contents(given),',near="actual[key]>near[key]){",hold="if(holding&&['scan','write'].includes(key))flight.push(value);";
- const swap="charge('swap',before,before,'null',false,null,replaced);",dispatched="   if(kind==='dispatch'||!open.length)book.plan=null;";
+ const measured='const log=inventory().log,slots=contents(given),',near="actual[key]>wanted[key]){",hold="if(holding&&['scan','write'].includes(key))flight.push(value);";
+ const swap="  commit();\n  accounting.push(row);",memory=[H,'let book,frozen=false,serial=0,staged=null;','let book,frozen=false,serial=0,staged=null;const archive=[];'],dispatched="   if(kind==='dispatch'||!open.length)book.plan=null;";
  const unchecked=[[H,'const fits=coveringBranches(options,actual,current);','const fits=coveringBranches(options,actual,current);if(!fits.length)fits.push(options[0]);'],
-  [H,'staged?actual[key]!==staged.actual[key]:'+near,'false){'],[H,'if(!staged&&own>room){','if(false){'],
+  [H,'staged?actual[key]!==wanted[key]:'+near,'false){'],[H,'if(!staged&&own>room){','if(false){'],
   [H,"for(const key of fields)if(actual[key]>cost[key])failBudget('window '","for(const key of fields)if(false)failBudget('window '"],
   [H,"assert(measured<=predicted&&delta<=predictedAppend&&rows<=predictedRows,'MIX capacity: underestimated append');",'']];
  return [
@@ -409,7 +411,7 @@ function mutations(){
   ['genesis: binding niet gemeten (W-3)',[N,"\n if(accounting)h.meter('binding');",'']],
   ['V-1: tegenspraakpoort verwijderd',[H,"if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){",'if(false){']],
   // R7-E. Every repaired point, each on its own.
-  ['N-1: vervangen boek blijft aan het nieuwe hangen',[H,swap,swap+'\n  book.trace.old=[replaced];']],
+  ['N-1: vervangen boek blijft aan het nieuwe hangen',[H,swap,'  book.trace.old=[closedBook(previous)];\n'+swap]],
   ['N-1: vorig boek blijft aan het nieuwe hangen',[H,swap,swap+'\n  book.trace.previous=previous;']],
   ['N-2: scan pas bewaard gemeld na het ticket, ook in de prognose',[H,'return {prefix:prefix??capture(),','const late=q&&!q.ticket&&q.scan&&String(ticketed).endsWith("consumed");\n  return {prefix:prefix??capture(),'],
    [H,'scan:raw(q?.scan??null)','scan:raw(late?null:q?.scan??null)'],[H,'  intermediate:(label,slot)=>meter?.intermediate(label,slot),','  intermediate:(label,slot)=>{ticketed=label;return meter?.intermediate(label,slot);},'],
@@ -433,15 +435,32 @@ function mutations(){
   ['N-8/R3: plan groeit ter plekke, tot approve',[H,swap,swap+"book.plan[1].push('x'.repeat(100000));"]],
   ['N-8/R3: idem zonder bevroren plan',[H,'plan[2],plan])Object.freeze(x);','plan[2],plan])void x;'],[H,swap,swap+"book.plan[1].push('x'.repeat(100000));"],
    [H,"  if(!['swap','genesis'].includes(kind))validate();","  if(!['swap','genesis'].includes(kind))validate();\n  if(kind==='approve'&&book.plan?.[1].at(-1)[0]==='x')book.plan[1].pop();"]],
-  ['N-8: bronaantekening niet geprijsd',[H,'return [size(raw([installed,[...copies,[uuid,copy]],[...observations,[uuid,fact]]]))];','return [];']],
   ['N-8: notitie over een verlopen goedkeuring één byte te krap',[H,"burned:['stale approval burned',uuid,digest,digest]","burned:['stale approval burne',uuid,digest,digest]"]],
   ['N-8: notities na een lezing niet geprijsd',[H,'added:[notes.bound,notes.fresh(wide,result)]','added:[]']],
   ['N-8: attest van de nieuwe eigenaar niet geprijsd',[H,'proof:size(raw(raw([link,part.events,dispatch[8],wide,scan,attest])))','proof:4']],
   ['nieuwe eigenaar zonder zijn eigen identiteit',[H,'!!successor.inspected,successor.credential]','!!successor.inspected]']],
   ['M6: extra slot in de gedeelde profielmodule',['../js/core/h1/profile.js',"':unlocked-session')]);","':unlocked-session'),'pwa-core:h1:group:'+p.scopeId+':extra']);"]],
-  ['M7: bron leeg bij de tweede approve',[H,'const given={candidate,',"const second=kind==='approve'&&(nativeMeter.n=(nativeMeter.n??0)+1)===2;\n  const given={...(second?{source:'null'}:{}),candidate,"]],
+  ['M7: bron leeg bij de tweede approve',[H,'  const given=replacing?{replacing}:{candidate,',"  const second=kind==='approve'&&(nativeMeter.n=(nativeMeter.n??0)+1)===2;\n  const given=replacing?{replacing}:{...(second?{source:'null'}:{}),candidate,"]],
   ['M12: binding zonder volgnummer',[H,bound,bound.replace('++serial','(++serial,1)')]],
   ['R6: boek leeg in het venster',[H,measured,measured.replace('given)',"label==='answer'?given:{book:'null',...given})")]],
+  // R7-F.
+  ['B-1: onderwerp op ticket prepared ongemeld en ongeprijsd',[H,'  q.subject=subject; // Listed','  // Listed'],[H,'q.authority=authority;','q.authority=authority;q.subject=subject;'],
+   [H,'ticketAt(0,1,{...allowed,ticket:text}),','ticketAt(0,1,{reader:allowed.reader,ticket:text}),']],
+  ['B-1: onderwerp op ticket prepared niet geprijsd',[H,'ticketAt(0,1,{...allowed,ticket:text}),','ticketAt(0,1,{reader:allowed.reader,ticket:text}),']],
+  ['B-2: poort niet gecontroleerd voor de boeking telt',[H,'  try{await gate(lease);}\n  catch','  try{}\n  catch']],
+  ['B-2: boeking blijft staan na een verloren poort',[H,'if(frozen)throw error;book=previous;witness',"if(frozen)throw error;witness"]],
+  ['B-2: laatste poort weg voor een overgang',[H,'    if(lease)await meter.gate(lease);if(capture()','    if(capture()']],
+  ['B-2: laatste poort weg voor een allocatie',[H,'    if(lease)await meter.gate(lease);\n','']],
+  ['B-4: leesidentiteit pas gemeld na bind',[H,'identity:raw(q?.identity??null)','identity:raw(q?.binding?q.identity:null)']],
+  ['B-4: nieuwe eigenaar niet gemeld bij zijn eerste antwoord',[H,"answered('renew',s);",'']],
+  ['W-5: voorstel van de lopende stap niet geprijsd',[H,'const common={...commonCosts(now),...working,','const common={...commonCosts(now),proposal:left,']],
+  ['W-5: voorstel blijft na de stap',[N,'active=null;f.release(i);','active=null;']],
+  ['W-5: geweigerde operatie blijft bewaard',['h1/mix-source-fixture.js','if(first&&h.ledger()===known)forget();','']],
+  ['B-6: iedere scan in een ongenoemde lijst',[N,hold,hold+'if(key===\'scan\')leak.push(value);'],[N,' const flight=[],seats',' const leak=[],flight=[],seats']],
+  ['B-6: vervangen boek verpakt in een archief',memory,[H,swap,'  archive.push(raw([0,closedBook(previous)]));\n'+swap]],
+  ['B-6: wachtend boek bewaard bij inhalen',memory,[H,swap,'  if(debt)archive.push(bookSlot(previous));\n'+swap]],
+  ['B-7: geen prijs na het laatste punt',[H,'??(({cost,vector})=>[cost.flight,vector[3]])(forecast.branches.find(x=>x.id===id).points[at])','??[0,0]']],
+  ['B-7: einde van een stap niet gemeten',[N,"key==='leave'&&h.frozen()","key==='leave'"]],
   ['R7: tweede scan weg uit meting en prognose (W-1)',[N,'current:raw(active?.current??null)',"current:'null'"],[H,'current={current:size(h0)}','current={}']]
  ];
 }
@@ -454,13 +473,26 @@ function fuller(){
   ['E1: scan meetellen na repeat',[H,'recheck=null,contradiction=null,recheckReader;','recheck=null,contradiction=null,recheckReader,kept=null;'],
    [H,'if(repeat!==q.scan)fail();','if(repeat!==q.scan)fail();kept=q.scan;'],[H,'q.ticket=ticket;q.lease=lease;','q.ticket=ticket;q.lease=lease;kept=null;'],
    [H,'scan:raw(q?.scan??null)','scan:raw(q?.scan??kept)']],
-  ['E2: alle teksten meetellen die het boek buiten de meting vasthoudt',[H,'replacement:replaced??raw([book.binding,empty,empty]),previous',
-   "replacement:replaced??raw([book.binding,empty,empty,...Object.values(Object.getOwnPropertyDescriptors(book)).map(d=>d.value).filter(x=>typeof x==='function'||typeof x==='string'&&!bookSlot(book).includes(raw(x).slice(1,-1))).map(String)]),previous"]],
+  // Follows every property, also those that are not enumerable, to any
+  // depth. On R7-D this finds the function that kept the replaced book.
+  ['E2: alles meetellen wat aan het boek hangt en niet in de meting staat',[H,'replacement:raw([book.binding,empty,empty]),previous','replacement:raw([book.binding,empty,empty,...hung(book)]),previous'],
+   [H,' const closedBook=b=>',` function hung(root){
+  const counted=new Set([root,root.stale].filter(Boolean).flatMap(b=>[b.sealed,...(b.plan?[b.plan[0],...b.plan[1]]:[])])),seen=new Set(),found=[];
+  (function walk(x){
+   if(typeof x==='function'||typeof x==='string'&&x.length>1000&&!counted.has(x))found.push(String(x));
+   if(x===null||!['object','function'].includes(typeof x)||seen.has(x))return;
+   seen.add(x);
+   if(x instanceof Map)for(const pair of x)walk(pair);
+   for(const d of Object.values(Object.getOwnPropertyDescriptors(x)))walk(d.value);
+  })(root);
+  return found;
+ }
+ const closedBook=b=>`]],
   ['E3: scan tijdens preflight meetellen',[N,'let busy=false,pending,active','let early=null,busy=false,pending,active'],
    [N,"  const state=await call(s.handle,'scan');\n  try{","  const state=await call(s.handle,'scan');\n  early=state;\n  try{"],[N,'  }finally{release(state);}\n }\n async function step','  }finally{early=null;release(state);}\n }\n async function step'],
-   [N,'flight:raw(flight),\n','flight:raw(!early||flight.includes(early)?flight:[early,...flight]),\n']],
+   [N,'flight:raw(flight),proposal','flight:raw(!early||flight.includes(early)?flight:[early,...flight]),proposal']],
   ['E4: berekend doelbeeld voor dispatch meetellen',[N,'target:raw(','target:counted=raw('],[N,'let busy=false,pending,active','let counted,busy=false,pending,active'],
-   [N,'flight:raw(flight),\n','flight:raw(active?.after&&active.after!==debt?.after&&counted!==raw(active.after)?[active.after,...flight]:flight),\n']],
+   [N,'flight:raw(flight),proposal','flight:raw(active?.after&&active.after!==debt?.after&&counted!==raw(active.after)?[active.after,...flight]:flight),proposal']],
   ['R5: derde scan na een weigering meetellen',[N,'   assert.deepEqual(await preflight(s),before);\n   fault=null;',
    "   const third=await call(s.handle,'scan');if(!flight.includes(third))temporary=third;await foreign(s.i);await call(s.handle,'check');release(third);temporary=null;\n   assert.deepEqual(third,before);\n   fault=null;"]]
  ];
@@ -771,23 +803,65 @@ async function transient(h,a,b,name,pressure){
  assert.deepEqual([h.state(),await h.image()],[state,db]);
  return 'refused';
 }
-// N-1 and N-5. Look for retained texts in the memory of this process. The
-// host runs without a witness, which would keep every text on purpose. This
-// finds what a closure holds, whether or not it is in the inventory.
-async function retainedTexts(){
+// N-1, N-5 and B-6. What this process still holds, whether or not it is in
+// the inventory. Texts are found in the heap at any depth of encoding, scans
+// by a weak reference from the moment they arrive. The host runs without a
+// witness, which would keep every text on purpose.
+async function retained(scans){
+ setFlagsFromString('--expose-gc');
+ const collect=runInNewContext('gc');
+ for(let i=0;i<4;i++){collect();await new Promise(done=>setTimeout(done,0));}
+ const found={book:0,forecast:0,genesis:0,scans:scans.filter(x=>x.deref()).length};
  let json='';
  for await(const part of getHeapSnapshot())json+=part;
  const {snapshot:{meta},nodes,strings}=JSON.parse(json),width=meta.node_fields.length;
  const type=meta.node_fields.indexOf('type'),name=meta.node_fields.indexOf('name');
- const wanted=meta.node_types[0].indexOf('string'),found={book:0,forecast:0,genesis:0};
+ const kinds=['string','concatenated string','sliced string'].map(k=>meta.node_types[0].indexOf(k));
  for(let i=0;i<nodes.length;i+=width){
-  if(nodes[i+type]!==wanted)continue;
+  if(!kinds.includes(nodes[i+type]))continue;
   const text=strings[nodes[i+name]];
-  if(/^\[\["[0-9a-f]{64}","\[\[\[/.test(text))found.book++;
-  if(/^\[\[\["(not-dispatched|bound)",\[\["/.test(text))found.forecast++;
+  if(/\[\\*"[0-9a-f]{64}\\*",\\*"\[\[\[/.test(text))found.book++;
+  if(/\[\[\[\\*"(not-dispatched|bound)\\*",\[\[/.test(text))found.forecast++;
   if(/^\["pwa-core","h1-mix-fixture-event",1,"[0-9a-f-]{36}",0,null,"genesis"/.test(text))found.genesis++;
  }
  return found;
+}
+async function released(h,a,b,scans){
+ const rows=[],look=async(at,forecast)=>{
+  const found=await retained(scans);
+  rows.push([at,found]);
+  // One live book, or two while a suspended one is still part of it.
+  assert.deepEqual(found,{book:0,forecast,genesis:1,scans:at==='waiting'||at==='overtaken'?1:0},at);
+ };
+ assert((await b.run('stage')).committed);await look('step',1);
+ h.between(async()=>{await look('waiting',1);assert((await b.run('stage-ack')).committed);await look('overtaken',2);});
+ assert((await a.run('stage')).stale);await look('stale',2);
+ h.inject('loss');await assert.rejects(a.run('stage'),/owner lost/);await look('lost',1);
+ assert.equal(await h.resolve(),'successor');await look('read',1);
+ await h.inspect();await look('inspected',1);
+ await h.acknowledge(a);await look('acknowledged',1);
+ return rows;
+}
+// B-2. The lease is lost right after one chosen answer of the gate. Before
+// the booking counts, the former book stays. After it, only the append is
+// refused and its obligation remains.
+const leases={'gate-stage':[1,'stage'],'gate-admission':[1,'admission'],'gate-prepare':[2,'stage'],'gate-reserve':[2,'admission'],'gate-dispatch':[4,'stage']};
+async function lostGate(h,a,b,name,accounting,pressure){
+ const [answer,step]=leases[name],early=answer===1,op=step==='admission'?b:a;
+ const [capture,book,,count,prefix]=h.state(),db=await h.image(),rows=accounting.length;
+ pressure.lose=answer;
+ await assert.rejects(op.run(step),/MIX capacity: stale gate/);
+ assert.equal(pressure.lose,0);
+ const after=h.state();
+ assert.equal(after[3],count);assert.equal(after[4],prefix);
+ assert.deepEqual(await h.image(),db);
+ assert.equal(after[0]===capture,name!=='gate-dispatch');
+ assert.equal(after[1]===book,early);
+ assert.equal(accounting.length-rows,early?0:name==='gate-dispatch'?2:1);
+ const last=h.events().at(-1);
+ assert.equal(last[6],name==='gate-dispatch'?'approve':'observe');
+ await assert.rejects(a.run('stage'),/blocked/);
+ return early?'former book unchanged':'append refused, obligation kept';
 }
 // N-4. A waiting source stage may not be overtaken. The refusal comes
 // before the booking, so the cost book is still the same.
@@ -1022,12 +1096,12 @@ try{
   const coverage=interleavings();
   assert(coverage.includes('stage/registry/stage-ack/stale'));
   emit({coverage});
-  for(const name of (process.env.D7?process.env.D7.split(','):['exact','released','refuse-source','resume','unknown','conflict-complete','conflict-abort',
+  for(const name of (process.env.D7?process.env.D7.split(','):['exact','released','refuse-source',...Object.keys(leases),'resume','unknown','conflict-complete','conflict-abort',
    ...['exact','events','objects','bytes','all','record','readback'].map(x=>'late-'+x),'no-allocate','deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
    ...['foreign','index'].flatMap(field=>['growth','quotes','shrink','replace'].map(op=>'scan-'+field+'-'+op)),'rows-exact','rows-over','mix-max',
    ...['live','idle','wait'].flatMap(at=>[at+'-large',at+'-small']),'live-held'])){
    const passing=/^(live|idle|wait)-/.test(name),reported=passing&&name!=='live-held';
-   const witness=name==='released'?null:[],ctx=await context(witness),accounting=[],pressure={};
+   const witness=name==='released'?null:[],ctx=await context(witness),accounting=[],scans=[],pressure=name==='released'?{arrived:x=>scans.push(new WeakRef(x))}:{};
    try{
     const native=await controller(ctx,origin,1,false,()=>{},null,accounting,pressure,witness),h=witness?watched(witness,native):native;
     const a=h.operation(1),b=h.operation(2);
@@ -1052,16 +1126,14 @@ try{
      result='D-12(i)';
     }else{
      await a.run('admission');
-     await b.run('admission');
+     if(leases[name]?.[1]!=='admission')await b.run('admission');
      if(name==='released'){
-      assert((await b.run('stage')).committed);
-      result=await retainedTexts();
-      // One live book, one genesis. No text of a replaced book is left.
-      assert.deepEqual(result,{book:0,forecast:1,genesis:1});
+      result=await released(h,a,b,scans);
       emit({name,result,start,end:await snapshot(),dispatches:h.measure()});
       continue;
      }
-     if(name==='refuse-source'){
+     if(leases[name])result=await lostGate(h,a,b,name,accounting,pressure);
+     else if(name==='refuse-source'){
       result=await sourceRefusal(h,a,b);
      }else if(passing){
       result=await transient(h,a,b,name,pressure);

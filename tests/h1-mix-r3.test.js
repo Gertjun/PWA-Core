@@ -1037,3 +1037,18 @@ test('M14 R7-E the evidence host hands over its only genesis and keeps no second
  separate.snapshot().events.push('x');
  assert.equal(separate.snapshot().events.length,1);
 });
+
+test('M14 R7-F an operation keeps nothing before its first plan and its proposal is an own category',async()=>{
+ const {evidenceFields}=await import('./h1/mix-transition-host.js'),{fixture}=await import('./h1/mix-source-fixture.js');
+ assert(evidenceFields.includes('proposal'));
+ const f=await fixture(),op=f.operation();
+ assert.equal(f.retainedProposals(),'[[],[]]');
+ await op.run('admission');
+ const [[row,...more],running]=JSON.parse(f.retainedProposals());
+ assert.deepEqual([more,running],[[],[]]);
+ // The first journal, one candidate, one record and one line per domain.
+ assert.equal(JSON.parse(row[0])[3],op.id);
+ assert.deepEqual(row.slice(1,4).map(x=>x.length),[1,1,1]);
+ assert.deepEqual(row[7],row[4].map(x=>x[0]));
+ assert(row.slice(8).every(x=>x!==null));
+});

@@ -238,9 +238,15 @@ export function reconstruct(timeline,final,check=()=>{}){
  const copy=x=>structuredClone(x);
  // The controller as the script below knows it: the scans in hand, the
  // operation that runs, the open debt and the last adopted model.
- const hand=[],quiet=new Set(['gateId','generation','open','close','acquire','bind','consume','finish','revoke']);
- let reads=[],owed=null,ahead=null,running=true,finished=false,unbooked=false,bound=false,fresh=false,attested=false;
+ const hand=[],quiet=new Set(['gateId','generation','open','close','acquire','bind','consume','finish','revoke','leave']);
+ let reads=[],owed=null,ahead=null,running=true,finished=false,unbooked=false,bound=false,fresh=false,linked=false,attested=false;
  let step_={before:null,current:null,readback:null,target:null},debt=null,pending='null',held=null,scanned=false,line=null,gone=null,adopted=copy(live);
+ // W-5. What the driver of the operations keeps: one row per started
+ // operation and the proposal of each running step.
+ const started=[],offers=[];
+ let omitted=false,closing=false;
+ const proposals=()=>raw([started.map(x=>x.row),offers]);
+ const ending=Symbol('end');
  const script=controllerScript();
  script.next();
  const imageOf=(vs,db=live)=>Object.fromEntries([...[...vs].reverse().map(v=>[database(v),db[database(v)]]),['registry',db[registryName]]]);
@@ -248,7 +254,7 @@ export function reconstruct(timeline,final,check=()=>{}){
  const modelOf=db=>raw([db[registryName],...genesisVaults.map(([v])=>[v,db[database(v)]])]);
  const nameOf=n=>n==='registry'?registryName:n;
  const digits=v=>v.map(n=>String(n).padStart(9,'0')),zeroes=()=>[digits([0,0,0,0]),digits([0,0,0,0])];
- const numbers=s=>s.match(/.{9}/g).map(Number);
+ const numbers=s=>s.match(/.{9}/g).map(Number),blank=digits(evidenceFields.map(()=>0)).join('');
  const bytesOf=s=>Buffer.byteLength(raw(s)),flightField=evidenceFields.indexOf('flight');
  function advanceImage(image,name,delta){
   const next=copy(image);
@@ -289,7 +295,8 @@ export function reconstruct(timeline,final,check=()=>{}){
   events.length,c.objects.length,bytes];
  // The cost book, rebuilt from its sealed text and the measured points.
  const bookRow=b=>[b.binding,b.sealed,b.seal,...digits(b.peak),...digits(b.ceiling),b.near,
-  b.branches.map(({id})=>b.live.has(id)?String(b.live.get(id)+1).padStart(2,'0'):'--').join(''),b.attempt,b.step,b.route,b.window,b.digest,b.scanning,b.fixed];
+  b.branches.map(({id})=>b.live.has(id)?String(b.live.get(id)+1).padStart(2,'0'):'--').join(''),b.attempt,b.step,b.route,b.window,b.digest,b.scanning,b.fixed,b.staged];
+ const closedText=b=>raw([bookRow(b),b.stale?bookRow(b.stale):null,b.ledger,b.open]);
  const bookText=b=>raw([bookRow(b),b.stale?bookRow(b.stale):null]);
  const planText=b=>raw([b.plan,b.stale?.plan??null]);
  function place(b,list){
@@ -297,14 +304,15 @@ export function reconstruct(timeline,final,check=()=>{}){
   const near=list.flatMap(([id,at])=>b.branches.find(x=>x.id===id).points.slice(Math.max(0,at),at+2));
   if(!near.length)return;
   const limits=near[0].cost.map((_,k)=>Math.max(...near.map(p=>p.cost[k])));
-  const gaps=list.map(([id,at])=>b.gaps.get(id)[at+1]).filter(Boolean);
+  // A branch that stays open after its last point keeps that point's price.
+  const gaps=list.map(([id,at])=>b.gaps.get(id)[at+1]??(p=>[p.cost[flightField],p.vector[3]])(b.branches.find(x=>x.id===id).points[at]));
   limits[flightField]=Math.max(limits[flightField],...gaps.map(([n])=>n));
   b.room=Math.max(0,...gaps.map(([,n])=>n));b.limits=limits;
   b.near=digits([...limits,b.room]).join('');
  }
  function openBook({binding,seal,sealed,plan,row}){
   assert.equal(digestOf(sealed),seal,'changed forecast');
-  const [branches,windows,gaps]=JSON.parse(sealed),next={binding,seal,sealed,plan,window:null,stale:null,open:null,route:null,digest:null,scanning:0,
+  const [branches,windows,gaps]=JSON.parse(sealed),next={binding,seal,sealed,plan,window:null,stale:null,open:null,route:null,digest:null,scanning:0,staged:blank,former:book,
    attempt:null,step:'genesis',ledger:[binding,...zeroes()],windows:new Map(windows),gaps:new Map(gaps.map(([id,list])=>[id,list.map(numbers)])),
    branches:branches.map(([id,list])=>({id,points:list.map(([label,mid,digest,cost,vector])=>
     ({label,mid:!!mid,digest,cost:numbers(cost),vector:numbers(vector)}))}))};
@@ -312,7 +320,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   if(book){
    const paths=checkPlan(plan),{c,events}=paths.dispatch,event=next.event=events.at(-1);
    next.digest=digestOf(raw(c));
-   next.attempt=event[12];next.step=event[11];next.prepare=events.at(-3);next.objects=new Map(c.objects);
+   next.attempt=event[12];next.step=event[11];next.prepare=events.at(-3);next.allocation=events.at(-4);next.objects=new Map(c.objects);
    payload=event[13];intent=event[9];frontier=JSON.parse(lastCapture).frontier;granted=gate;
    // A suspended stage of the other owner stays open below this book.
    const waiting=book.step==='stage'&&JSON.parse(JSON.parse(lastCapture).events.at(-1));
@@ -321,7 +329,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    }
    assert.deepEqual(next.branches.map(b=>b.id).sort(),exits,'incomplete branches');
    next.allocated=paths.allocated;
-   source(next);
+   source(next);propose(next);
   }else assert.deepEqual([plan,next.branches.map(b=>b.id)],[null,['bound']]);
   assert.equal(binding,digestOf([run,intent,next.attempt,frontier,++serial,granted,digestOf(payload)]),'foreign booking');
   for(const {id,points:list} of next.branches){
@@ -336,10 +344,17 @@ export function reconstruct(timeline,final,check=()=>{}){
   next.peak[3]=Math.max(next.peak[3],...[...next.gaps.values()].flat().map(([,n])=>n));
   next.ceiling=next.peak;
   assert.deepEqual([row.peak,row.step,row.attempt,row.route],[next.peak,next.step,next.attempt,next.route]);
-  next.replaced=book&&!next.stale?bookText(book):null;
-  next.fixed=digits(book?[bytesOf(raw(checks)),next.replaced?bytesOf(next.replaced):0]:[0,0]).join('');
+  next.replaced=book&&!next.stale?closedText(book):null;
+  // The start is the last original with everything else as it is before
+  // the swap. It follows from the first priced point, without its book.
+  next.fixed=digits([...(book?[bytesOf(raw(checks)),next.replaced?bytesOf(next.replaced):0]:[0,0]),...baseOf(next)]).join('');
   place(next,next.branches.map(b=>[b.id,-1]));
   book=next;
+ }
+ // Both kept totals differ from the swap only by the replaced book.
+ function baseOf(b){
+  const {vector,cost}=b.branches[0].points[0],k=evidenceFields.indexOf('replacement');
+  return [...vector.slice(0,3),vector[3]-cost[k]+(b.replaced?bytesOf(raw([b.binding,...zeroes()])):cost[k])];
  }
  // Predicted captures. Each is a linked extension of the last original
  // and each exit is present. Published ones are compared at their point.
@@ -378,6 +393,34 @@ export function reconstruct(timeline,final,check=()=>{}){
   assert.equal(row.revision,revision);
   observations.push([id,{marker:object(p[7]),preview,session:e[8],epoch:p[16]}]);
   copies.push([id,raw([object(p[8]),id,op,revision,row.migrationId,[...staticIds].sort()[5+copies.length],'preserved-independent-copy',snapshot])]);
+ }
+ // The proposal follows from the predicted originals and the database. It
+ // exists before its own reservation and refers to that only afterwards.
+ function propose(b){
+  const e=b.event,p=b.prepare[13],id=e[9],step=b.step,object=h=>JSON.parse(b.objects.get(h));
+  const single=p.length===19,local=e[13][1]!=='registry',vs=e[10],row=v=>live[database(v)]['vault-record'][0][1];
+  if(step==='admission'){
+   const text=object(p[12]),list=JSON.parse(text),batch=b.allocation[13][0];
+   assert.equal(digestOf(text),p[1]);
+   const candidates=single?[object(p[6])]:p[6].map(([,h])=>object(h)),records=vs.map(v=>copy(row(v)));
+   const ids=kind=>batch.filter(r=>r[1]===kind).map(r=>r[0]),domains=profiles.find(x=>raw([x.scopeId,x.profileId,x.roleId])===raw(e[7])).domains;
+   const lines=vs.map((v,i)=>[domains[i].domainRef,ids('operation')[i],'local','active',records[i].revision,records[i].migrationId,
+    ids('stage-revision')[i]??null,ids('commit-revision')[i]??records[i].revision,null,null,null,single?list[24]:list.at(-1)[i][11],null,0,null]);
+   if(!single)assert.deepEqual(lines,list.at(-1));
+   started.push({id,copied:single?JSON.parse(copies.at(-1)[1]):null,row:[text,candidates,records,lines,batch,p[11],p[10],p[14],
+    ...(single?[object(p[8]),object(p[7]),object(p[9]),JSON.parse(copies.at(-1)[1])]:[null,null,null,null])]});
+  }
+  const own=started.find(x=>x.id===id),next=advanceImage(live,nameOf(e[13][1]),e[13][2]);
+  assert(own,'step of an operation that never started');
+  const values=[local?next[e[13][1]]:next[registryName]];
+  if(step==='admission')values.push(...own.row[2].map(x=>x.snapshot),...own.row[1],...(single?own.row.slice(8,11):[]));
+  if(step==='abandon-register')values.push(own.copied);
+  if(p.length!==12&&p[12]&&p[12]!==p[2])values.push(object(p[12]));
+  const early=copy(p);
+  if(single&&step==='admission')early[17]=null;
+  if(single&&step==='abandon-register')early[18][0]=JSON.parse(lastCapture).frontier;
+  offers.push([step,early,values,null,local?copy(live[registryName]):null,local?e[13][1].slice(database('').length):null]);
+  b.settled=b.allocated?()=>{offers[offers.length-1][1]=copy(p);offers[offers.length-1][3]=e[12];}:null;
  }
  // Branches which the next point keeps possible.
  function options(label,mid,capture){
@@ -452,14 +495,18 @@ export function reconstruct(timeline,final,check=()=>{}){
    if(ticket)assert.deepEqual(ticket,{subject:frozen,mode:'read-only',decision:'allow'});
    continue;
   }
-  if(entry.inspected){
-   if(!inspected){
-    gone=null;
-    checks.push(freshNote());
-    hand.length=0;
-    if(quartet()[3][13][6]==='successor')for(const v of find(lost,'dispatch')[10])adopted[database(v)]=copy(live[database(v)]);
+  if(entry.omitted){omitted=true;continue;}
+  if(entry.inspected){assert(inspected||omitted,'inspection without its end');continue;}
+  if(entry.refused){assert(unbooked);unbooked=false;continue;}
+  if(entry.withdrawn){
+   // The gate was lost during the swap. The former book stays as it was.
+   assert.equal(entry.withdrawn,book.binding);
+   const id=book.event[9];
+   if(book.step==='admission'){
+    started.splice(started.findIndex(x=>x.id===id),1);
+    for(const list of [copies,observations]){const at=list.findIndex(([k])=>k===id);if(at>=0)list.splice(at,1);}
    }
-   inspected=true;
+   offers.pop();book=book.former;unbooked=false;
    continue;
   }
   if(entry.forecast){
@@ -495,6 +542,8 @@ export function reconstruct(timeline,final,check=()=>{}){
     checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,id]);
    }
    if(published.has(kind))lastCapture=p.capture;
+   if(kind==='swap')book.former=null;
+   if(kind==='reserve')book.settled?.();
    unbooked=false;
    turn({type:'booked',kind,stale:p.stale});
    continue;
@@ -507,7 +556,6 @@ export function reconstruct(timeline,final,check=()=>{}){
    const point=expectAnswer(entry.point,owed);
    check(point);
    within(point);
-   if(owed.key==='bind')bound=true;
    owed=null;
    turn({type:'measure'});
    continue;
@@ -539,11 +587,11 @@ export function reconstruct(timeline,final,check=()=>{}){
   return [rows[0][0],rows[0][2]];
  }
  // The fresh owner carries the identity of the read and one more ID.
- function nextOwner(r,ready){
+ function nextOwner(r,ready,linked){
   const {identity}=readers.find(x=>!x.reader);
   assert.deepEqual(identity.slice(0,5),r.identity);
   assert.equal(new Set(identity).size,6);
-  return raw([r.profile,r.subject.locks,ready,identity]);
+  return raw([linked?r.profile:null,linked?r.subject.locks:null,ready,identity]);
  }
  // Subject and unpublished quartet of one read, from the lost dispatch,
  // the database before the write and the identity given to the reader.
@@ -618,7 +666,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   const scan=lost&&!(q?.[2][13][4]==='unproved')?raw([imageOf(find(lost,'dispatch')[10],db),others(find(lost,'dispatch')[10],db)]):null;
   assert(!(withheld&&['scan','repeat'].includes(kind)));
   const r=lost&&kind!=='investigate'?reading(scan):null;
-  const known=!!r&&!(recovering&&['refusal','ticket prepared'].includes(kind));
+  const known=!!r&&!(recovering&&kind==='refusal');
   const integrated=!!r&&!!q&&(!recovering||['integrate','read'].includes(kind)),done=!!r&&(!recovering||kind==='read');
   if(r&&frozen)assert.equal(frozen,raw(r.subject),'ticket subject differs from the database');
   if(integrated)assert.deepEqual(q.map(x=>raw(x)),r.events,'published quartet');
@@ -651,7 +699,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   const slots={...base(),
    identity:raw(r?.identity??null),dispatch:raw(r?.d??null),
    reader:raw(r?[r.index,r.physical,source,consumed?lease:null,integrated?r.result:null,r.profile,r.subject.locks]:null),
-   successor:inspected?nextOwner(r,true):'null',
+   successor:inspected?nextOwner(r,true,true):'null',
    subject:raw(known?r.subject:null),scan:raw(scanned?scan:null),
    ticket:raw(held),events:raw(integrated?r.events:null),proof:raw(proof),
    conflict:raw(conflict),model:modelOf(recovering?before.get(lost):over&&wrote?pre:live),checks:raw(checks),pending:shown,draft:raw(own),
@@ -678,7 +726,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    subject:'null',scan:'null',ticket:'null',events:'null',proof:'null',investigation:'null',successor:'null',conflict:'null',
    source:raw([installed,copies,observations]),model:modelOf(live),checks:raw(checks),samples:'[]',pending:'null',draft:'null',
    debt:'null',ledger:raw(book.ledger),open:raw(book.open),book:bookText(book),plan:planText(book),candidate:'null',
-   replacement:'null',previous:'null',tickets:raw(tickets),temporary:'null',target:'null',flight:raw(hand)};
+   replacement:'null',previous:'null',tickets:raw(tickets),temporary:'null',target:'null',flight:raw(hand),proposal:proposals()};
  }
  // An answer of a page is measured before anything else happens. What must
  // be retained at that moment follows from the script below, which was
@@ -689,41 +737,35 @@ export function reconstruct(timeline,final,check=()=>{}){
   if(unbooked){
    // The unpublished append is still exactly what its point showed.
    assert.equal(p.label,'answer');
-   return finish(p,last.expected,{kind,window:true,staged:true,capture:p.capture});
+   // Meanwhile the book itself keeps the lengths of that measurement.
+   book.staged=digits(evidenceFields.map(k=>last.actual[k])).join('');
+   const expected={...last.expected,book:bookText(book)};
+   book.staged=blank;
+   return finish(p,expected,{kind,window:true,staged:true,capture:p.capture});
   }
   const waiting=!!debt&&!book.stale,outside=waiting||!book.live.size;
   assert.equal(p.label,waiting?'suspended':outside?book.window:'answer','measured against another price');
   assert.equal(p.capture,lastCapture,'outdated original at '+kind);
   const kept=Object.fromEntries(['identity','reader','dispatch','subject','scan','ticket','events','proof','successor','conflict','draft']
    .map(k=>[k,last.expected[k]]));
-  const r=lost&&(bound||readClosed())?reading(last.expected.scan==='null'?null:JSON.parse(last.expected.scan)):null;
-  if(last.kind==='investigate'&&bound){
+  const reading_=last.kind==='investigate',r=lost&&(reading_||readClosed())?reading(last.expected.scan==='null'?null:JSON.parse(last.expected.scan)):null;
+  if(reading_){
+   // The identity and the lost dispatch exist before the reader does.
+   if(key==='bind')bound=true;
    Object.assign(kept,{identity:raw(r.identity),dispatch:raw(r.d),
-    reader:raw([r.index,r.physical,null,null,null,r.profile,r.subject.locks])});
+    reader:raw([r.index,r.physical,null,null,null,...(bound?[r.profile,r.subject.locks]:[null,null])])});
   }
-  if(fresh)kept.successor=nextOwner(r,inspected);
+  if(fresh)kept.successor=nextOwner(r,inspected,linked);
+  // The unpublished part of a read ends with the read, before its unlock.
+  if(closing&&readers.length)kept.draft='null';
   if(attested)kept.proof=raw(raw([r.link,r.events,...recoveryOwner(),JSON.parse(last.expected.scan),
    [...recoveryOwner(),r.link,r.subject.session,r.subject.scope,r.subject.vs]]));
-  const restore=key==='gateId'&&outside&&upcoming(entry);
   const expected={capture:p.capture,log:raw(log),...base(),...kept,model:modelOf(adopted),checks:raw(checks),pending,
    debt:raw(debt),before:raw(step_.before),current:raw(step_.current),readback:raw(step_.readback),target:raw(step_.target),
    temporary:last.bytes??'null'};
-  if(restore)restore();
   return finish(p,expected,{kind:outside?'window '+p.label+' at '+key:kind,window:true,outside,capture:p.capture});
  }
  function readClosed(){return points.some(p=>p.kind==='read');}
- // The next source operation starts just before its own forecast. Its
- // records are derived from that forecast and the current database.
- function upcoming(entry){
-  const next=timeline.slice(timeline.indexOf(entry)).find(x=>x.forecast?.point==='reserve')?.forecast;
-  if(!next?.plan)return null;
-  const D=next.plan[1].map(s=>JSON.parse(s)).find(c=>JSON.parse(c.events.at(-1))[6]==='dispatch');
-  const list=D.events.map(s=>JSON.parse(s)),event=list.at(-1);
-  if(event[11]!=='admission')return null;
-  const sizes=[copies.length,observations.length];
-  source({event,prepare:list.at(-3),step:'admission',objects:new Map(D.objects)});
-  return ()=>{[copies.length,observations.length]=sizes;};
- }
  // N-7. The witness compares its own totals with the sealed prices.
  function affordable(p){
   const possible=options(p.stale?'stale-observe':p.kind,p.mid,p.capture);
@@ -765,10 +807,12 @@ export function reconstruct(timeline,final,check=()=>{}){
   const {done}=script.next(event);
   if(done)running=false;
  }
- function* happened(fillers=quiet){
+ function* happened(fillers=quiet,last=false){
   if(ahead){const e=ahead;ahead=null;return e;}
   for(;;){
    const e=yield;
+   // The end of a step may come anywhere when the step fails.
+   if(e.type==='answer'&&e.key==='end'&&!last)throw ending;
    if(e.type!=='answer'||!fillers.has(e.key))return e;
    yield;
   }
@@ -816,6 +860,24 @@ export function reconstruct(timeline,final,check=()=>{}){
  // One operation of one owner, from its first scan to its last answer. An
  // operation that stops early simply leaves nothing behind.
  function* operation(i){
+  const depth=offers.length,held=hand.length;
+  let open;
+  function clear(){step_=nobody();offers.length=depth;hand.length=held;}
+  try{open=yield* operate(i);}
+  catch(reason){
+   if(reason!==ending)throw reason;
+   clear();yield* measured();return;
+  }
+  clear();
+  if(open)yield* ended();
+ }
+ function* ended(){
+  const e=yield* happened(quiet,true);
+  assert(is(e,'end'),'unexpected '+(e.key??e.kind)+', expected the end of a step');
+  yield* measured();
+ }
+ // Returns whether the page of this owner is still there to end the step.
+ function* operate(i){
   // A suspended owner stays the current one until this scan is adopted.
   const first=yield* preflight(i);
   step_=nobody();step_.before=first;
@@ -833,7 +895,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    }else if(is(e,'enter',i)){relocked=true;yield* measured();}
    else if(e.type!=='booked'||!['swap','reserve'].includes(e.kind))break;
   }
-  if(!step_.before)return;
+  if(!step_.before)return true;
   assert(e.type==='booked'&&e.kind==='prepare','operation without a prepare');
   const a=book,{attempt,event}=a;
   step_.target=advanceImage(step_.before,event[13][1],event[13][2]);
@@ -841,7 +903,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    step_.target=null;
    yield* booked('approve');yield* booked('observe');
    yield* preflight(i);
-   step_=nobody();return;
+   return true;
   }
   yield* booked('approve');
   e=yield* happened();
@@ -856,18 +918,18 @@ export function reconstruct(timeline,final,check=()=>{}){
    step_=outer;
    e=yield* happened();
   }
-  if(!is(e,'enter',i)){ahead=e;step_=nobody();return;}
+  if(!is(e,'enter',i)){ahead=e;return false;}
   yield* measured();
   step_.current=yield* preflight(i);
-  if(!step_.current){step_=nobody();return;}
+  if(!step_.current)return true;
   if(overtaken){
-   if(raw(step_.current.registry)===raw(step_.before.registry)){step_=nobody();return;}
+   if(raw(step_.current.registry)===raw(step_.before.registry))return true;
    const end=yield* booked('observe');
    assert(end.stale);
    yield* preflight(i);
    debt=null;
    checks.push(['stale approval burned',attempt,digestOf(find(attempt,'approve')),digestOf(live[registryName])]);
-   step_=nobody();return;
+   return true;
   }
   e=yield* happened();
   if(is(e,'scanPage',i)){
@@ -881,8 +943,9 @@ export function reconstruct(timeline,final,check=()=>{}){
   pending=waiting(null);
   yield* answered('write',i,()=>line[2]);
   hand.pop();log.push(raw(line));
-  e=yield* happened();ahead=e;
-  if(!is(e,'scan',i)){gone=i;pending=waiting(written.get(attempt));step_=nobody();return;}
+  // Without an observation in the final original the page went with its
+  // answer. The step ends there, before the recovery measures anything.
+  if(lost===attempt){gone=i;pending=waiting(written.get(attempt));return false;}
   yield* answered('scan',i,scanOf(i));
   step_.readback=hand.pop();
   yield* other(i);
@@ -893,7 +956,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    yield* booked('readback');
    if(written.get(attempt)==='complete')adopted=copy(live);
   }
-  pending='null';step_=nobody();
+  pending='null';return true;
  }
  // The one read after a lost answer.
  function* recovery(){
@@ -934,25 +997,44 @@ export function reconstruct(timeline,final,check=()=>{}){
    yield* answered('scan',i,scanOf(i));
    const seen=hand.pop();
    if(i===1)log.push(raw(seen));
+   yield* ended();
   }
   yield* booked('binding');
-  let result=null;
-  for(;;){
+  let result=null,seen=false;
+  for(;;)try{
    const e=yield* happened();
    if(e.type==='booked'){
     assert.equal(e.kind,'investigate');
     result=yield* recovery();
-   }else if(e.key==='enter'&&['prior','successor'].includes(result)&&!fresh){
-    fresh=true;
-    yield* measured();
+   }else if(e.key==='renew'){
+    // The fresh owner exists before its page answers.
+    assert(['prior','successor'].includes(result)&&!fresh);
+    fresh=true;yield* measured();
+    yield* answeredLink(e.who);
+    yield* answered('enter',e.who);
     yield* inspection(e.who);
+    seen=true;
    }else{
     assert(is(e,'enter'),'unexpected '+e.key);
     if(fresh){assert(inspected);pending='null';}
     yield* measured();
     yield* operation(e.who);
    }
+  }catch(reason){
+   if(reason!==ending)throw reason;
+   closing=true;hand.length=0;
+   if(seen&&!inspected&&!omitted){
+    // The controller adopts what the fresh owner has inspected.
+    inspected=true;gone=null;checks.push(freshNote());
+    if(result==='successor')for(const v of find(lost,'dispatch')[10])adopted[database(v)]=copy(live[database(v)]);
+   }
+   yield* measured();
   }
+ }
+ function* answeredLink(i){
+  const e=yield* happened();
+  assert(is(e,'rebind',i));
+  linked=true;yield* measured();
  }
  return points;
 }
@@ -971,14 +1053,14 @@ export function verifyEvidence(timeline,final){
  for(const x of entries)if(x.point?.window)x.point.entry=x;
  // A refused append was measured but never published. Only the last point
  // may show such a candidate, exactly one linked event past the original.
- const last=timeline.findLast(x=>x.point)?.point.capture,count=s=>JSON.parse(s).events.length;
- const refused=!!last&&count(last)>count(final);
+ const count=s=>JSON.parse(s).events.length,over=timeline.findLastIndex(x=>x.point&&!x.point.window&&count(x.point.capture)>count(final));
+ const last=timeline[over]?.point.capture,refused=over>=0;
  const tried=new Set();
  let windows=0;
  if(refused){
   assert.equal(count(last),count(final)+1);
   assert.deepEqual(JSON.parse(last).events.slice(0,-1),JSON.parse(final).events);
-  assert(!timeline.slice(timeline.findLastIndex(x=>x.point)).some(x=>x.booked),'refused append was booked');
+  assert(!timeline.slice(over+1).some(x=>x.booked||x.point&&!x.point.window),'refused append was booked');
  }
  entries.refused=refused||timeline.refused;
  const points=reconstruct(entries,refused?last:final,p=>{

@@ -27,12 +27,11 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
    if(proof.outstanding!==d[12])fail();
    const identity=Object.freeze([o.sessionId,o.epoch,c.frontier[2],...readIds(c,proof)]);
    const index=profiles.findIndex(p=>raw([p.scopeId,p.profileId,p.roleId])===raw(o.scope));
-   const reader=await acquire(index,null,true,clone(identity));answered('acquire',reader);
-   const binding=await bindReader(reader,profiles,index,identity);answered('bind',reader);
-   const live=Object.freeze({...reader});
-   investigation={index,before,nextOwner,reader,live,binding,identity,d,physical:proof.physicalDigests};
-   return {reader,identity,binding};
-  }finally{busy=false;}
+   const q=investigation={index,before,nextOwner,binding:null,identity,d,physical:proof.physicalDigests};
+   q.reader=await acquire(index,null,true,clone(identity));answered('acquire',q.reader);
+   q.binding=await bindReader(q.reader,profiles,index,identity);answered('bind',q.reader);
+   q.live=Object.freeze({...q.reader});return {reader:q.reader,identity,binding:q.binding};
+  }catch(error){investigation=null;throw error;}finally{busy=false;}
  }
  function authorize(description,owner=investigation.identity[0],epoch=investigation.identity[1]){
   const q=investigation;
@@ -53,11 +52,12 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
    subject.successor!==(local?image(after,proposal[3]):image(proposal[4],after)))fail();
   const expectedOther=q.physical.filter(([v])=>!d[10].includes(v)).map(([v,h])=>[v,JSON.parse(objects.get(h))]);
   if(subject.foreign!==raw(expectedOther))fail();
+  q.subject=subject; // Listed before the authority reports its first state.
   const authority=readAuthority(binding,subject,()=>{
    if(capture()!==q.before)fail();
    return raw(subject);
   },holding(q));
-  q.authority=authority;q.subject=subject;
+  q.authority=authority;
   meter?.charge('authority',q.before,q.before);
   return Object.freeze({...authority,
    async settle(candidate,ticket,withhold){
@@ -90,10 +90,10 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
   try{
    const {identity}=retained;
    const credential=[...identity,crypto.randomUUID()];
-   const s=await acquire(retained.index,null,false,clone(credential));
+   successor={binding:null,credential};const s=await acquire(retained.index,null,false,clone(credential));answered('renew',s);
    if(s.page===retained.live.page)fail();
-   const binding=await bindReader(s,profiles,retained.index,credential);
-   successor={s,binding,credential,live:Object.freeze({...s})};
+   successor.binding=await bindReader(s,profiles,retained.index,credential);answered('rebind',s);
+   Object.assign(successor,{s,live:Object.freeze({...s})});
    [s.session,s.epoch]=identity;
    return s;
   }finally{busy=false;}
@@ -112,7 +112,7 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
   }
   readProof=evidence([s.session,s.epoch,identity[2],subject.session,subject.scope,subject.vs]);
  }
- let prefix=null,original=null,busy=false,capacityBook=null;
+ let prefix=null,original=null,busy=false,capacityBook=null,granted=null;
  const sessions=[],reserved=new Set([genesis.frontier[0]]);
  if(mixedHistory){
   const proof=await verifyMixAllocationPrefix(genesis,genesis);
@@ -125,8 +125,8 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
  async function record(owner,attempt,kind,payload,values,stageFrom,explicitStep){
    const o=owners.get(owner);if(!o||busy)fail();busy=true;
    try{
-    if(contradiction)fail();if(retained)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');
-    const lease=meter&&kind!=='approve'?await meter.gate():null;
+    if(contradiction)fail();const g=kind==='prepare'?grant(owner):null;
+    if(retained&&!g)await checkAck(owner,kind!=='approve',kind==='prepare'||kind==='dispatch');const lease=g?.lease??(meter&&kind!=='approve'?await meter.gate():null);
     const before=capture(),p=prefix??before,c=JSON.parse(before),events=c.events.map(JSON.parse);
     const a=stageFrom?events.find(e=>e[6]==='allocate'&&e[12]===stageFrom):(events.find(e=>e[12]===attempt&&e[6]==='prepare')??events.find(e=>e[12]===attempt&&e[6]==='allocate'));
     if(!a||a[8]!==o.sessionId)fail();
@@ -155,7 +155,7 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
     }
     const next=raw(c);
     const commitCost=meter?.charge(kind,before,next,undefined,true,lease);transient?.(kind,next,{before,c,events,bytes,body,values,e,observation});
-    const checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    let checked=await verifyMixTransitionEvidence(next,next,p,{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});if(meter)checked=null;
     if(retained)await checkAck(owner,kind!=='approve',false);
     let publish;
     if(capacityAdmission){
@@ -205,9 +205,10 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
    const o=owners.get(owner);if(!o||busy||prefix&&!interleaved)fail();busy=true;
    try{
     if(capacityAdmission&&(typeof capacityAdmission!=='function'||!admission||(!capacityGroup&&(capacityBook||prefix))||!mixedHistory||!interleaved||inputs.environment||step!=='plan'))fail();
-    if(contradiction)fail();if(retained)await checkAck(owner,true);
+    if(contradiction)fail();
+    const g=grant(owner);if(meter&&!g)fail();if(retained&&!g)await checkAck(owner,true);
     if(!prefix&&!mixedHistory){await allocation.reserve(owner,intentId,allocations,step);return JSON.parse(allocation.snapshot().events.at(-1))[12];}
-    const lease=meter?await meter.gate():null;
+    const lease=g?.lease??null;
     const before=capture(),p=prefix??before,c=JSON.parse(before),attempt=globalThis.crypto.randomUUID(),seq=c.events.length;
     const event=raw(['pwa-core','h1-mix-fixture-event',1,c.frontier[0],seq,c.frontier[2],'allocate',o.scope,o.sessionId,intentId,o.vaults,step,attempt,[clone(allocations),c.frontier]]);
     c.events.push(event);c.frontier=[c.frontier[0],seq,await mixHash(event),seq+1];
@@ -228,7 +229,7 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
     commitCost?.();prefix=p;original=next;return attempt;
    }catch(error){meter?.discard();throw error;}finally{busy=false;}
   },
-  investigate,authorize,acquireSuccessor,
+  begin,investigate,authorize,acquireSuccessor,
   async freezeStatus(){
    const q=investigation;
    if(!q||retained||capture()!==q.before)fail();
@@ -308,8 +309,7 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
    if(before!==capture())deny('stale frontier');
    busy=true;
    try{
-    const c=JSON.parse(before),extension=JSON.parse(bytes);
-    if(extension.events.length!==4||JSON.parse(c.events.at(-1))[6]!=='dispatch')fail();
+    if(JSON.parse(bytes).events.length!==4||JSON.parse(JSON.parse(before).events.at(-1))[6]!=='dispatch')fail();
     const q=investigation;
     if(!q||!q.ticket||ticket!==q.ticket)deny('approval');
     if(q.before!==before||nextOwner!==q.nextOwner)deny('reservation');
@@ -318,6 +318,8 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
     q.authority.verify(ticket,q.subject);
     const result=verifyRead(bytes,q.subject,q.scan);
     checkTerminal(q);
+    // Parsed only after the last answer before the append.
+    const c=JSON.parse(before),extension=JSON.parse(bytes);
     retained={...q,result,events:extension.events};
     readProof=evidence();
     c.events.push(...extension.events);
@@ -331,14 +333,16 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
     const next=raw(c);
     const commitCost=meter?.charge('integrate',before,next,bytes,true,q.lease);
     transient?.('integrate',next,{before,c,bytes,extension,readProof,scan:q.scan,subject:q.subject});
-    const proof=await verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
+    // Not kept while the reader answers: the caller gets a fresh result.
+    const verified=()=>verifyMixTransitionEvidence(next,next,prefix,{interleaved,groupStage,groupStageAck,
      groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});
+    await verified();
     await q.binding.check(q.reader,true);
     if(await generation(q.live)!==q.lease)deny('stale gate');
     commitCost?.();original=next;
     // Only a blocked read is ever compared with its dispatch again.
     if(result!=='blocked')q.before=retained.before=null;
-    return proof;
+    return await verified();
    }catch(error){meter?.discard();retained=null;readProof=null;throw error;}finally{busy=false;}
   },
   diagnoseSource,
@@ -367,8 +371,10 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
     anchors:Object.entries(image.registry).filter(([k])=>k.includes('anchor')),
     capacity:meter.peak()};
    if(!lease)deny('inspection gate');
+   // The offer is built at this comparison, not kept while pages answer.
+   const given=offered();
    for(const key of Object.keys(expected)){
-    if(raw(offered[key])!==raw(expected[key]))deny('incomplete inspection '+key);
+    if(raw(given[key])!==raw(expected[key]))deny('incomplete inspection '+key);
    }
    return lease;
    });
@@ -385,6 +391,7 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
   // For the separate book of a second reading.
   retained(){const {catalog,reader,successor}=privateState();return [catalog,reader,successor,meter.book()];},
   validate:()=>meter?.validate(true),
+  frozen:()=>!!meter?.frozen(),
   intermediate:(label,slot)=>meter?.intermediate(label,slot),
   prefix:()=>prefix??capture(),
   async verify(supplied){return verifyMixTransitionEvidence(supplied,capture(),prefix??capture(),{interleaved,groupStage,groupStageAck,groupPromote,groupComplete,groupCleanup,mixedHistory,readProof});},
@@ -555,12 +562,28 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
   // Handles and functions carry no evidence. Everything else that the
   // host keeps besides the original is listed here.
   return {prefix:prefix??capture(),catalog:raw([genesis,sessions,profiles]),
-   reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding.profile,q.binding.locks]:null),
-   successor:raw(successor?[successor.binding.profile,successor.binding.locks,!!successor.inspected,successor.credential]:null),
+   reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding?.profile??null,q.binding?.locks??null]:null),
+   successor:raw(successor?[successor.binding?.profile??null,successor.binding?.locks??null,!!successor.inspected,successor.credential]:null),
    identity:raw(q?.identity??null),dispatch:raw(q?.d??null),
    subject:raw(q?.subject??null),scan:raw(q?.scan??null),ticket:raw(q?.held??null),
    events:raw(q?.events??null),proof:raw(readProof),investigation:raw(recheck??null),
    conflict:raw(contradiction)};
+ }
+ // One owner check and gate for the next booking, taken before the driver
+ // builds its proposal. It only serves the unchanged original.
+ async function begin(owner,step){
+  if(!meter)return;
+  const o=owners.get(owner);if(!o||busy)fail();busy=true;granted=null;
+  try{
+   if(contradiction)fail();if(retained)await checkAck(owner,true);
+   const lease=await meter.gate(),before=capture();
+   meter.overtaking(before,step);
+   granted={owner,lease,before};
+  }finally{busy=false;}
+ }
+ function grant(owner){
+  const g=granted;granted=null;
+  return g&&g.owner===owner&&g.before===capture()?g:null;
  }
  // Report one native answer and measure it before anything else happens.
  function answered(key,s){
@@ -580,19 +603,20 @@ async function transitionHost(inputs,allocation,{genesis,profiles},{interleaved=
  // has compared or adopted it.
  async function scanPage(s,use){
   const value=await s.handle.evaluate(api=>api.scan());
+  inputs.environment.pressure?.arrived?.(value);
   if(meter)flight.push(value);
   try{answered('scanPage',s);return await use(value);}
   finally{if(meter)flight.splice(flight.indexOf(value),1);}
  }
- // No native answer may arrive while the predicted originals are not yet
- // in the cost book. The caller asks the gate before it builds the next
- // original, and again just before the append, when that is measured.
+ // No native answer arrives while the predicted originals are not yet in
+ // the cost book. The gate is asked again inside the swap, when the new book
+ // already prices them. Only then does the new book replace the old one.
  async function nativePlan(before,next,p,admission,lease){
   if(!admission&&JSON.parse(JSON.parse(next).events.at(-1))[6]==='allocate')fail();
   if(!admission&&JSON.parse(JSON.parse(before).events.at(-1))[6]==='allocate')return;
   const paths=await planGroupBook(before,next,p,admission,null,null,[],sourceCheck,'native');
   if(before!==capture()||!busy)fail();
-  meter.forecast(before,p,paths,lease);
+  await meter.forecast(before,p,paths,lease);
  }
  function validateFact(fact,expected){
   if(!Array.isArray(fact)||fact.length!==6||raw(fact.slice(0,5))!==raw(expected)||
@@ -769,7 +793,7 @@ export function interleavings(){
 }
 const fields=['capture','log','prefix','catalog','identity','reader','dispatch','subject','scan','ticket','events','proof',
  'investigation','successor','conflict','source','model','checks','samples','pending','draft','debt','ledger','open','book','plan',
- 'candidate','replacement','previous','tickets','temporary','before','current','readback','target','flight'];
+ 'candidate','replacement','previous','tickets','temporary','before','current','readback','target','flight','proposal'];
 export const evidenceFields=Object.freeze([...fields]);
 const length=s=>Buffer.byteLength(s);
 export function compareCategories(limits,actual){
@@ -814,7 +838,7 @@ const digits=v=>v.map(n=>{
  assert(Number.isSafeInteger(n)&&n>=0&&n<1e9,'MIX capacity: counter');
  return String(n).padStart(9,'0');
 });
-const empty=digits(zero);
+const empty=digits(zero),blank=digits(fields.map(()=>0)).join('');
 const pack=v=>digits(v).join('');
 const unpack=s=>s.match(/.{9}/g).map(Number);
 const packCost=cost=>pack(fields.map(k=>cost[k]));
@@ -840,7 +864,9 @@ function nativeMeter(environment,capture,state,rechecking){
  // book. Exported measurements belong to the external recorder.
  const marks=b=>b.marks.map(([,at])=>at===null?'--':String(at+1).padStart(2,'0')).join('');
  const bookState=b=>[b.binding,b.sealed,b.seal,...digits(b.peak),...digits(b.ceiling),b.near,marks(b),
-  b.attempt,b.step,b.route,b.window??null,b.digest,Number(!!b.scanning),b.fixed];
+  b.attempt,b.step,b.route,b.window??null,b.digest,Number(!!b.scanning),b.fixed,b.staged];
+ // A closed book that is about to be replaced, with its last entry.
+ const closedBook=b=>raw([bookState(b),b.stale?bookState(b.stale):null,b.ledger,b.open]);
  const bookSlot=b=>raw([bookState(b),b.stale?bookState(b.stale):null]);
  // Always from the retained captures themselves, never from a copy.
  const planSlot=b=>raw([b?.plan??null,b?.stale?.plan??null]);
@@ -869,17 +895,18 @@ function nativeMeter(environment,capture,state,rechecking){
    return points.slice(Math.max(0,at),at+2);
   });
   if(!near.length)return;
-  const gaps=list.map(({id,at})=>forecast.gaps.get(id)[at+1]).filter(Boolean);
+  // After its last point a branch may stay open. Then that point is the price.
+  const gaps=list.map(({id,at})=>forecast.gaps.get(id)[at+1]??(({cost,vector})=>[cost.flight,vector[3]])(forecast.branches.find(x=>x.id===id).points[at]));
   const cost=Object.fromEntries(fields.map(k=>[k,Math.max(...near.map(p=>p.cost[k]))]));
   // Scans in hand never exist at a point, only in the gap before it.
   cost.flight=Math.max(cost.flight,...gaps.map(([n])=>n));
   b.near=packCost(cost)+pack([Math.max(0,...gaps.map(([,n])=>n))]);
  }
  function contents(given){
-  const {source,model,checks,samples,pending,draft,debt,tickets,temporary,before,current,readback,target,flight}=inventory();
+  const {source,model,checks,samples,pending,draft,debt,tickets,temporary,before,current,readback,target,flight,proposal}=inventory();
   return {...state(),source,model,checks,samples,pending,draft,debt:raw(debt??null),
    ledger:raw(book.ledger),open:raw(book.open),book:bookSlot(book),plan:planSlot(book),
-   tickets,temporary,before,current,readback,target,flight,...given};
+   tickets,temporary,before,current,readback,target,flight,proposal,...(given.replacing?{candidate:'null',previous:'null',replacement:closedBook(given.replacing)}:given)};
  }
  function sizes(next,log,slots){
   const actual={capture:length(next),log:size(log)};
@@ -904,8 +931,9 @@ function nativeMeter(environment,capture,state,rechecking){
   // It must still be exactly what its point measured.
   const near=unpackCost(book.near),next=staged?.next??capture();
   const {actual}=observed('answer',next,staged?.given??none,answer);
-  for(const key of fields)if(staged?actual[key]!==staged.actual[key]:actual[key]>near[key]){
-   frozen=true;failBudget('retained '+key+' '+actual[key]+' / '+(staged?staged.actual[key]:near[key]));
+  const wanted=staged?unpackCost(book.staged):near;
+  for(const key of fields)if(staged?actual[key]!==wanted[key]:actual[key]>wanted[key]){
+   frozen=true;failBudget('retained '+key+' '+actual[key]+' / '+wanted[key]);
   }
   // Contents of two neighbouring points may coexist per field. Their sum
   // has its own price, and stays inside what was reserved.
@@ -964,8 +992,8 @@ function nativeMeter(environment,capture,state,rechecking){
   assert(!book&&!frozen&&!inventory().log.length,'MIX capacity: late genesis');
   const next=genesisForecast(capture(),line,{...inventory(),state:state()}),e=JSON.parse(JSON.parse(capture()).events[0]);
   open(next,hash([e[3],null,null,JSON.parse(capture()).frontier,++serial,0,hash(e[13])]),
-   {attempt:null,step:'genesis',route:null,stale:null,plan:null,digest:null});
-  admit('reserve');
+   {attempt:null,step:'genesis',route:null,stale:null,plan:null,digest:null,fixed:pack([0,0,...next.booking.base])});
+  accounting.push(admit('reserve'));
   charge('genesis',capture(),capture());
  }
  function open(next,binding,more){
@@ -974,26 +1002,33 @@ function nativeMeter(environment,capture,state,rechecking){
   // Freeze the complete prediction as bytes before the first append.
   const sealed=sealForecast(next);
   book={sealed,seal:hash(sealed),peak:next.booking.peak,ceiling:next.booking.peak,binding,ledger:[binding,empty,empty],
-   marks:next.branches.map(b=>[b.id,-1]),near:packCost(next.booking.limits)+pack([0]),window:null,open:null,fixed:pack([0,0]),...more};
-  Object.defineProperty(book,'trace',{value:{points:[],intermediate:[],windows:[],booking:next.booking},enumerable:false});
+   marks:next.branches.map(b=>[b.id,-1]),near:packCost(next.booking.limits)+pack([0]),window:null,open:null,staged:blank,...more};
+  Object.defineProperty(book,'trace',{value:{points:[],intermediate:[],windows:[]},enumerable:false});
   place(book,live(book));
  }
- function forecast(before,prefix,paths,lease){
+ // An append that was refused after its measurement. Its booking stays.
+ function discard(){
+  if(!staged)return;
+  staged=null;book.staged=blank;
+  if(!frozen)witness?.push({refused:true});
+ }
+ async function forecast(before,prefix,paths,lease){
   assert(!frozen);
   const {prior,foreign,profile,source,debt,checks}=inventory();
   assert(book&&prior&&foreign.length&&profile&&typeof source==='string','MIX capacity: unknown inventory');
-  const previous=book,replaced=debt?null:bookSlot(previous);
-  if(debt)assert(suspendable(previous,debt,before,JSON.parse(paths[0][1].at(-1)).events.map(JSON.parse).at(-1)),'MIX capacity: missing stale debt');
+  const previous=book;
+  overtaking(before,JSON.parse(JSON.parse(paths[0][1].at(-1)).events.at(-1))[11]);
   // Only these two lengths serve the second calculation. The replaced
   // book itself is gone as soon as the swap has been measured.
-  const fixed=[size(checks),replaced?size(replaced):0];
+  const fixed=[size(checks),debt?0:size(closedBook(previous))];
   let next;
   try{next=nativeForecast(before,prefix,paths,{...inventory(),state:state()},waitingCosts(debt?previous:null,fixed));}catch(error){frozen=true;throw error;}
   const e=JSON.parse(JSON.parse(next.D).events.at(-1));
   const binding=hash([e[3],e[9],e[12],JSON.parse(before).frontier,++serial,lease,hash(e[13])]);
   const route=debt?'stage/registry/'+e[11]+'/stale':null;
   open(next,binding,{attempt:e[12],step:e[11],route,stale:debt?previous:null,open:debt?previous.ledger:null,
-   plan:next.plan,digest:hash(next.D),fixed:pack(fixed)});
+   plan:next.plan,digest:hash(next.D),fixed:pack([...fixed,...next.booking.base])});
+  let row,commit;
   try{
    if(debt&&pressure?.point==='stale'){
     const alone=nativeForecast(before,prefix,paths,{...inventory(),debt:null,state:state()},waitingCosts(null,[fixed[0],0])).booking.peak;
@@ -1003,15 +1038,26 @@ function nativeMeter(environment,capture,state,rechecking){
     pressure.test={withoutTail:alone,withTail:book.peak,held};
     admitNative(book.peak,[0,0,0,held]);
    }
-   admit('reserve');
-  }catch(error){book=previous;throw error;}
-  charge('swap',before,before,'null',false,null,replaced);
+   row=admit('reserve');
+   commit=charge('swap',before,before,'null',true,lease,debt?null:previous);
+  }catch(error){staged=null;book=previous;throw error;}
+  // The booking only counts under the gate it is bound to. Both books and
+  // the predicted originals exist while the gate answers, at the price of
+  // the swap. Without that gate the previous book stays, unchanged.
+  try{await gate(lease);}
+  catch(error){staged=null;if(frozen)throw error;book=previous;witness?.push({withdrawn:binding});throw error;}
+  commit();
+  accounting.push(row);
+ }
+ function overtaking(before,step){
+  const {debt}=inventory();
+  if(debt)assert(suspendable(book,debt,before,step),'MIX capacity: missing stale debt');
  }
  // The verifier permits one approved group stage to wait, never a source
  // stage. Refuse before the overtaking step replaces the cost book.
- function suspendable(previous,debt,before,next){
+ function suspendable(previous,debt,before,step){
   return previous.step==='stage'&&!previous.open&&debt.event[13].length!==19&&
-   interleavings().includes('stage/registry/'+next[11]+'/stale')&&debt.event[12]===previous.attempt&&
+   interleavings().includes('stage/registry/'+step+'/stale')&&debt.event[12]===previous.attempt&&
    debt.approval===JSON.parse(before).frontier[2];
  }
  // What a suspended book adds to the next one, and the two kept lengths.
@@ -1026,7 +1072,7 @@ function nativeMeter(environment,capture,state,rechecking){
    {...inventory(),current:'null',target:'null',state:state()},waitingCosts(book.stale,unpack(book.fixed))))===book.sealed;
  }
  function admit(point){
-  const {peak}=book,log=inventory().log,{booking}=book.trace;
+  const {peak}=book,log=inventory().log;
   if(point==='dispatch'){
    try{assert(repeated(),'MIX capacity: changed forecast');}catch(error){frozen=true;throw error;}
   }
@@ -1054,16 +1100,16 @@ function nativeMeter(environment,capture,state,rechecking){
    admitNative(peak,held);
    assert.throws(()=>admitNative(peak,over),/capacity/);
   }
-  const {branches}=forecastOf(book);
+  const {branches,gaps}=forecastOf(book),booking=branchBooking(unpack(book.fixed).slice(2),branches,[...gaps]);
   const row={point,intermediate:book.trace.intermediate,windows:book.trace.windows,route:book.route,limits:booking.limits,
    schedule:book.stale?'stale':'serial',binding:book.binding,
    attempt:book.attempt,step:book.step,base:booking.base,peak,masks:15,seal:book.seal,
    branches:booking.costs.map(({id,remaining})=>[id,remaining]),
    costs:booking.costs.map(({id,peak,limits},i)=>({id,peak,limits,
     points:branches[i].points.map(p=>[p.kind,p.vector,p.cost.capture])})),points:book.trace.points};
-  accounting.push(row);
   witness?.push({forecast:{point,binding:book.binding,attempt:book.attempt,step:book.step,seal:book.seal,sealed:book.sealed,
    plan:book.plan,row}});
+  return row;
  }
  // The next point of each live branch, without skipping any. An append
  // must also match the exact capture that was priced, unless only the
@@ -1107,22 +1153,26 @@ function nativeMeter(environment,capture,state,rechecking){
   const fit=fits.reduce((a,b)=>b.point.vector[3]<a.point.vector[3]?b:a);
   return {current,actual,fit};
  }
- function charge(kind,before,next,candidate='null',stage=false,lease=null,replaced=null){
+ function charge(kind,before,next,candidate='null',stage=false,lease=null,replacing=null){
   assert(!frozen&&book&&capture()===before,'MIX capacity: no live book');
   if(kind==='dispatch'){
    assert(lease,'MIX capacity: no dispatch gate');
    assert.equal(hash(next),book.digest);
-   admit('dispatch');
+   accounting.push(admit('dispatch'));
   }
   if(!['swap','genesis'].includes(kind))validate();
   if(kind==='investigate')book.scanning=true;
   const previous=book.ledger,last=JSON.parse(JSON.parse(next).events.at(-1));
   const stale=kind==='observe'&&book.stale&&last[12]===book.stale.attempt;
-  let options=advance(stale?'stale-observe':kind,next,false);
-  if(kind==='integrate'){
-   options=chosen(options,candidate);
-   assert(options.length,'MIX capacity: no applicable read');
-  }
+  // Always from the sealed forecast. No opened copy survives an answer.
+  const applicable=()=>{
+   const options=advance(stale?'stale-observe':kind,next,false);
+   if(kind!=='integrate')return options;
+   const wanted=chosen(options,candidate);
+   assert(wanted.length,'MIX capacity: no applicable read');
+   return wanted;
+  };
+  const options=applicable();
   if(!options.length)failBudget('unplanned append '+kind);
   // Calculate the append difference from the serialized component changes,
   // independently of the measured lengths of the two complete captures.
@@ -1133,17 +1183,12 @@ function nativeMeter(environment,capture,state,rechecking){
   const oldBytes=length(before),newBytes=length(next);
   assert.equal(delta,newBytes-oldBytes);
   // While a new book replaces a closed one, both exist.
-  const given={candidate,replacement:replaced??raw([book.binding,empty,empty]),previous:next===before?'null':before};
-  const take=()=>sample(kind,next,options,given);
-  let initial;
-  try{initial=take();}catch(e){frozen=true;throw e;}
-  if(stage)staged={next,given,actual:initial.actual};
-  const commit=()=>{
-   if(stage)validate();else running();
-   staged=null;
+  const given=replacing?{replacing}:{candidate,replacement:raw([book.binding,empty,empty]),previous:next===before?'null':before};
+  const take=options=>sample(kind,next,options,given);
+  function initial(){try{return take(options);}catch(e){frozen=true;throw e;}}
+  // The pending append keeps its measured lengths inside the cost book.
+  const settle=({current,actual,fit},options)=>{
    assert(capture()===before&&book.ledger===previous,'stale cost ledger');
-   const {current,actual,fit}=stage?take():initial;
-   assert.deepEqual(actual,initial.actual,'MIX capacity: evidence changed during await');
    const rest=options.map(({id,tail,gaps})=>[id,gaps.reduce((v,[,n])=>top(v,[0,0,0,n]),tail.reduce((v,p)=>top(v,p.vector),current)).map((x,k)=>x-current[k])]);
    const remaining=rest.reduce((v,[,r])=>top(v,r),zero);
    const peak=book.ceiling;
@@ -1176,8 +1221,17 @@ function nativeMeter(environment,capture,state,rechecking){
     book.stale.ledger=[book.stale.binding,digits(current),empty];
    }
   };
-  if(stage)return commit;
-  commit();
+  if(!stage)return settle(initial(),options);
+  const lengths=packCost(initial().actual);
+  staged={next,given};book.staged=lengths;
+  return ()=>{
+   validate();
+   const measured=book.staged,options=applicable();
+   staged=null;book.staged=blank;
+   const now=take(options);
+   assert.equal(packCost(now.actual),measured,'MIX capacity: evidence changed during await');
+   settle(now,options);
+  };
  }
  function intermediate(label,value){
   validate();
@@ -1190,7 +1244,7 @@ function nativeMeter(environment,capture,state,rechecking){
    place(book,options);
   }catch(error){frozen=true;throw error;}
  }
- return Object.freeze({genesis,forecast,charge,gate,discard:()=>{staged=null;},ledger,validate,intermediate,scanAdmission,
+ return Object.freeze({genesis,forecast,charge,gate,overtaking,frozen:()=>frozen,discard,ledger,validate,intermediate,scanAdmission,
   book:()=>raw([bookSlot(book),planSlot(book),raw(book.ledger),raw(book.open)]),peak:()=>[...book.peak]});
 }
 // Check each serialized field against its independent origin. Comparing
@@ -1269,24 +1323,6 @@ function ownerScan(profiles,models){
   return profiles.map(p=>size(raw({registry,...Object.fromEntries(p.domains.map(d=>[physical(d.vaultId),vaults.get(d.vaultId)]))})));
  }));
 }
-// Growth of the retained source records when one operation starts. It adds
-// one recovery copy and one observation, both built from its only vault.
-function sourceStart(source,models,[,sessions,profiles]){
- const [installed,copies,observations]=JSON.parse(source);
- return Math.max(size(source),...models.flatMap(model=>{
-  const {vaults}=modelRows(model);
-  return profiles.filter(p=>p.domains.length===1).flatMap(p=>[p.domains[0]].flatMap(d=>{
-   const db=vaults.get(d.vaultId),scope=[p.scopeId,p.profileId,p.roleId],row=db['vault-record'][0]?.[1];
-   if(!row)return [];
-   const prior=db['source-cursor'][0]?.[1]??null,epochs=sessions.filter(s=>raw(s[1])===raw(scope)).map(s=>s[2]);
-   const binding=[...scope,d.domainRef,d.vaultId,uuid,uuid,uuid,uuid,'0'.repeat(40),uuid];
-   const copy=raw([binding,uuid,uuid,row.revision,row.migrationId,uuid,'preserved-independent-copy',row.snapshot]);
-   const fact={marker:[...binding.slice(0,5),'verified-absent',null],
-    preview:[binding,uuid,uuid,row.revision,digest,digest,'no-change',prior,!prior,'approved'],session:uuid,epoch:Math.max(0,...epochs)};
-   return [size(raw([installed,[...copies,[uuid,copy]],[...observations,[uuid,fact]]]))];
-  }));
- }));
-}
 function counting(){
  const counted=new Map();
  return capture=>{
@@ -1301,7 +1337,7 @@ function counting(){
  };
 }
 const counterBytes=size(raw(['0'.repeat(64),empty,empty]));
-const inventoried=['source','model','checks','samples','pending','draft','tickets','before','current','readback','target','flight'];
+const inventoried=['source','model','checks','samples','pending','draft','tickets','before','current','readback','target','flight','proposal'];
 function commonCosts(now){
  const cost={debt:size(raw(now.debt??null)),ledger:counterBytes,open:size('null'),candidate:size('null'),
   replacement:counterBytes,previous:size('null'),temporary:size('null'),book:0,plan:0,log:size(now.log)};
@@ -1323,7 +1359,7 @@ function priceBook(result,attempt,step,route,suspended){
  const sealed=sealForecast(result),nearest=pack(fields.map(()=>0))+pack([0]);
  // A window name is retained once the obligation is closed.
  const text=window=>size(raw([['0'.repeat(64),sealed,'0'.repeat(64),...empty,...empty,nearest,'--'.repeat(result.branches.length),
-  attempt,step,route,window,step==='genesis'?null:'0'.repeat(64),0,pack([0,0])],suspended]));
+  attempt,step,route,window,step==='genesis'?null:'0'.repeat(64),0,pack([0,0,0,0,0,0]),blank],suspended]));
  const open=text(null);
  for(const {points} of result.branches)for(const p of points){p.cost.book=open;p.vector[3]=total(p.cost);}
  for(const [id,cost] of result.windows)cost.book=text(id==='suspended'?null:id);
@@ -1345,7 +1381,7 @@ function genesisForecast(capture,line,now){
  // Each owner compares its first scan. Then the next step begins.
  const own=ownerScan(profiles,[now.model]),scans=stepScans(profiles,[now.model]);
  const result=priceBook({branches:[{id:'bound',points:[at('genesis',{}),at('binding',{log:size([line])},{flight:own+2})]}],
-  windows:[['bound',{...common,log:size([line]),replacement:nothing,before:own,flight:scans,source:sourceStart(now.source,[now.model],catalog)}]]},null,'genesis',null,null);
+  windows:[['bound',{...common,log:size([line]),replacement:nothing,before:own,flight:scans}]]},null,'genesis',null,null);
  return {...result,booking:branchBooking(result.branches[0].points[0].vector,result.branches,result.gaps)};
 }
 // A step holds its own scan while each other owner is compared. The two
@@ -1363,7 +1399,7 @@ function stepScans(profiles,models){
 // Unknown scans use a proven bound: canonical JSON contains no raw C0, so
 // each further JSON string layer costs at most 2*n+2 for n encoded bytes.
 function nativeForecast(before,prefix,paths,now,old){
- const {prior,foreign,profile,log,model,tickets,state,debt,source}=now,[noted0]=old.fixed,catalog=JSON.parse(state.catalog),[,,profiles]=catalog;
+ const {prior,foreign,profile,log,model,tickets,state,debt}=now,[noted0]=old.fixed,catalog=JSON.parse(state.catalog),[,,profiles]=catalog;
  const routes=new Map(paths),q=n=>2*n+2,count=counting();
  const D=routes.get('complete').at(-2),c=JSON.parse(D),dispatch=JSON.parse(c.events.at(-1));
  const [approval,name,delta]=dispatch[13],link=c.frontier[2],preparation=JSON.parse(c.events.at(-3)),proposal=preparation[13];
@@ -1377,7 +1413,20 @@ function nativeForecast(before,prefix,paths,now,old){
  const plan=[before,unique,paths.map(([id,list])=>[id,list.map(s=>hash(s))])];
  for(const x of [unique,...plan[2].flatMap(r=>[r[1],r]),plan[2],plan])Object.freeze(x);
  const planned=size(raw([plan,old.plan])),spent=size(raw([null,old.plan])),closed=size(raw([null,null]));
- const common={...commonCosts(now),checks:noted0,open:debt?size(raw(old.ledger)):nothing,plan:planned};
+ // The own proposal gets its attempt once it is allocated, and with it the
+ // two fields of its payload that refer to it. Both forms are priced from
+ // the predicted original, whichever form the driver holds right now.
+ const [kept,running]=JSON.parse(now.proposal),own=running.at(-1),others=running.slice(0,-1);
+ assert(own&&own[0]===dispatch[11],'MIX capacity: unknown proposal');
+ const allocated=JSON.parse(JSON.parse(routes.get('complete')[0]).events.at(-1))[6]==='allocate',early=clone(proposal);
+ if(allocated&&proposal.length===19){
+  if(dispatch[11]==='admission')early[17]=null;
+  if(dispatch[11]==='abandon-register')early[18][0]=JSON.parse(before).frontier;
+ }
+ const offered=(payload,attempt)=>size(raw([kept,[...others,[own[0],payload,own[2],attempt,own[4],own[5]]]]));
+ const planned0={proposal:offered(early,null)},working={proposal:offered(proposal,allocated?dispatch[12]:null)};
+ const left=size(raw([kept,others])),idle=size(raw([kept,[]]));
+ const common={...commonCosts(now),...working,checks:noted0,open:debt?size(raw(old.ledger)):nothing,plan:planned};
  // The other live owner scans its own vaults with the shared registry.
  const other=registry=>({...Object.fromEntries(foreign.map(([v,db])=>[physical(v),db])),registry});
  // digest null means that only the scan inside this capture is unknown.
@@ -1395,10 +1444,10 @@ function nativeForecast(before,prefix,paths,now,old){
  // The computed target of the controller is a candidate from the prepare
  // until its bytes are part of the pending record.
  const aimed={target:size(h1)},current={current:size(h0)};
- const swap=point('swap',before,old.fixed[1]?{replacement:old.fixed[1]}:{});
+ const swap=point('swap',before,{...planned0,...(old.fixed[1]?{replacement:old.fixed[1]}:{})});
  const appended=(path,denied=false)=>[swap,...path.map((capture,i)=>{
   const e=JSON.parse(JSON.parse(capture).events.at(-1)),kind=e[6]==='allocate'?'reserve':e[6];
-  return point(kind,capture,{previous:size(path[i-1]??before),
+  return point(kind,capture,{previous:size(path[i-1]??before),...(kind==='reserve'?planned0:{}),
    ...(kind!=='reserve'?refused:{}),...(['approve','dispatch'].includes(kind)&&!denied?aimed:{}),...(kind==='dispatch'?current:{})},
    {gap:kind==='prepare'?again:kind==='dispatch'?again??{flight:inHand([prior,other(prior.registry)])}:undefined});
  })];
@@ -1408,7 +1457,7 @@ function nativeForecast(before,prefix,paths,now,old){
  const sent={plan:spent,target:nothing};
  const branches=[],windows=[],[,...vaults]=JSON.parse(model);
  const after=raw([name==='registry'?successor.registry:JSON.parse(model)[0],...vaults.map(([v,db])=>[v,physical(v)===name?successor[name]:db])]);
- const models=[model,after],firstScan=ownerScan(profiles,models),scans=stepScans(profiles,models),started=sourceStart(source,models,catalog);
+ const models=[model,after],firstScan=ownerScan(profiles,models),scans=stepScans(profiles,models);
  // A suspended owner resumes after every exit of the overtaking step. Its
  // first scan returns and it scans once more before it is refused.
  const waited=registry=>({...debt.before,registry});
@@ -1419,13 +1468,13 @@ function nativeForecast(before,prefix,paths,now,old){
  function settle(id,{cost},change={},added=[]){
   windows.push([id,{...cost,model:Math.max(size(model),size(after)),before:Math.max(firstScan,resumed(prior.registry).before??0),
    current:Math.max(resumed(prior.registry).current??0,resumed(successor.registry).current??0,nothing),readback:nothing,target:nothing,
-   flight:Math.max(scans,resuming(prior.registry),resuming(successor.registry)),checks:listed(cost.checks,added),source:started,
+   flight:Math.max(scans,resuming(prior.registry),resuming(successor.registry)),checks:listed(cost.checks,added),proposal:Math.min(cost.proposal,left),
    candidate:nothing,previous:nothing,replacement:nothing,temporary:nothing,draft:nothing,plan:spent,...change}]);
  }
  const done={pending:nothing};
  for(const [id,path] of paths){
   const denied=id==='not-dispatched',points=appended(path,denied);
-  if(denied){branches.push({id,points});settle(id,points.at(-1),done);continue;}
+  if(denied){branches.push({id,points});settle(id,points.at(-1),{...done,...working});continue;}
   points.pop();
   const known={...current,plan:spent,...refused};
   const write=terminal=>[...log,raw([link,name,{image:prior[name],outcome:terminal,requests:delta.length,revoked:false}])];
@@ -1456,7 +1505,7 @@ function nativeForecast(before,prefix,paths,now,old){
     'observe',...a.slice(7,13),[debt.prep,'not-dispatched',hash(successor.registry),a[13][4],a[13][2]]];
    last.events.push(raw(event));
    last.frontier=[event[3],event[4],hash(event),last.events.length];
-   points.push(point('stale-observe',raw(last),{log:size(read),previous:size(path.at(-1)),plan:spent,
+   points.push(point('stale-observe',raw(last),{log:size(read),previous:size(path.at(-1)),plan:spent,proposal:left,
     model:size(raw([successor.registry,...vaults])),...resumed(successor.registry)},{gap:{flight:resuming(successor.registry),change:{pending:nothing,readback:nothing}}}));
    burned.push(notes.burned);
   }
@@ -1473,7 +1522,7 @@ function nativeForecast(before,prefix,paths,now,old){
   const own={frontier:c.frontier,scope:dispatch[7],intent:dispatch[9],vs:dispatch[10],
    attempt:dispatch[12],link,session:dispatch[8],read:dispatch[12],prior:h0,
    successor:h1,profile,locks:sessionLockNames(profile)};
-  const lost={plan:spent,pending:waiting(terminal),log:size(written),before:nothing,current:nothing};
+  const lost={plan:spent,pending:waiting(terminal),log:size(written),before:nothing,current:nothing,proposal:idle};
   const ids=[dispatch[8],wide,link,dispatch[8],dispatch[12]];
   const rows=[...foreign.map(([v,db])=>[v,hash(db)]),...dispatch[10].map(v=>[v,hash(prior[physical(v)])])];
   const reader=(source,lease,result)=>size(raw([9,rows,source,lease,result,profile,own.locks]));
@@ -1531,7 +1580,7 @@ function nativeForecast(before,prefix,paths,now,old){
      flight:inHand([actual,actual,other(actual.registry)])},added:[notes.bound,notes.fresh(wide,result)]};
    return {last,exits,
     until:[...start,investigated({checks:before}),
-     ticketAt(0,1,{reader:allowed.reader,ticket:text}),
+     ticketAt(0,1,{...allowed,ticket:text}),
      point('authority',D,{...base,...allowed,ticket:text,draft:draft(1),tickets:ticketRows(1)}),
      ...[1,2,3,4,5].map(i=>ticketAt(i,1,allowed)),
      ...[6,7].map(i=>ticketAt(i,2,allowed)),
@@ -1564,10 +1613,10 @@ function nativeForecast(before,prefix,paths,now,old){
  }
  // An approved group stage may wait for one booking of the other owner.
  const allowed=branches.find(b=>b.id==='complete').points.find(p=>p.kind==='approve');
- settle('suspended',allowed,{plan:planned,debt:size(raw({event:preparation,prep:hash(preparation),before:prior,after:successor,
+ settle('suspended',allowed,{...working,plan:planned,debt:size(raw({event:preparation,prep:hash(preparation),before:prior,after:successor,
   approval,delta}))});
  const e=dispatch,result=priceBook({branches,windows},e[12],e[11],debt?'stage/registry/'+e[11]+'/stale':null,old.book);
- const base=point('base',before,{});
+ const base=point('base',before,planned0);
  delete base.gap;
  base.cost.book=branches[0].points[0].cost.book;base.vector[3]=total(base.cost);
  return {D,plan,...result,booking:branchBooking(base.vector,branches,result.gaps)};

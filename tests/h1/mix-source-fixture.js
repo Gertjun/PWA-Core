@@ -67,6 +67,10 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
  const recovery=native?.recovery?h.bindOwner(profiles[native.recovery===2?2:1],U(803),4):null;
  // Independent pre-bound owners for new intents only. Never transfer an operation.
  const extra=native?.overlap?[1,0].map((i,n)=>h.bindOwner(profiles[i],U(810+n),4+n)):[];
+ // W-5. Everything this driver keeps across a native answer and that is not
+ // the same reference as something counted elsewhere: one row per started
+ // operation, and the proposal of each running step.
+ const started=[],running=[];
  const fresh=()=>U(serial++),frontier=()=>JSON.parse(h.snapshot()).frontier,last=()=>frontier()[2];
  function operation(which=0,changed=true,source=which!==1,newSession=false){
   const p=profiles[which];let owner=owners[which],epoch=which+1;
@@ -75,14 +79,22 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
    owner=extra[1-which];epoch=5-which;
   }
   const scope=[p.scopeId,p.profileId,p.roleId],domains=p.domains,vs=domains.map(d=>d.vaultId),v=vs[0];
-  const id=fresh(),rev=fresh(),alloc=[[id,'intent',[null,0]],[rev,'prepared-revision',[null,0]]];
-  const index=domains.map(d=>[d.vaultId,tuple('h1-unresolved-owner',d.vaultId,id,source?'source':'group',...scope,d.domainRef)]);
-  const anchors=[get(reg['scope-anchor'],scope),vs.map(k=>[k,get(reg['vault-anchor'],k)])];
-  const records=vs.map(k=>structuredClone(db.get(k)['vault-record'][0][1]));
-  const candidates=records.map((r,i)=>changed?{...r.snapshot,envelope:'candidate-'+id+'-'+i}:r.snapshot);
-  const plans=new WeakMap();
-  let prepared,current=null,origin,refs,marker,binding,preview,copy,ds,prior;
+  const id=fresh(),revision=serial++,plans=new WeakMap();
+  let prepared,current=null,origin,refs,marker,binding,preview,copy,ds,prior,alloc,index,anchors,records,candidates;
+  // Nothing of an operation exists before its first plan.
+  const kept=()=>[prepared,candidates,records,ds,alloc,index,anchors,refs,binding??null,marker??null,preview??null,copy??null];
+  function forget(){
+   prepared=refs=marker=binding=preview=copy=ds=prior=alloc=index=anchors=records=candidates=undefined;
+   copies.delete(id);observations.delete(id);
+   const at=started.indexOf(kept);if(at>=0)started.splice(at,1);
+  }
   async function initialize(){
+   alloc=[[id,'intent',[null,0]],[U(revision),'prepared-revision',[null,0]]];
+   index=domains.map(d=>[d.vaultId,tuple('h1-unresolved-owner',d.vaultId,id,source?'source':'group',...scope,d.domainRef)]);
+   anchors=[get(reg['scope-anchor'],scope),vs.map(k=>[k,get(reg['vault-anchor'],k)])];
+   records=vs.map(k=>structuredClone(db.get(k)['vault-record'][0][1]));
+   candidates=records.map((r,i)=>changed?{...r.snapshot,envelope:'candidate-'+id+'-'+i}:r.snapshot);
+   const rev=alloc[1][0];
    const allocate=(cls,i)=>{const x=fresh();alloc.push([x,cls,[i,0]]);return x;};
    ds=[];
    for(const [i,d] of domains.entries()){
@@ -104,12 +116,26 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
    }
    if(!source)prepared=tuple('h1-journal',id,rev,'group-write',...scope,'prepared',ds);
    refs=alloc.map(r=>r[0]);
+   started.push(kept);
   }
   const reserveId=(value,ordinal=9)=>h.reserve(owner,id,[[value,'source-intent-revision',[null,ordinal]]]);
   async function plan(step,i=0){
    if(!native)requireModel(!pending&&!frozen&&inventory()===installed);
    if(capacityAdmission&&capacityGroup!=='mixed'&&(which!==1||source||!changed||newSession||(!capacityGroup&&(step!=='admission'||i!==0))))throw Error('MIX capacity: Node group only');
+   // The host checks its owner and gate first. No page answers between the
+   // birth of a proposal and its own reservation.
+   if(native)await h.begin(owner,step);
+   const booked=native?.environment?.route==='proof',first=booked&&!prepared,known=booked&&h.ledger();
    if(!prepared)await initialize();
+   try{return await propose(step,i);}
+   catch(error){
+    running.splice(running.findIndex(q=>q.which===which)>>>0,1);
+    // Refused before its booking counted: the operation has not started.
+    if(first&&h.ledger()===known)forget();
+    throw error;
+   }
+  }
+  async function propose(step,i){
    const j=JSON.parse(prepared),t=JSON.parse(current),d=ds[i],op=d[1],target=vs[i],inv=db.get(target);
    const registry=structuredClone(reg),physical=vs.map(k=>[k,hash(db.get(k))]),after=structuredClone(physical);
    const local=['stage','promote','remove-artifact','abandon-remove-stage'].includes(step),image=local?structuredClone(inv):registry;
@@ -213,12 +239,15 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
     if(source||step!=='admission')payload.push(origin);
     if(source)payload.push(cancel);
    }
-   if(forecast&&!local){attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission'){
+   const proposal={step,payload,values,attempt,delta,registry,local,after:native&&!local?null:after,next,image,target};
+   // Its delta, after set, image and next journal are parts of payload and
+   // values. The registry is a copy of its own in a physical step.
+   if(native)running.push({which,text:()=>[step,payload,values,proposal.attempt,local?registry:null,local?target:null]});
+   if(forecast&&!local){attempt=proposal.attempt=await h.reserve(owner,id,batch,'plan',{payload,values,step});if(step==='admission'){
      origin=attempt;if(source)payload[17]=attempt;
     }
     if(cancel)cancel[0]=frontier();
    }
-   const proposal={step,payload,values,attempt,delta,registry,local,after,next,image,target};
    if(native)return proposal;
    const bytes=raw(proposal),offered=structuredClone(proposal);
    plans.set(offered,{bytes,prior:installed,journal:current,frontier:raw(frontier())});
@@ -274,12 +303,13 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
    else if(step==='stage-ack')await h.startStageAck(owner,a,payload,values);
    else if(payload.length===12)a=await h.startCleanup(owner,a,step,payload,values);
    else await h.startCommitStep(owner,a,step,payload,values);
-   const append=(kind,p)=>h.append(owner,a,kind,p),denied=outcome==='not-dispatched',prep=last();
+   const append=(kind,p)=>h.append(owner,a,kind,p),denied=outcome==='not-dispatched';
    if(native){
-    const result=await native.commit({which,step,epoch,prep,append,delta,local,target,image:q.image,registry,id,source});
+    const result=await native.commit({which,step,epoch,append,delta,local,target,image:q.image,registry,id,source});
     if(result.committed){current=next;reg=registry;if(local)db.set(target,q.image);}
     return result;
    }
+   const prep=last();
    pending.attempt=a;
    pending.check();
    await append('approve',[prep,epoch,denied?'deny':'allow']);
@@ -324,5 +354,11 @@ export async function fixture(third=U(802),native=null,capacityAdmission=null,ca
   return {id,recover,reserveId,plan,execute,run,begin,finish,complete:async()=>{await begin();return finish();},current:()=>current};
  }
  const retainedSource=()=>raw([installed,[...copies],[...observations]]);
- return {h,recovery,profiles,retainedSource,operation,loseCopy:id=>copies.delete(id),reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
+ const retainedProposals=()=>raw([started.map(f=>f()),running.map(q=>q.text())]);
+ // A step has ended, whatever its outcome.
+ function release(which){
+  const at=running.findLastIndex(q=>q.which===which);
+  if(at>=0)running.splice(at,1);
+ }
+ return {h,recovery,profiles,retainedSource,retainedProposals,release,operation,loseCopy:id=>copies.delete(id),reserve:(i,...args)=>h.reserve(owners[i],...args),control,reg:()=>reg,db};
 }
