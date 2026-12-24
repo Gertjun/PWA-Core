@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {createProfileCatalog,sessionLockNames} from '../../js/core/h1/profile.js';
 import {compareCategories,evidenceFields} from './mix-transition-host.js';
 import {requireCapacity} from './mix-r3.mjs';
 
@@ -157,6 +156,14 @@ export function classify(pos,row,records){
 // forecast are never read here.
 const raw=JSON.stringify,digestOf=x=>createHash('sha256').update(raw(x)).digest('hex');
 const database=v=>'pwa-core-h1-v1-vault:'+v;
+// Profile and lock names, written down apart from the shared module. A lock
+// that is added there must not be able to add itself here as well.
+const profileFields=['version','appId','workspaceId','profileId','roleId','scopeId','required','resetDomains','domains'];
+const domainFields=['domainRef','vaultId','legacyPrefix','policyRef','authorityRef'];
+const pick=(x,keys)=>{assert.deepEqual(Object.keys(x).sort(),[...keys].sort(),'unknown profile field');return Object.fromEntries(keys.map(k=>[k,x[k]]));};
+const profileOf=p=>({...pick(p,profileFields),domains:p.domains.map(d=>pick(d,domainFields))});
+const locksOf=p=>['pwa-core:h1:group:'+p.scopeId,
+ ...p.required.map(ref=>'pwa-core:'+p.domains.find(d=>d.domainRef===ref).legacyPrefix+':unlocked-session')];
 const recoveryKinds=new Set(['investigate','refusal','authority','settle','contradiction','integrate','read']);
 const published=new Set(['reserve','prepare','approve','dispatch','observe','integrate']);
 // Categories which no measuring point on the booked route can fill.
@@ -193,6 +200,8 @@ function mismatchLabels(image,others){
   }
  return labels;
 }
+const denial='integration denied: missing, copied, substituted, forged, foreign, stale frontier';
+const refusedAck='ACK denied: wrong journal, epoch, session, lost gate';
 // The order in which evidence must be measured, written down apart from the
 // host. Skipping, repeating or reordering one of these points is a failure.
 const appends=['prepare','approve','dispatch'],sent=['prepared','issued','rejected-issued','rejected-issued','received',
@@ -224,15 +233,23 @@ export function reconstruct(timeline,final,check=()=>{}){
  const installed=raw([live[registryName],...genesisVaults.map(([v])=>[v,live[database(v)]])]);
  const before=new Map(),written=new Map(),starts=new Map(),dispatched=new Map(),opened=new Set();
  const log=[],checks=[],tickets=[],copies=[],observations=[],points=[],readers=[];
- let first=null,current=null,altering=null,lost=null,lastWriter=null,lastCapture=null,inspected=false,settled=null;
+ let first=null,altering=null,lost=null,lastWriter=null,lastCapture=null,inspected=false,settled=null;
  let consumed=false,frozen=null,conflict=null,book=null,serial=0,gate=null,generation=null,lease=null,investigated=false;
  const copy=x=>structuredClone(x);
+ // The controller as the script below knows it: the scans in hand, the
+ // operation that runs, the open debt and the last adopted model.
+ const hand=[],quiet=new Set(['gateId','generation','open','close','acquire','bind','consume','finish','revoke']);
+ let reads=[],owed=null,ahead=null,running=true,finished=false,unbooked=false,bound=false,fresh=false,attested=false;
+ let step_={before:null,current:null,readback:null,target:null},debt=null,pending='null',held=null,scanned=false,line=null,gone=null,adopted=copy(live);
+ const script=controllerScript();
+ script.next();
  const imageOf=(vs,db=live)=>Object.fromEntries([...[...vs].reverse().map(v=>[database(v),db[database(v)]]),['registry',db[registryName]]]);
  const others=(vs,db=live)=>genesisVaults.map(([v])=>v).filter(v=>!vs.includes(v)).map(v=>[v,db[database(v)]]);
  const modelOf=db=>raw([db[registryName],...genesisVaults.map(([v])=>[v,db[database(v)]])]);
  const nameOf=n=>n==='registry'?registryName:n;
  const digits=v=>v.map(n=>String(n).padStart(9,'0')),zeroes=()=>[digits([0,0,0,0]),digits([0,0,0,0])];
  const numbers=s=>s.match(/.{9}/g).map(Number);
+ const bytesOf=s=>Buffer.byteLength(raw(s)),flightField=evidenceFields.indexOf('flight');
  function advanceImage(image,name,delta){
   const next=copy(image);
   for(const [store,key,,value] of delta)applyRequest(next[name],[store,value===null?'delete':'put',key,value]);
@@ -272,23 +289,23 @@ export function reconstruct(timeline,final,check=()=>{}){
   events.length,c.objects.length,bytes];
  // The cost book, rebuilt from its sealed text and the measured points.
  const bookRow=b=>[b.binding,b.sealed,b.seal,...digits(b.peak),...digits(b.ceiling),b.near,
-  b.branches.map(({id})=>b.live.has(id)?String(b.live.get(id)+1).padStart(2,'0'):'--').join(''),b.attempt,b.step,b.route,b.window,b.digest,b.scanning];
+  b.branches.map(({id})=>b.live.has(id)?String(b.live.get(id)+1).padStart(2,'0'):'--').join(''),b.attempt,b.step,b.route,b.window,b.digest,b.scanning,b.fixed];
  const bookText=b=>raw([bookRow(b),b.stale?bookRow(b.stale):null]);
- let planned=[];
- function planText(b){
-  const plan=b.plan,stale=b.stale?.plan??null;
-  if(planned[0]!==plan||planned[1]!==stale)planned=[plan,stale,raw([plan,stale])];
-  return planned[2];
- }
+ const planText=b=>raw([b.plan,b.stale?.plan??null]);
  function place(b,list){
   b.live=new Map(list);
   const near=list.flatMap(([id,at])=>b.branches.find(x=>x.id===id).points.slice(Math.max(0,at),at+2));
-  if(near.length)b.near=digits(near[0].cost.map((_,k)=>Math.max(...near.map(p=>p.cost[k])))).join('');
+  if(!near.length)return;
+  const limits=near[0].cost.map((_,k)=>Math.max(...near.map(p=>p.cost[k])));
+  const gaps=list.map(([id,at])=>b.gaps.get(id)[at+1]).filter(Boolean);
+  limits[flightField]=Math.max(limits[flightField],...gaps.map(([n])=>n));
+  b.room=Math.max(0,...gaps.map(([,n])=>n));b.limits=limits;
+  b.near=digits([...limits,b.room]).join('');
  }
  function openBook({binding,seal,sealed,plan,row}){
   assert.equal(digestOf(sealed),seal,'changed forecast');
-  const [branches,windows]=JSON.parse(sealed),next={binding,seal,sealed,plan,window:null,stale:null,open:null,route:null,digest:null,scanning:0,
-   attempt:null,step:'genesis',ledger:[binding,...zeroes()],windows:new Map(windows),
+  const [branches,windows,gaps]=JSON.parse(sealed),next={binding,seal,sealed,plan,window:null,stale:null,open:null,route:null,digest:null,scanning:0,
+   attempt:null,step:'genesis',ledger:[binding,...zeroes()],windows:new Map(windows),gaps:new Map(gaps.map(([id,list])=>[id,list.map(numbers)])),
    branches:branches.map(([id,list])=>({id,points:list.map(([label,mid,digest,cost,vector])=>
     ({label,mid:!!mid,digest,cost:numbers(cost),vector:numbers(vector)}))}))};
   let payload=genesis[13],intent=null,frontier=JSON.parse(first).frontier,granted=0;
@@ -315,9 +332,12 @@ export function reconstruct(timeline,final,check=()=>{}){
    }
   }
   next.peak=next.branches.flatMap(b=>b.points).reduce((v,p)=>v.map((n,k)=>Math.max(n,p.vector[k])),[0,0,0,0]);
+  assert.deepEqual([...next.gaps].map(([id,list])=>[id,list.length]),next.branches.map(b=>[b.id,b.points.length]),'unpriced gap');
+  next.peak[3]=Math.max(next.peak[3],...[...next.gaps.values()].flat().map(([,n])=>n));
   next.ceiling=next.peak;
   assert.deepEqual([row.peak,row.step,row.attempt,row.route],[next.peak,next.step,next.attempt,next.route]);
   next.replaced=book&&!next.stale?bookText(book):null;
+  next.fixed=digits(book?[bytesOf(raw(checks)),next.replaced?bytesOf(next.replaced):0]:[0,0]).join('');
   place(next,next.branches.map(b=>[b.id,-1]));
   book=next;
  }
@@ -367,10 +387,25 @@ export function reconstruct(timeline,final,check=()=>{}){
    if(!p||p.label!==label||p.mid!==mid||p.digest!==null&&p.digest!==digestOf(capture))return [];
    if(q&&id!==(q[2][13][4]==='unproved'?id.split('/')[0]+'/unproved':result==='prior'?'abort/read':
     result==='successor'?'complete/read':id.split('/')[0]+'/drift'))return [];
-   return [{id,at:at+1,point:p,tail:list.slice(at+2)}];
+   return [{id,at:at+1,point:p,tail:list.slice(at+2),gaps:book.gaps.get(id).slice(at+2)}];
   });
  }
  for(const entry of timeline){
+  if(entry.read){reads.push(entry.read);continue;}
+  if(entry.recheck){
+   // From here on the second reading measures in its own ten points.
+   assert(!owed&&points.at(-1).kind==='read'&&points.at(-1).expected.scan==='null');
+   finished=true;continue;
+  }
+  if(finished){assert(!entry.point&&!entry.booked&&!entry.forecast,'measured after the last read');continue;}
+  if(owed&&!entry.db)assert(entry.point?.window,'missing measurement after '+owed.key);
+  if(entry.answer){
+   const [key,who]=entry.answer;
+   if(key==='scan'||key==='scanPage')consumeReads(who);
+   owed={key,who,entry};
+   turn({type:'answer',key,who});
+   continue;
+  }
   if(entry.db){
    const {name,requests,outcome,version}=entry.db;
    if(version){
@@ -378,7 +413,6 @@ export function reconstruct(timeline,final,check=()=>{}){
     for(const r of requests)applyRequest(image,r);
     assert.deepEqual(image,Object.fromEntries(Object.entries(live[name])),'installed image differs from genesis');
     assert(!opened.has(name));opened.add(name);
-    if(opened.size===3)log.push(raw(imageOf(profiles[1].domains.map(d=>d.vaultId))));
     continue;
    }
    const attempt=lastWriter;
@@ -388,7 +422,7 @@ export function reconstruct(timeline,final,check=()=>{}){
     assert.equal(name,nameOf(target));
     assert.deepEqual(requests.map(([s,,k,v])=>[s,k,v??null]),delta.map(([s,k,,v])=>[s,k,v]));
     const observed=find(attempt,'observe');
-    log.push(raw([digestOf(d),target,{image:copy(live[name]),outcome,requests:requests.length,revoked:outcome==='abort'&&!observed}]));
+    line=[digestOf(d),target,{image:copy(live[name]),outcome,requests:requests.length,revoked:outcome==='abort'&&!observed}];
     before.set(attempt,copy(live));
     written.set(attempt,outcome);
     if(!observed)lost=attempt;
@@ -414,12 +448,17 @@ export function reconstruct(timeline,final,check=()=>{}){
    const [state,subject,ticket]=entry.ticket;
    tickets.push(raw([state,subject,ticket??undefined]));
    if(state==='prepared'){assert.equal(frozen,null);frozen=subject;}
-   current=ticket??subject;
+   if(!state.startsWith('rejected-'))held=ticket??subject;
    if(ticket)assert.deepEqual(ticket,{subject:frozen,mode:'read-only',decision:'allow'});
    continue;
   }
   if(entry.inspected){
-   if(!inspected)checks.push(freshNote());
+   if(!inspected){
+    gone=null;
+    checks.push(freshNote());
+    hand.length=0;
+    if(quartet()[3][13][6]==='successor')for(const v of find(lost,'dispatch')[10])adopted[database(v)]=copy(live[database(v)]);
+   }
    inspected=true;
    continue;
   }
@@ -436,7 +475,8 @@ export function reconstruct(timeline,final,check=()=>{}){
    assert(possible.length);
    // The remaining obligation follows from the sealed text and the own
    // measurement, never from the reported numbers.
-   const rest=possible.flatMap(o=>o.tail).reduce((v,x)=>v.map((n,k)=>Math.max(n,x.vector[k])),now).map((n,k)=>n-now[k]);
+   const rest=possible.flatMap(o=>[...o.tail.map(x=>x.vector),...o.gaps.map(([,n])=>[0,0,0,n])])
+    .reduce((v,x)=>v.map((n,k)=>Math.max(n,x[k])),now).map((n,k)=>n-now[k]);
    assert.deepEqual(remaining,rest,'remaining obligation');
    book.ledger=[binding,digits(now),digits(rest)];
    book.ceiling=now.map((n,k)=>n+rest[k]);
@@ -449,31 +489,43 @@ export function reconstruct(timeline,final,check=()=>{}){
    if(p.stale){
     const a=book.stale;
     place(a,[]);a.plan=null;a.ledger=[a.binding,digits(now),digits([0,0,0,0])];
-    checks.push(['stale approval burned',p.attempt,p.approval,digestOf(live[registryName])]);
    }
    if(kind==='read'){
     const {session,read:id}=JSON.parse(frozen);
     checks.push(['F3 bound read / copy, foreign, reuse and rehashed owner rejected',session,id]);
    }
    if(published.has(kind))lastCapture=p.capture;
+   unbooked=false;
+   turn({type:'booked',kind,stale:p.stale});
    continue;
   }
   if(!entry.point)continue;
   assert(book,'measured before any booking');
   assert.equal(entry.point.binding,book.binding);
   if(entry.point.window){
-   const point=expectWindow(entry.point);
+   assert(owed,'measurement without a native answer');
+   const point=expectAnswer(entry.point,owed);
    check(point);
+   within(point);
+   if(owed.key==='bind')bound=true;
+   owed=null;
+   turn({type:'measure'});
    continue;
   }
   const point=expectPoint(entry.point);
   check(point);
+  affordable(point);
   points.push(point);
+  unbooked=!point.mid;
   if(point.mid){
    const next=options(point.kind,true,point.capture);
    place(book,next.map(o=>[o.id,o.at]));
+   // The mismatch probe is noted at once, before anything else is asked.
+   if(point.kind==='quartet'&&point.labels)checks.push(['M12 read proof mismatches',point.labels]);
   }
  }
+ assert(!owed,'missing measurement after '+owed?.key);
+ noUnmeasuredReads();
  // A started recovery must reach the end of its protocol.
  if(investigated&&!timeline.refused)assert([...book.live].every(([id,at])=>at===book.branches.find(b=>b.id===id).points.length-1),
   'missing point after '+points.at(-1).kind);
@@ -486,6 +538,13 @@ export function reconstruct(timeline,final,check=()=>{}){
   assert.equal(rows.length,1);
   return [rows[0][0],rows[0][2]];
  }
+ // The fresh owner carries the identity of the read and one more ID.
+ function nextOwner(r,ready){
+  const {identity}=readers.find(x=>!x.reader);
+  assert.deepEqual(identity.slice(0,5),r.identity);
+  assert.equal(new Set(identity).size,6);
+  return raw([r.profile,r.subject.locks,ready,identity]);
+ }
  // Subject and unpublished quartet of one read, from the lost dispatch,
  // the database before the write and the identity given to the reader.
  function reading(scan){
@@ -493,7 +552,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   const {index,identity}=readers.find(r=>r.reader);
   assert.deepEqual(identity.slice(0,3),[...recoveryOwner(),link]);
   assert.equal(new Set(identity).size,5);
-  const [,,,session,id]=identity,profile=createProfileCatalog(profiles).resolve(profiles[index]);
+  const [,,,session,id]=identity,profile=profileOf(profiles[index]);
   assert.deepEqual([profile.scopeId,profile.profileId,profile.roleId],d[7]);
   const prior=imageOf(vs,pre),h0=raw(prior),h1=raw(advanceImage(prior,d[13][1],d[13][2]));
   const frontier=[run,d[4],link,d[4]+1],a=digestOf(JSON.parse(h0)),b=digestOf(JSON.parse(h1)),events=[];
@@ -506,7 +565,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   const approval=add('approve',[prepare,d[12],link,session,'read-only','allow']);
   const objects=new Map([[a,h0],[b,h1]]),keep=x=>{objects.set(digestOf(x),raw(x));return digestOf(x);};
   const subject={frontier,scope:d[7],intent:d[9],vs,attempt:d[12],link,session,read:id,prior:h0,successor:h1,profile,
-   locks:sessionLockNames(profile),prepare,foreign:raw(others(vs,pre))};
+   locks:locksOf(profile),prepare,foreign:raw(others(vs,pre))};
   let result='blocked',seen=['unproved',null,null,null];
   if(scan){
    const [image,other]=JSON.parse(scan);
@@ -534,7 +593,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   }else assert.equal(capture,lastCapture,'outdated original at '+kind);
   const latest=points.at(-1),repeated=latest&&!mid&&!latest.mid&&latest.kind===kind&&latest.capture===capture;
   if(['genesis','binding'].includes(kind)){
-   return finish(p,{capture,log:raw(log),...base(),before:'null',current:'null',readback:'null',replacement:raw([b.binding,...zeroes()])},
+   return finish(p,{capture,log:raw(log),...base(),before:'null',current:'null',readback:'null',target:'null',replacement:raw([b.binding,...zeroes()])},
     {kind,mid,attempt:null,binding:b.binding,capture});
   }
   const recovering=mid||recoveryKinds.has(kind);
@@ -553,6 +612,7 @@ export function reconstruct(timeline,final,check=()=>{}){
   if(kind==='readback')log.push(raw([digestOf(dispatch),imageOf(vs)]));
   // A deviation or its absence is taken from the database itself.
   const q=quartet(),withheld=recovering&&q?.[2][13][4]==='unproved';
+  if(kind==='scan')scanned=true;
   if(kind==='settle'){consumed=true;lease=generation;settled=copy(live);}
   const db=settled??live;
   const scan=lost&&!(q?.[2][13][4]==='unproved')?raw([imageOf(find(lost,'dispatch')[10],db),others(find(lost,'dispatch')[10],db)]):null;
@@ -568,21 +628,20 @@ export function reconstruct(timeline,final,check=()=>{}){
    conflict=raw([r.link,terminal,side]);
   }
   if(kind==='integrate'&&!repeated){
-   if(scan)checks.push(['M12 read proof mismatches',mismatchLabels(...JSON.parse(scan))]);
-   checks.push(['integration denied: missing, copied, substituted, forged, foreign, stale frontier',r.result]);
+   assert.equal(checks.at(-1)[0],denial,'integration without its refused offers');
   }
   if(kind==='read'){
    checks.push(['integrated '+dispatch[11],r.result,r.link,r.closed]);
    log.push(frozen,scan,r.bytes);
   }
-  if(inspected&&kind==='prepare'&&!repeated)checks.push(['ACK denied: wrong journal, epoch, session, lost gate',attempt]);
+  if(inspected&&kind==='prepare')assert.deepEqual(checks.at(-1),[refusedAck,attempt]);
   const source=r&&!(recovering&&kind==='refusal')?find(lost,'prepare')[13].length===19:null;
   const proof=integrated?raw([r.link,r.events,...recoveryOwner(),scan,
    recovering?null:[...recoveryOwner(),r.link,r.subject.session,r.subject.scope,r.subject.vs]]):null;
-  let pending='null';
+  let shown='null';
   if(over&&wrote){
    const prior=imageOf(vs,pre),h0=raw(prior),h1=raw(advanceImage(prior,dispatch[13][1],dispatch[13][2]));
-   pending=raw([dispatched.get(attempt),find(attempt,'prepare'),h0,h1,digestOf(dispatch),recovering?written.get(attempt):null,
+   shown=raw([dispatched.get(attempt),find(attempt,'prepare'),h0,h1,digestOf(dispatch),recovering?written.get(attempt):null,
     ...(kind==='read'?[r.result,scan===null?frozen:null,r.subject]:[null,null,null])]);
   }
   const own=recovering&&r&&kind!=='read'?[r.subject,
@@ -592,20 +651,22 @@ export function reconstruct(timeline,final,check=()=>{}){
   const slots={...base(),
    identity:raw(r?.identity??null),dispatch:raw(r?.d??null),
    reader:raw(r?[r.index,r.physical,source,consumed?lease:null,integrated?r.result:null,r.profile,r.subject.locks]:null),
-   successor:raw(inspected?[r.profile,r.subject.locks,true]:null),
-   subject:raw(known?r.subject:null),scan:raw(consumed?scan:null),
-   ticket:raw(consumed?{subject:frozen,mode:'read-only',decision:'allow'}:null),events:raw(integrated?r.events:null),proof:raw(proof),
-   conflict:raw(conflict),model:modelOf(recovering?before.get(lost):over&&wrote?pre:live),checks:raw(checks),pending,draft:raw(own),
+   successor:inspected?nextOwner(r,true):'null',
+   subject:raw(known?r.subject:null),scan:raw(scanned?scan:null),
+   ticket:raw(held),events:raw(integrated?r.events:null),proof:raw(proof),
+   conflict:raw(conflict),model:modelOf(recovering?before.get(lost):over&&wrote?pre:live),checks:raw(checks),pending:shown,draft:raw(own),
    debt:raw(b.stale?suspended(b.stale):null),
    candidate:kind==='integrate'?r.bytes:'null',
    replacement:mid?'null':kind==='swap'&&b.replaced?b.replaced:raw([b.binding,...zeroes()]),
    previous:published.has(kind)&&!mid?lastCapture:'null',
-   temporary:raw(mid?{scan,repeat:[scan,scan],quartet:[r?.events,scan,r?.bytes]}[kind]??current:kind==='integrate'?r.bytes:null),
+   temporary:raw(mid?{repeat:scan,quartet:[r?.events,scan,r?.bytes]}[kind]??null:kind==='integrate'?r.bytes:null),
+   target:raw(step_.target),
    before:recovering?'null':raw(imageOf(vs,step)),
    current:raw(writing?imageOf(vs,stale?live:step):null),
    readback:raw(writing&&!stale&&kind!=='dispatch'?imageOf(vs):null)};
   const approve=find(attempt,'approve');
-  return finish(p,{capture,log:raw(log),...slots},{kind,mid,attempt,binding:b.binding,capture,stale,approval:stale?digestOf(approve):null,done});
+  return finish(p,{capture,log:raw(log),...slots},{kind,mid,attempt,binding:b.binding,capture,stale,approval:stale?digestOf(approve):null,done,
+    bytes:['quartet','integrate'].includes(kind)?raw(r.bytes):null,result:r?.result,labels:kind==='quartet'&&scan?mismatchLabels(...JSON.parse(scan)):null});
  }
  function suspended(a){
   const plan=a.prepare,delta=a.event[13][2],prior=imageOf(a.event[10],starts.get(a.attempt));
@@ -617,60 +678,281 @@ export function reconstruct(timeline,final,check=()=>{}){
    subject:'null',scan:'null',ticket:'null',events:'null',proof:'null',investigation:'null',successor:'null',conflict:'null',
    source:raw([installed,copies,observations]),model:modelOf(live),checks:raw(checks),samples:'[]',pending:'null',draft:'null',
    debt:'null',ledger:raw(book.ledger),open:raw(book.open),book:bookText(book),plan:planText(book),candidate:'null',
-   replacement:'null',previous:'null',tickets:raw(tickets),temporary:'null'};
+   replacement:'null',previous:'null',tickets:raw(tickets),temporary:'null',target:'null',flight:raw(hand)};
  }
- // Between two obligations a step is finished or another one begins. Only
- // these exact contents may exist, so transient evidence is refused.
- function expectWindow(p){
-  const last=points.at(-1),waiting=book.step==='stage'&&book.live.size>0,known=k=>['null',last.expected[k]];
-  assert(!book.live.size||waiting,'window inside an obligation');
-  assert.equal(p.label,waiting?'suspended':book.window);
-  assert.equal(p.capture,lastCapture,'outdated original in window');
-  const fixed=base(),scans=profiles.map(x=>raw(imageOf(x.domains.map(d=>d.vaultId))));
-  const same=['identity','reader','dispatch','subject','scan','ticket','events','conflict'];
-  for(const k of same)fixed[k]=last.expected[k];
-  const allowed=Object.fromEntries(Object.entries(fixed).map(([k,v])=>[k,[v]]));
-  const attempt=waiting&&starts.get(book.attempt)?suspended(book):null;
-  allowed.debt=waiting?[raw(attempt)]:known('debt');
-  allowed.before=['null',last.expected.before,...scans];
-  for(const k of ['current','readback','pending'])allowed[k]=known(k);
-  // The suspended owner resumes with its own first scan and scans again.
-  if(book.stale){
-   const a=book.stale,own=a.event[10];
-   allowed.before.push(raw(imageOf(own,starts.get(a.attempt))));
-   allowed.current.push(raw(imageOf(own)));
+ // An answer of a page is measured before anything else happens. What must
+ // be retained at that moment follows from the script below, which was
+ // written down apart from the controller. Nothing is read from the
+ // measurement itself, so a missing or an extra scan is a failure.
+ function expectAnswer(p,{key,entry}){
+  const last=points.at(-1),kind='answer '+key;
+  if(unbooked){
+   // The unpublished append is still exactly what its point showed.
+   assert.equal(p.label,'answer');
+   return finish(p,last.expected,{kind,window:true,staged:true,capture:p.capture});
   }
-  allowed.model.push(last.expected.model);
-  const notes=[checks];
-  if(checks.at(-1)?.[0]==='stale approval burned')notes.push(checks.slice(0,-1));
-  if(last.done){
-   const r=reading(last.expected.scan==='null'?null:JSON.parse(last.expected.scan));
-   if(!inspected&&r.result!=='blocked')notes.push([...checks,freshNote()]);
-   if(r.result==='blocked'&&last.expected.scan!=='null')
-    notes.push([...checks,['settled blocked / exact before and after',digestOf(JSON.parse(JSON.parse(last.expected.scan)))]]);
-   const ready=raw(raw([r.link,r.events,...recoveryOwner(),JSON.parse(last.expected.scan),
-    [...recoveryOwner(),r.link,r.subject.session,r.subject.scope,r.subject.vs]]));
-   allowed.proof=[last.expected.proof,ready];
-   allowed.successor=['null',...[false,true].map(x=>raw([r.profile,r.subject.locks,x]))];
-  }else for(const k of ['proof','successor'])allowed[k]=[last.expected[k]];
-  allowed.checks=notes.map(x=>raw(x));
-  // The next source operation starts just before its own forecast.
-  const next=timeline.slice(timeline.indexOf(p.entry)).find(x=>x.forecast?.point==='reserve')?.forecast;
-  if(next&&copies.length+observations.length<4){
-   const held=[copies.length,observations.length],events=next.plan&&next.plan[1].map(s=>JSON.parse(s));
-   const D=events?.find(c=>JSON.parse(c.events.at(-1))[6]==='dispatch');
-   if(D){
-    const list=D.events.map(s=>JSON.parse(s));
-    if(list.at(-1)[11]==='admission'&&!observations.some(([id])=>id===list.at(-1)[9])){
-     source({event:list.at(-1),prepare:list.at(-3),step:'admission',objects:new Map(D.objects)});
-     allowed.source.push(raw([installed,copies,observations]));
-     copies.length=held[0];observations.length=held[1];
-    }
+  const waiting=!!debt&&!book.stale,outside=waiting||!book.live.size;
+  assert.equal(p.label,waiting?'suspended':outside?book.window:'answer','measured against another price');
+  assert.equal(p.capture,lastCapture,'outdated original at '+kind);
+  const kept=Object.fromEntries(['identity','reader','dispatch','subject','scan','ticket','events','proof','successor','conflict','draft']
+   .map(k=>[k,last.expected[k]]));
+  const r=lost&&(bound||readClosed())?reading(last.expected.scan==='null'?null:JSON.parse(last.expected.scan)):null;
+  if(last.kind==='investigate'&&bound){
+   Object.assign(kept,{identity:raw(r.identity),dispatch:raw(r.d),
+    reader:raw([r.index,r.physical,null,null,null,r.profile,r.subject.locks])});
+  }
+  if(fresh)kept.successor=nextOwner(r,inspected);
+  if(attested)kept.proof=raw(raw([r.link,r.events,...recoveryOwner(),JSON.parse(last.expected.scan),
+   [...recoveryOwner(),r.link,r.subject.session,r.subject.scope,r.subject.vs]]));
+  const restore=key==='gateId'&&outside&&upcoming(entry);
+  const expected={capture:p.capture,log:raw(log),...base(),...kept,model:modelOf(adopted),checks:raw(checks),pending,
+   debt:raw(debt),before:raw(step_.before),current:raw(step_.current),readback:raw(step_.readback),target:raw(step_.target),
+   temporary:last.bytes??'null'};
+  if(restore)restore();
+  return finish(p,expected,{kind:outside?'window '+p.label+' at '+key:kind,window:true,outside,capture:p.capture});
+ }
+ function readClosed(){return points.some(p=>p.kind==='read');}
+ // The next source operation starts just before its own forecast. Its
+ // records are derived from that forecast and the current database.
+ function upcoming(entry){
+  const next=timeline.slice(timeline.indexOf(entry)).find(x=>x.forecast?.point==='reserve')?.forecast;
+  if(!next?.plan)return null;
+  const D=next.plan[1].map(s=>JSON.parse(s)).find(c=>JSON.parse(c.events.at(-1))[6]==='dispatch');
+  const list=D.events.map(s=>JSON.parse(s)),event=list.at(-1);
+  if(event[11]!=='admission')return null;
+  const sizes=[copies.length,observations.length];
+  source({event,prepare:list.at(-3),step:'admission',objects:new Map(D.objects)});
+  return ()=>{[copies.length,observations.length]=sizes;};
+ }
+ // N-7. The witness compares its own totals with the sealed prices.
+ function affordable(p){
+  const possible=options(p.stale?'stale-observe':p.kind,p.mid,p.capture);
+  const fits=possible.some(({point})=>evidenceFields.every((k,i)=>p.actual[k]<=point.cost[i])&&
+   p.vector.slice(0,3).every((n,k)=>n<=point.vector[k]));
+  const {cost}=possible[0].point,short=evidenceFields.filter((k,i)=>p.actual[k]>cost[i]).map(k=>k+' '+p.actual[k]+' / '+cost[evidenceFields.indexOf(k)]);
+  assert(fits,'above its sealed price at '+p.kind+': '+short.join(', '));
+  assert(p.vector.every((n,k)=>n<=book.ceiling[k]),'above the remaining ceiling at '+p.kind);
+ }
+ function within(p){
+  if(p.staged)return;
+  const cost=p.outside?numbers(book.windows.get(debt&&!book.stale?'suspended':book.window)):book.limits;
+  for(const [i,k] of evidenceFields.entries())
+   assert(p.actual[k]<=cost[i],'above its sealed price at '+p.kind+': '+k+' '+p.actual[k]+' / '+cost[i]);
+  if(!p.outside)assert(p.vector[3]<=Math.min(book.room,book.ceiling[3]),'above its sealed total at '+p.kind+': '+p.vector[3]+' / '+book.room);
+ }
+ // Every scan is also seen by the browser itself, as read transactions on
+ // one page. Those of the proof read all databases at once.
+ function namesOf(who){return [...profiles[who].domains.map(d=>database(d.vaultId)).reverse(),registryName];}
+ function onlyProofImages(list){
+  const all=[registryName,...genesisVaults.map(([v])=>database(v))].sort();
+  assert.equal(list.length%all.length,0,'scan without a measurement');
+  for(let i=0;i<list.length;i+=all.length)assert.deepEqual(list.slice(i,i+all.length).sort(),all,'scan without a measurement');
+ }
+ function consumeReads(who){
+  const names=namesOf(who),pages=Map.groupBy(reads,r=>r.page);
+  const found=[...pages].filter(([,list])=>raw(list.slice(-names.length).map(r=>r.name))===raw(names));
+  assert.equal(found.length,1,'answer without a native scan of its owner');
+  const [page,list]=found[0];
+  onlyProofImages(list.slice(0,-names.length).map(r=>r.name));
+  reads=reads.filter(r=>r.page!==page);
+ }
+ function noUnmeasuredReads(){
+  if(!finished)for(const list of Map.groupBy(reads,r=>r.page).values())onlyProofImages(list.map(r=>r.name));
+ }
+ // Answers that bring no evidence and change nothing in the script.
+ function turn(event){
+  if(!running)return;
+  const {done}=script.next(event);
+  if(done)running=false;
+ }
+ function* happened(fillers=quiet){
+  if(ahead){const e=ahead;ahead=null;return e;}
+  for(;;){
+   const e=yield;
+   if(e.type!=='answer'||!fillers.has(e.key))return e;
+   yield;
+  }
+ }
+ // The measurement that belongs to the answer just taken.
+ function* measured(value){
+  if(value)hand.push(value);
+  const e=yield;
+  assert.equal(e.type,'measure');
+ }
+ function is(e,key,who){return e.type==='answer'&&e.key===key&&(who===undefined||e.who===who);}
+ function* answered(key,who,value){
+  const e=yield* happened();
+  assert(is(e,key,who),'unexpected '+(e.key??e.type+' '+e.kind)+' '+(e.who??'')+', expected '+key+' '+who);
+  yield* measured(value?.());
+ }
+ function* booked(kind){
+  const e=yield* happened();
+  assert(e.type==='booked'&&e.kind===kind,'unexpected '+(e.kind??e.key)+', expected '+kind);
+  return e;
+ }
+ function vaultsOf(i){return profiles[i].domains.map(d=>d.vaultId);}
+ function scanOf(i){return ()=>copy(imageOf(vaultsOf(i)));}
+ // The other live owner, compared and released. An owner whose page was
+ // lost with its answer cannot scan any more.
+ function* other(i){if(gone!==3-i)yield* answeredBy(i);}
+ function* answeredBy(i){yield* answered('scan',3-i,scanOf(3-i));hand.pop();}
+ // Own scan, held until the other owner and the own lock are checked.
+ function* preflight(i){
+  yield* answered('scan',i,scanOf(i));
+  const seen=hand.at(-1);
+  if(raw(seen)!==raw(imageOf(vaultsOf(i),adopted))){hand.pop();return null;}
+  yield* other(i);
+  yield* answered('check',i);
+  return hand.pop();
+ }
+ // One comparison of both owners by the host or the controller.
+ function* compared(key,i,after=()=>[]){
+  yield* answered(key,i,scanOf(i));
+  yield* other(i);
+  yield* after();
+  hand.pop();
+ }
+ function nobody(){return {before:null,current:null,readback:null,target:null};}
+ // One operation of one owner, from its first scan to its last answer. An
+ // operation that stops early simply leaves nothing behind.
+ function* operation(i){
+  // A suspended owner stays the current one until this scan is adopted.
+  const first=yield* preflight(i);
+  step_=nobody();step_.before=first;
+  let e,relocked=false;
+  for(;step_.before;){
+   e=yield* happened();
+   if(is(e,'scanPage',i)){
+    ahead=e;
+    yield* compared('scanPage',i,function*(){yield* answered('scanPage',i,scanOf(i));hand.pop();});
+    attested=true;
+   }else if(is(e,'scan',i)){
+    ahead=e;yield* preflight(i);
+    if(relocked)checks.push([refusedAck,book.attempt]);
+    relocked=false;
+   }else if(is(e,'enter',i)){relocked=true;yield* measured();}
+   else if(e.type!=='booked'||!['swap','reserve'].includes(e.kind))break;
+  }
+  if(!step_.before)return;
+  assert(e.type==='booked'&&e.kind==='prepare','operation without a prepare');
+  const a=book,{attempt,event}=a;
+  step_.target=advanceImage(step_.before,event[13][1],event[13][2]);
+  if(find(attempt,'approve')?.[13][2]==='deny'){
+   step_.target=null;
+   yield* booked('approve');yield* booked('observe');
+   yield* preflight(i);
+   step_=nobody();return;
+  }
+  yield* booked('approve');
+  e=yield* happened();
+  let overtaken=false;
+  if(is(e,'enter')&&e.who!==i){
+   // The other owner overtakes. The open debt now holds the first scan,
+   // the target and the approval of this owner.
+   const outer=step_;
+   overtaken=true;debt=suspended(a);outer.target=null;
+   yield* measured();
+   yield* operation(e.who);
+   step_=outer;
+   e=yield* happened();
+  }
+  if(!is(e,'enter',i)){ahead=e;step_=nobody();return;}
+  yield* measured();
+  step_.current=yield* preflight(i);
+  if(!step_.current){step_=nobody();return;}
+  if(overtaken){
+   if(raw(step_.current.registry)===raw(step_.before.registry)){step_=nobody();return;}
+   const end=yield* booked('observe');
+   assert(end.stale);
+   yield* preflight(i);
+   debt=null;
+   checks.push(['stale approval burned',attempt,digestOf(find(attempt,'approve')),digestOf(live[registryName])]);
+   step_=nobody();return;
+  }
+  e=yield* happened();
+  if(is(e,'scanPage',i)){
+   ahead=e;
+   yield* compared('scanPage',i,function*(){yield* answered('scanPage',i,scanOf(i));hand.pop();});
+  }else ahead=e;
+  yield* booked('dispatch');
+  step_.target=null;
+  const h0=raw(imageOf(event[10])),after=raw(advanceImage(imageOf(event[10]),event[13][1],event[13][2]));
+  const waiting=terminal=>raw([dispatched.get(attempt),find(attempt,'prepare'),h0,after,digestOf(find(attempt,'dispatch')),terminal,null,null,null]);
+  pending=waiting(null);
+  yield* answered('write',i,()=>line[2]);
+  hand.pop();log.push(raw(line));
+  e=yield* happened();ahead=e;
+  if(!is(e,'scan',i)){gone=i;pending=waiting(written.get(attempt));step_=nobody();return;}
+  yield* answered('scan',i,scanOf(i));
+  step_.readback=hand.pop();
+  yield* other(i);
+  yield* answered('check',i);
+  yield* booked('observe');
+  if(find(attempt,'observe')[13][1]!=='unknown'){
+   yield* answered('check',i);
+   yield* booked('readback');
+   if(written.get(attempt)==='complete')adopted=copy(live);
+  }
+  pending='null';step_=nobody();
+ }
+ // The one read after a lost answer.
+ function* recovery(){
+  const loud=new Set([...quiet].filter(k=>k!=='generation'));
+  let offers=0;
+  for(;;){
+   const e=yield* happened(loud),last=points.at(-1),i=readers.find(r=>r.reader)?.index;
+   if(is(e,'generation')){
+    yield* measured();
+    // Three offers reach the gate before the refusals are noted, when
+    // there is no scan to repeat in between.
+    if(last.kind==='quartet'&&++offers===3&&!last.labels)checks.push([denial,last.result]);
+   }else if(is(e,'enter',i))yield* measured();
+   else if(is(e,'scanPage',i)){ahead=e;yield* compared('scanPage',i);}
+   else if(is(e,'scan',i)){
+    ahead=e;yield* compared('scan',i);
+    if(last.kind==='quartet')checks.push([denial,last.result]);
+   }else{
+    assert.equal(e.type,'booked');
+    if(e.kind==='read')pending=last.expected.pending;
+    if(['read','refusal','contradiction'].includes(e.kind))return e.kind==='read'?last.result:null;
    }
   }
-  const expected={capture:p.capture,log:raw(log)},measured={log:p.log,capture:p.capture,...p.slots};
-  for(const [k,list] of Object.entries(allowed))expected[k]=list.includes(measured[k])?measured[k]:list.at(-1);
-  return finish(p,expected,{kind:'window '+p.label,window:true,mid:false,attempt:book.attempt,binding:book.binding,capture:p.capture});
+ }
+ // The fresh owner and its full inspection. The first scan stays in hand
+ // until the controller reports the inspection as finished.
+ function* inspection(i){
+  yield* answered('scan',i,scanOf(i));
+  yield* other(i);
+  yield* answered('scan',i,scanOf(i));hand.pop();
+  yield* answered('check',i);
+  yield* compared('scanPage',i);
+ }
+ function* controllerScript(){
+  yield* booked('genesis');
+  for(const i of [1,2]){
+   yield* answered('enter',i);
+   yield* answered('scan',i,scanOf(i));
+   const seen=hand.pop();
+   if(i===1)log.push(raw(seen));
+  }
+  yield* booked('binding');
+  let result=null;
+  for(;;){
+   const e=yield* happened();
+   if(e.type==='booked'){
+    assert.equal(e.kind,'investigate');
+    result=yield* recovery();
+   }else if(e.key==='enter'&&['prior','successor'].includes(result)&&!fresh){
+    fresh=true;
+    yield* measured();
+    yield* inspection(e.who);
+   }else{
+    assert(is(e,'enter'),'unexpected '+e.key);
+    if(fresh){assert(inspected);pending='null';}
+    yield* measured();
+    yield* operation(e.who);
+   }
+  }
  }
  return points;
 }

@@ -1000,3 +1000,40 @@ test('M14 R7-D scan bound counts added rows per store and prices all their label
  const strange=image();strange[0].registry.extra=[];
  assert.throws(()=>scanRowGrowth(base,strange),/scan catalog/);
 });
+
+test('M14 R7-E gaps between points have their own sealed price and enter peak and book',async()=>{
+ const {sealForecast,openForecast,branchBooking,evidenceFields}=await import('./h1/mix-transition-host.js');
+ const cost=n=>Object.fromEntries(evidenceFields.map(k=>[k,n])),point=(kind,n)=>({kind,mid:false,digest:null,cost:cost(n),vector:[1,2,3,n]});
+ const branches=[{id:'a',points:[point('swap',10),point('observe',20)]},{id:'b',points:[point('swap',10)]}];
+ const gaps=[['a',[[4,0],[7,90]]],['b',[[4,0]]]],sealed=sealForecast({branches,windows:[],gaps});
+ assert.deepEqual([...openForecast(sealed).gaps],gaps);
+ // Scans in hand before a point can exceed the point itself.
+ const without=branchBooking([1,1,1,5],branches),booking=branchBooking([1,1,1,5],branches,gaps);
+ assert.deepEqual(without.peak,[1,2,3,20]);
+ assert.deepEqual(booking.peak,[1,2,3,90]);
+ assert.deepEqual(booking.costs.map(({id,remaining})=>[id,remaining]),[['a',[0,1,2,85]],['b',[0,1,2,5]]]);
+ for(const n of [1e9,-1,0.5])assert.throws(()=>sealForecast({branches,windows:[],gaps:[['a',[[4,n]]]]}),/counter/);
+ for(const k of ['target','flight'])assert(evidenceFields.includes(k),'unmeasured '+k);
+});
+
+test('M14 R7-E the evidence host hands over its only genesis and keeps no second one',async()=>{
+ const {createMixEvidenceHost}=await import('./h1/mix-evidence-host.js');
+ const {fixture}=await import('./h1/mix-source-fixture.js');
+ const c=JSON.parse((await fixture()).h.snapshot()),table=new Map(c.objects);
+ const [profiles,,registry,vaults,staticIds]=JSON.parse(c.events[0])[13],read=h=>JSON.parse(table.get(h));
+ const make=()=>createMixEvidenceHost({profiles,registry:read(registry),runId:c.frontier[0],vaults:vaults.map(([v,h])=>[v,read(h)]),staticIds});
+ const host=await make(),copy=host.snapshot(),{genesis,profiles:own}=host.handover();
+ assert.deepEqual(genesis,copy);assert.notEqual(genesis,copy);
+ assert.deepEqual(own,profiles);
+ // The very same strings and arrays, unchangeable for either side.
+ assert.throws(()=>genesis.events.push('x'),TypeError);
+ assert.throws(()=>{own[0].domains[0].vaultId='x';},TypeError);
+ assert.throws(()=>host.handover(),/weigert/);
+ const owner=host.bindOwner(own[1],c.frontier[0]);
+ await assert.rejects(host.reserve(owner,c.frontier[0],[]),/weigert/);
+ // Without a handover the host keeps working on its own original.
+ const separate=await make();
+ assert.deepEqual(separate.snapshot().events,genesis.events);
+ separate.snapshot().events.push('x');
+ assert.equal(separate.snapshot().events.length,1);
+});

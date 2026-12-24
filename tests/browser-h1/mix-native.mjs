@@ -10,20 +10,41 @@ import {fixture,options} from '../h1/mix-source-fixture.js';
 import {bindReader,readIds,readAuthority,verifyRead} from './mix-read.mjs';
 import {realm} from './mix-realm.mjs';
 import {MIX_PREFIX_BOUNDS as limits} from '../../js/core/h1/mix-evidence-prefix.js';
-import {scanRows} from '../h1/mix-transition-host.js';
+import {scanRows,scanGrowth,longestSetup} from '../h1/mix-transition-host.js';
 const raw=JSON.stringify,hash=x=>createHash('sha256').update(raw(x)).digest('hex');
 const physical=v=>'pwa-core-h1-v1-vault:'+v;
 const invoke=(handle,key,arg)=>Promise.resolve(handle.evaluate((api,[k,x])=>api[k](x),[key,arg]));
 const digestSet=(state,vs)=>vs.map(v=>[v,hash(state[physical(v)])]);
 
 const auditRecords=new WeakMap(),externalCosts=new WeakMap();
+// Keep only what a later audit reads, not the scope of the whole read.
+function auditor({authority,ticket,subject,original,scan,snapshot}){
+ return candidate=>{
+  authority.verify(ticket,subject);
+  assert.deepEqual(snapshot().events.slice(0,subject.frontier[3]),JSON.parse(original).events);
+  return verifyRead(candidate,subject,scan);
+ };
+}
 export async function controller(ctx,origin,recovery,overlap=false,trace=console.log,sample=null,accounting=null,pressure=null,witness=null){
  const sessions=new Map(),used=new Set(),log=[],checks=[];
  let controllerScans=0,consumedRead=null;
+ // Scans and write answers in hand. A value is listed from the moment it
+ // arrives until its reader has adopted, compared or refused it. A second
+ // reading keeps its own scans, each as a priced record of its own book.
+ const flight=[],seats=new WeakMap();
+ let holding=!!accounting;
+ const release=value=>{
+  if(!holding)return;
+  const at=flight.indexOf(value);
+  assert(at>=0,'released twice');
+  flight.splice(at,1);
+ };
  const call=(handle,key,arg)=>{
   if(key==='scan')controllerScans++;
   if(!sample)return invoke(handle,key,arg).then(value=>{
    if(accounting&&key!=='leave'){
+    witness?.push({answer:[key,seats.get(handle)]});
+    if(holding&&['scan','write'].includes(key))flight.push(value);
     // Synthetic evidence that exists only during this one check.
     const extra=pressure?.transient?.(key);
     if(extra)checks.push(extra);
@@ -49,11 +70,11 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   if(accounting&&spent)return;
   witness?.push({ticket:[state,frozen,ticket??null]});
   tickets.push(raw([state,frozen,ticket]));
-  if(accounting&&!spent)h.intermediate('ticket '+state,ticket??frozen);
+  if(accounting&&!spent)h.intermediate('ticket '+state,null);
   observe('ticket '+state);
  }:undefined;
  const transient=sample?(kind,next,locals)=>observe('host '+kind,next,locals):undefined;
- const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,gateId:()=>call(active.s.handle,'gateId').then(value=>{witness?.push({gate:value});return value;}),route:accounting?'proof':'regression',accounting,inventory,pressure,witness,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
+ const f=await fixture(undefined,{step,commit,recovery,overlap,environment:{acquire,foreign,flight,gateId:()=>call(active.s.handle,'gateId').then(value=>{witness?.push({gate:value});return value;}),route:accounting?'proof':'regression',accounting,inventory,pressure,witness,get signal(){return pressure?.signal;},nativeTerminal:first=>log.at(first?-1:-4),transient,ticketState,beforeReserve,diagnosticHistory,diagnosticInventory:id=>inspectedSource===id}}),h=f.h;
  const snapshot=()=>JSON.parse(h.snapshot());
  const frontier=()=>snapshot().frontier;
  const verify=()=>h.verify(h.snapshot());
@@ -110,7 +131,11 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    source:f.retainedSource(),model:raw([f.reg(),...f.db]),checks:raw(checks),samples:raw(samples),
    // The first scan, the second scan before dispatch and the readback
    // stay retained until the step ends. Each is its own observation.
-   before:active?raw(active.before):'null',current:raw(active?.current??null),readback:raw(active?.readback??null),
+   before:active?raw(active.before):'null',
+   // The computed target is a candidate until its bytes are pending or it
+   // is dropped. A suspended owner shares it with its open debt.
+   target:raw(active&&active.after!==debt?.after?active.after??null:null),flight:raw(flight),
+   current:raw(active?.current??null),readback:raw(active?.readback??null),
    // The unpublished part of a read: its subject, events and objects.
    draft:draft?raw(draft()):'null',
    pending:retainedPending()};
@@ -126,6 +151,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const page=await browserContext.newPage();
   await page.goto(origin);
   const handle=await page.evaluateHandle(realm,{profiles:f.profiles,index:i,seed,reader,identity});
+  seats.set(handle,i);
   if(identity)witness?.push({reader:{index:i,reader,identity}});
   return {page,handle,i};
  }
@@ -145,6 +171,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const initial=await call(s.handle,'scan');
    assert.deepEqual(initial,expected(i));
    if(session===1){groupGenesis=raw(initial);log.push(groupGenesis);}
+   release(initial);
    [s.session,,s.epoch]=snapshot().sessions[session];
    sessions.set(i,s);used.add(session);
   }finally{await unlock(s);}
@@ -161,23 +188,32 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const evidence=[];
   for(const [j,s] of owners)if(j!==i){
    const image=await call(s.handle,'scan');
-   for(const v of vaults(j)){
-    if(!settling)assert.deepEqual(image[physical(v)],f.db.get(v));
-    evidence.push([v,image[physical(v)]]);
-   }
+   try{
+    for(const v of vaults(j)){
+     if(!settling)assert.deepEqual(image[physical(v)],f.db.get(v));
+     evidence.push([v,image[physical(v)]]);
+    }
+   }finally{release(image);}
   }
   return evidence;
+ }
+ // Both owners again, as one text for a single comparison.
+ async function rescan(handle,i){
+  const image=await call(handle,'scan');
+  try{return raw([image,await foreign(i,true)]);}finally{release(image);}
  }
  function matchInventory(state,i){
   assert.deepEqual(state,expected(i));
  }
  async function preflight(s,owners=sessions){
   const state=await call(s.handle,'scan');
-  matchInventory(state,s.i);
-  await foreign(s.i,false,owners);
-  await verify();
-  await call(s.handle,'check');
-  return state;
+  try{
+   matchInventory(state,s.i);
+   await foreign(s.i,false,owners);
+   await verify();
+   await call(s.handle,'check');
+   return state;
+  }finally{release(state);}
  }
  async function step(i,prepare){
   assert(!halted&&!pending&&!busy&&sessions.has(i),'blocked');
@@ -201,7 +237,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   }
   const {s,before}=active;
   assert.equal(s.i,which);
-  const name=local?physical(target):'registry',after={...before,[name]:image};
+  const name=local?physical(target):'registry',owner=active,after=()=>owner.after;
+  owner.after={...before,[name]:image};
   if(!recovery&&donor){
    const probes=[];
    variations(before,[],donor,(label,copy)=>{
@@ -211,8 +248,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    matchInventory(before,which);
    checks.push(['M12 preflight copies',which,step,probes]);
   }
-  assert.deepEqual(after.registry,registry);
-  assert.notDeepEqual(before,after);
+  assert.deepEqual(after().registry,registry);
+  assert.notDeepEqual(before,after());
   const event=JSON.parse(snapshot().events.at(-1));
   assert.equal(event[6],'prepare');
   assert.equal(event[9],id);
@@ -225,8 +262,9 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const proposal=event[13];
   assert.equal(proposal[3],hash(before.registry));
   assert.deepEqual(proposal[4],digestSet(before,event[10]));
-  assert.deepEqual(proposal[proposal.length===12?9:15],local?digestSet(after,event[10]):hash(registry));
+  assert.deepEqual(proposal[proposal.length===12?9:15],local?digestSet(after(),event[10]):hash(registry));
   if(fault==='deny-plan'){
+   owner.after=null;
    // The regression route only refuses an admission. A booked route may
    // refuse every step before its dispatch, with the unchanged journal.
    if(!accounting)assert.equal(step,'admission');
@@ -255,8 +293,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   if(interleave){
    const advance=interleave,outer=active;
    interleave=null;busy=false;
-   if(accounting)debt={event,prep,before,after,approval,delta};
-   if(sample)inFlight.push([before,after,event,approval,delta]);
+   if(accounting)debt={event,prep,before,after:after(),approval,delta};
+   if(sample)inFlight.push([before,after(),event,approval,delta]);
    try{await advance();}finally{
     if(sample)inFlight.pop();
     busy=true;active=outer;
@@ -279,22 +317,31 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert.deepEqual(current,before);
   assert.equal(frontier()[2],approval);
   // Reserve for both hypotheses, native observation and resolver before dispatch.
-  account('dispatch',h.snapshot(),frontier()[3],[before,after,...f.db],6);
+  account('dispatch',h.snapshot(),frontier()[3],[before,after(),...f.db],6);
   await append('dispatch',[approval,name,delta,true]);
   const link=frontier()[2];
-  pending={s,original:h.snapshot(),event,link,prior:raw(before),successor:raw(after)};
+  pending={s,original:h.snapshot(),event,link,prior:raw(before),successor:raw(after())};
+  owner.after=null;
   if(fault==='contend')await assert.rejects(call(sessions.get(2).handle,'enter'),/busy/);
   const channel=fault==='live'?link:null;
   if(channel)await call(sessions.get(2).handle,'listen',channel);
-  const tx=await call(s.handle,'write',{name,delta,before:before[name],fault:fault==='unknown'?'abort':fault==='withhold-abort'?'revoke':fault,channel});
-  if(channel){
-   assert.equal(tx.reply,'busy');
-   checks.push(['live transaction contention',link,tx.reply]);
+  const tx=await write({name,delta,before:before[name],fault:fault==='unknown'?'abort':fault==='withhold-abort'?'revoke':fault,channel});
+  // The answer itself, with its image, ends as one line of the log. Only
+  // the outcome is used after that.
+  async function write(command){
+   const tx=await call(s.handle,'write',command);
+   try{
+    if(channel){
+     assert.equal(tx.reply,'busy');
+     checks.push(['live transaction contention',link,tx.reply]);
+    }
+    assert.deepEqual(tx.image,before[name]);
+    assert.equal(tx.revoked,fault==='revoke'||fault==='withhold-abort');
+    assert.equal(tx.requests,delta.length);
+    log.push(raw([link,name,tx]));
+    return {outcome:tx.outcome,revoked:tx.revoked};
+   }finally{release(tx);}
   }
-  assert.deepEqual(tx.image,before[name]);
-  assert.equal(tx.revoked,fault==='revoke'||fault==='withhold-abort');
-  assert.equal(tx.requests,delta.length);
-  log.push(raw([link,name,tx]));
   if(fault==='loss'||fault==='withhold'||fault==='reader-revoke'||tx.revoked){
    pending.terminal=tx.outcome;
    assert.equal(tx.outcome,tx.revoked?'abort':'complete');
@@ -305,7 +352,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   const committed=tx.outcome==='complete';
   const actual=await call(s.handle,'scan');
   if(accounting)active.readback=actual;
-  assert.deepEqual(actual,committed?after:before);
+  release(actual);
+  assert.equal(raw(actual),committed?pending.successor:pending.prior);
   await foreign(which);
   const journal=actual.registry[source?'source-intent':'journal'].find(([k])=>k===id)?.[1];
   await call(s.handle,'check');
@@ -396,10 +444,10 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert.equal((await verify()).outstanding,attempt);
   assert.equal(frontier()[2],link);
   if(recovery)assert.throws(()=>h.checkHistory(original),/history/);
-  const {reader:observer,identity}=recovery?await h.investigate(original,f.recovery):
+  const {reader:observer,identity,binding:shared}=recovery?await h.investigate(original,f.recovery):
    {reader:await acquire(i,null,true)};
   assert(await observer.handle.evaluate(api=>!('write' in api)));
-  const binding=await bindReader(observer,f.profiles,i,identity);
+  const binding=shared??await bindReader(observer,f.profiles,i,identity);
   const proof=await verify();
   const [session,read]=readIds(snapshot(),proof,identity?.[3],identity?.[4]);
   const {profile,locks}=binding;
@@ -410,12 +458,13 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   if(!recovery)assert.equal(event[11],'stage');
   assert.equal(event[13][3],hash(JSON.parse(prior).registry));
   assert.deepEqual(event[13][4],digestSet(JSON.parse(prior),vs));
-  const next=JSON.parse(successor);
-  assert.deepEqual(event[13][event[13].length===12?9:15],local?digestSet(next,vs):hash(next.registry));
-  if(local)assert.deepEqual(JSON.parse(prior).registry,next.registry);
-  else assert.deepEqual(event[13][4],digestSet(next,vs));
-  const otherExpected=[...f.db].filter(([v])=>!vs.includes(v));
-  const external=raw(otherExpected);
+  {
+   const next=JSON.parse(successor);
+   assert.deepEqual(event[13][event[13].length===12?9:15],local?digestSet(next,vs):hash(next.registry));
+   if(local)assert.deepEqual(JSON.parse(prior).registry,next.registry);
+   else assert.deepEqual(event[13][4],digestSet(next,vs));
+  }
+  const external=raw([...f.db].filter(([v])=>!vs.includes(v)));
   let [,,previous,count]=frontier();
   const events=[],objects=new Map();
   function retain(value){
@@ -437,14 +486,15 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    draft=()=>[subject,events,[...objects]];
    // The independent authority checks the exact proposed read prefix before
    // allowing any scan. Only the linked approval may extend it under this gate.
-   const prepared=raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3],link,
-    'prepare',scope,session,intent,vs,'resolve-readback',read,[attempt,link,subject.frontier,a,b]]);
-   const authorized=raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3]+1,prepare,
-    'approve',scope,session,intent,vs,'resolve-readback',read,[prepare,attempt,link,session,'read-only','allow']]);
+   // Both events are rebuilt for each check, never kept as further copies.
+   const permitted=()=>[raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3],link,
+     'prepare',scope,session,intent,vs,'resolve-readback',read,[attempt,link,subject.frontier,a,b]]),
+    raw(['pwa-core','h1-mix-fixture-event',1,run,subject.frontier[3]+1,prepare,
+     'approve',scope,session,intent,vs,'resolve-readback',read,[prepare,attempt,link,session,'read-only','allow']])];
    const currentRead=approved=>{
     assert.equal(h.snapshot(),original);
     assert.equal(pending.event,event);
-    assert.deepEqual(events,approved?[prepared,authorized]:[prepared]);
+    assert.deepEqual(events,permitted().slice(0,approved?2:1));
     assert.equal(previous,hash(JSON.parse(events.at(-1))));
     assert.equal(count,subject.frontier[3]+events.length);
     return raw({...subject,frontier:frontier(),link:pending.link,prior:pending.prior,successor:pending.successor});
@@ -547,20 +597,19 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     scan=raw([image,other]);
    }
    if(!recovery)await authority.finish(observer,ticket);
-   const [image,other]=scan?JSON.parse(scan):[];
-   const result=raw(other)!==external?'blocked':raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked';
-   const observed=record('observe',[approval,attempt,link,session,...(scan?
-    ['settled',retain(image.registry),vs.map(v=>[v,retain(image[physical(v)])]),retain(other)]:
-    ['unproved',null,null,null])]);
+   // The parsed scan is only used here and in the probe below.
+   const parsed=()=>scan?JSON.parse(scan):[];
+   const [result,seen]=(()=>{
+    const [image,other]=parsed();
+    return [raw(other)!==external?'blocked':raw(image)===prior?'prior':raw(image)===successor?'successor':'blocked',scan?
+     ['settled',retain(image.registry),vs.map(v=>[v,retain(image[physical(v)])]),retain(other)]:['unproved',null,null,null]];
+   })();
+   const observed=record('observe',[approval,attempt,link,session,...seen]);
    record('resolve',[observed,attempt,link,session,a,b,result]);
    const bytes=raw({events,objects:[...objects],frontier:[run,count-1,previous,count]});
    // Keep provenance and native inputs outside the submitted extension.
    if(accounting){temporary=bytes;h.intermediate('quartet',[events,scan,bytes]);}
-   const audit=candidate=>{
-    authority.verify(ticket,subject);
-    assert.deepEqual(snapshot().events.slice(0,subject.frontier[3]),JSON.parse(original).events);
-    return verifyRead(candidate,subject,scan);
-   };
+   const audit=auditor({authority,ticket,subject,original,scan,snapshot});
    const altered=JSON.parse(bytes);
    let previousHash=link;
    altered.events=altered.events.map(value=>{
@@ -584,7 +633,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    }
    if(scan){
     const labels=[];
-    variations(image,other,null,(label,copy,others)=>{
+    variations(...parsed(),null,(label,copy,others)=>{
      assert.throws(()=>verifyRead(bytes,subject,raw([copy,others])),assert.AssertionError);
      labels.push(label);
     });
@@ -620,7 +669,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
     await assert.rejects(h.integrate(original,invented,ticket,f.recovery),assert.AssertionError);
     await assert.rejects(h.integrate(original,raw(altered),ticket,f.recovery),assert.AssertionError);
     await assert.rejects(h.integrate(h.prefix(),bytes,ticket,f.recovery),/recovery: stale frontier/);
-    if(scan)assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
+    if(scan)assert.equal(await rescan(observer.handle,i),scan);
     assert.deepEqual(await verify(),proof);
     checks.push(['integration denied: missing, copied, substituted, forged, foreign, stale frontier',result]);
     await assert.rejects(h.integrate(original,bytes,ticket,{...f.recovery}),/recovery: reservation/);
@@ -658,7 +707,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
      await assert.rejects(h.integrate(original,bytes,ticket,f.recovery),/recovery: stale gate/);
      assert.equal(h.snapshot(),original);
      assert.equal((await verify()).outstanding,attempt);
-     assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
+     assert.equal(await rescan(observer.handle,i),scan);
      return 'stale';
     }
     const integrated=await h.integrate(original,bytes,ticket,f.recovery);
@@ -687,7 +736,7 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
       assert.deepEqual(replay[key],proof[key]);
      await assert.rejects(h.acquireSuccessor(f.recovery));
      if(scan){
-      assert.equal(raw([await call(observer.handle,'scan'),await foreign(i,true)]),scan);
+      assert.equal(await rescan(observer.handle,i),scan);
       const changed=snapshot(),obs=JSON.parse(changed.events.at(-2)),end=JSON.parse(changed.events.at(-1));
       obs[13][5]=a;
       changed.events[changed.events.length-2]=raw(obs);
@@ -855,7 +904,8 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const history=meter(readBook,routes[0].description),{add}=history;
    add('reserved',[F,identity,'reserved']);
    const investigation=h.beginRecheck(first,identity);
-   spent=true;consumedRead=raw([F,identity,'reserved']);
+   assert(!flight.length);
+   spent=true;holding=false;consumedRead=raw([F,identity,'reserved']);
    await call(observer.handle,'close');await observer.page.close();
    stable();
    reader=await investigation.open();
@@ -1176,13 +1226,15 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    assert.equal(proof.status,'mix-transition-evidence-verified');
    assert.equal(raw(actual),classification==='prior'?prior:successor);
    assert.equal(hash(actual.registry),proof.registryDigest);
-   const other=await foreign(s.i);
-   const observed=new Map([...digestSet(actual,event[10]),...other.map(([v,x])=>[v,hash(x)])]);
+   const observed=new Map([...digestSet(actual,event[10]),...(await foreign(s.i)).map(([v,x])=>[v,hash(x)])]);
    assert.deepEqual(proof.physicalDigests,[...f.db.keys()].map(v=>[v,observed.get(v)]));
-   assert.deepEqual(await call(s.handle,'scan'),actual);
+   const again=await call(s.handle,'scan');
+   release(again);
+   assert.deepEqual(again,actual);
    await call(s.handle,'check');
    if(accounting){
     await inspection(s,actual,omit,snapshot().frontier,[s.session,s.epoch]);
+    release(actual);
     if(omit)return;
    }
    sessions.set(s.i,s);
@@ -1300,9 +1352,10 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
  }
  // Isolated fixture preparation only. Never exposed to the observer or host.
  async function prepareFault(kind,mutate){
+  assert(kind.length<=longestSetup.length,'unpriced setup note');
   assert(recovery&&pending&&!pending.started&&pending.s.page.isClosed());
   const {prior,successor,terminal}=pending;
-  const owner=pending.s.i;
+  const owner=pending.s.i,databases=()=>nativeFault(ctx,origin,null,catalogImage(baseline));
   const baseline=[JSON.parse(terminal==='abort'?prior:successor),vaults(3-owner).map(v=>[v,f.db.get(v)])];
   const [image,other]=structuredClone(baseline);
   let name,store,key,value=null;
@@ -1334,6 +1387,40 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
    const [,after]=await mutate(null,catalogImage([wanted,other]));
    assert.equal(raw(after),raw(catalogImage([wanted,other])));
    checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash([wanted,other])]);
+   return bytes;
+  }
+  if(kind==='mix-max'){
+   // Both bounds at once, from the independent R7-D review: one row less
+   // in the own vault, then 256 different rows in the store with the
+   // longest name, together with exactly the allowed bytes.
+   const seen=structuredClone(baseline),registry=()=>seen[0].registry,start=size(registry());
+   store=Object.keys(image.registry).sort((a,b)=>b.length-a.length)[0];
+   const own=physical(vaults(owner)[0]),steps=[[own,'vault-record','current',null]];
+   for(let n=0;n<scanRows;n++){const id=String(n).padStart(3,'0');steps.push(['registry',store,'~'+id,id]);}
+   const install=(target,rows)=>{for(const [db,table,key,value] of rows){
+    const list=target[0][db][table];
+    if(value===null)list.splice(list.findIndex(([k])=>k===key),1);else list.push([key,value]);
+   }return target;};
+   const draft=install(structuredClone(baseline),steps),room=scanGrowth-(size(draft[0].registry)-start),last=steps.at(-1);
+   last[3]+='"'.repeat(Math.floor(room/2))+'x'.repeat(room%2);
+   const full=install(structuredClone(baseline),steps),bytes=raw(full);
+   assert.equal(size(full[0].registry)-start,scanGrowth);
+   const state=raw([h.snapshot(),h.ledger()]),db=await databases();
+   // One byte or one row more is refused before the first change.
+   const over=structuredClone(full);over[0].registry[store].at(-1)[1]+='x';
+   assert.throws(()=>h.scanAdmission(raw(baseline),raw(over)),/scan field|unbounded/);
+   const extra=structuredClone(full),tail=extra[0].registry[store];
+   tail.at(-1)[1]=tail.at(-1)[1].slice(0,-60);tail.push(['~zzz','']);
+   assert.throws(()=>h.scanAdmission(raw(baseline),raw(extra)),/scan rows/);
+   assert.deepEqual([raw([h.snapshot(),h.ledger()]),await databases()],[state,db]);
+   h.scanAdmission(raw(baseline),bytes);
+   for(const [db,table,key,value] of steps){
+    await mutate({name:db,store:table,key,value},catalogImage(seen));
+    install(seen,[[db,table,key,value]]);
+   }
+   pending.changed=true;
+   assert.equal(raw(seen),bytes);
+   checks.push(['synthetic setup',kind,terminal,1,hash(baseline),hash(seen)]);
    return bytes;
   }
   if(kind.startsWith('rows-')){

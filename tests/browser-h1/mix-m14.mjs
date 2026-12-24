@@ -10,6 +10,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
 import {createReadStream} from 'node:fs';
+import {getHeapSnapshot} from 'node:v8';
 import {positions} from '../h1/mix-r2.mjs';
 import {capacityLimits,requireCapacity,pendingNativeCases,pendingControls} from '../h1/mix-r3.mjs';
 import {controller,sourcePaths,reexaminationCases} from './mix-native.mjs';
@@ -311,9 +312,9 @@ function mutations(){
  const N='browser-h1/mix-native.mjs',H='h1/mix-transition-host.js';
  const state={prefix:'prefix:prefix??capture(),',catalog:'catalog:raw([genesis,sessions,profiles]),',
   reader:'reader:raw(q?[q.index,q.physical,q.source??null,q.lease??null,q.result??null,q.binding.profile,q.binding.locks]:null),',
-  successor:'successor:raw(successor?[successor.binding.profile,successor.binding.locks,!!successor.inspected]:null),',
+  successor:'successor:raw(successor?[successor.binding.profile,successor.binding.locks,!!successor.inspected,successor.credential]:null),',
   identity:'identity:raw(q?.identity??null),',dispatch:'dispatch:raw(q?.d??null),',subject:'subject:raw(q?.subject??null),',
-  scan:'scan:raw(q?.scan??null),',ticket:'ticket:raw(q?.ticket??null),',events:'events:raw(q?.events??null),',
+  scan:'scan:raw(q?.scan??null),',ticket:'ticket:raw(q?.held??null),',events:'events:raw(q?.events??null),',
   proof:'proof:raw(readProof),',conflict:'conflict:raw(contradiction)};'};
  const stated=Object.entries(state).map(([k,s])=>[H,s,k+":'null'"+(k==='conflict'?'};':',')]);
  const inventory=[['source','source:f.retainedSource(),model',"source:'null',model"],
@@ -328,6 +329,8 @@ function mutations(){
   ['readback','readback:raw(active?.readback??null)',"readback:'null'"],
   ['log','.includes(v)),log,debt','.includes(v)),log:[],debt'],
   ['tickets','tickets:raw(tickets),temporary',"tickets:'[]',temporary"],
+  ['doelbeeld voor dispatch (W-4)','active.after??null:null)','null:null)'],
+  ['scans in de hand (N-6)','flight:raw(flight),\n',"flight:'[]',\n"],
   ['temporary (charge)','temporary:raw(temporary),profile',"temporary:'null',profile"]];
  const slots=[['temporary (tussenbeeld)',"previous:'null',temporary:raw(value)","previous:'null',temporary:'null'"],
   ['debt','draft,debt:raw(debt??null),\n   ledger',"draft,debt:'null',\n   ledger"],
@@ -340,14 +343,20 @@ function mutations(){
   ['vervangen kostenboek (W-2)','replaced??raw([book.binding,empty,empty])','raw([book.binding,empty,empty])'],
   ['previous',"previous:next===before?'null':before}","previous:'null'}"],
   ['capture','actual={capture:length(next),log','actual={capture:4,log']];
- const report='witness?.push({point:{label,mid,attempt:book.attempt,binding:book.binding,capture:next,';
+ const report='tell({label,mid,attempt:book.attempt,binding:book.binding,capture:next,';
  const older='mid?(c=>raw({...c,events:c.events.slice(0,-1)}))(JSON.parse(next)):next';
  const kept='  tickets.push(raw([state,frozen,ticket]));',told='  witness?.push({ticket:[state,frozen,ticket??null]});\n';
- const ticketPoint="h.intermediate('ticket '+state,ticket??frozen);";
- const scanPoint="meter?.intermediate('scan',scan);",scanCost="mid('scan',2,{...allowed,tickets:ticketRows(8),temporary:size(raw(scan))+two}),";
+ const ticketPoint="h.intermediate('ticket '+state,null);";
+ const scanPoint="meter?.intermediate('scan',null);",scanCost="mid('scan',2,{...seen,tickets:ticketRows(8)},comparing),";
  const published="branches.push({id:terminal+'/'+kind,points:[...until,...published]});";
  const bound='JSON.parse(before).frontier,++serial,lease,hash(e[13])',plan="   if(kind==='dispatch'||!open.length)book.plan=null;";
- const gate='if(!live(book).length||waiting){window(';
+ const gate='if(!live(book).length||waiting){window(',report2='  tell({label,window:true';
+ const measured='const log=inventory().log,slots=contents(given),',near="actual[key]>near[key]){",hold="if(holding&&['scan','write'].includes(key))flight.push(value);";
+ const swap="charge('swap',before,before,'null',false,null,replaced);",dispatched="   if(kind==='dispatch'||!open.length)book.plan=null;";
+ const unchecked=[[H,'const fits=coveringBranches(options,actual,current);','const fits=coveringBranches(options,actual,current);if(!fits.length)fits.push(options[0]);'],
+  [H,'staged?actual[key]!==staged.actual[key]:'+near,'false){'],[H,'if(!staged&&own>room){','if(false){'],
+  [H,"for(const key of fields)if(actual[key]>cost[key])failBudget('window '","for(const key of fields)if(false)failBudget('window '"],
+  [H,"assert(measured<=predicted&&delta<=predictedAppend&&rows<=predictedRows,'MIX capacity: underestimated append');",'']];
  return [
   ...inventory.map(([k,a,b])=>['leeg: '+k,[N,a,b]]),
   ...stated.map((r,i)=>['leeg: '+Object.keys(state)[i],r]),
@@ -358,14 +367,14 @@ function mutations(){
   ['ongemeld en ongeprijsd: pending.unproved',[N,'pending.unproved??null','null'],[H,'classification,unproved,subject]));','classification,null,subject]));']],
   ['ongemeld en ongeprijsd: draft',[N,"draft:draft?raw(draft()):'null'","draft:'null'"],[H,'const draft=n=>size(','const draft=n=>6+0*size(']],
   ['ongemeld en ongeprijsd: kostenboek',[H,'book:bookSlot(book),plan',"book:'null',plan"],
-   [H,'p.cost.book=text(null);','p.cost.book=6;'],[H,"cost.book=text(id==='suspended'?null:id);",'cost.book=6;']],
+   [H,'const open=text(null);','const open=6;'],[H,"cost.book=text(id==='suspended'?null:id);",'cost.book=6;']],
   ['getuige: tussenbeeld één gebeurtenis ouder',[H,report,report.replace('capture:next','capture:'+older)]],
   ['getuige: tussenbeelden niet gemeld',[H,report,'if(!mid)'+report]],
   ['getuige: geweigerde overgang niet gemeld',[N,told,"  if(!state.startsWith('rejected-'))"+told.trim()+'\n']],
   ['geweigerde overgang niet bewaard',[N,kept,"  if(!state.startsWith('rejected-'))"+kept.trim()]],
   ['geweigerde overgang niet bewaard en niet gemeld',[N,told+kept,"  if(state.startsWith('rejected-'))return;\n"+told+kept]],
   ['tussenbeeld weg: scan',[H,scanPoint,'']],
-  ['tussenbeeld weg: repeat',[H,"meter?.intermediate('repeat',[scan,repeat]);",'']],
+  ['tussenbeeld weg: repeat',[H,"meter?.intermediate('repeat',repeat);",'']],
   ['tussenbeeld weg: quartet',[N,"h.intermediate('quartet',[events,scan,bytes]);",'']],
   ['tussenbeeld weg: alle ticketbeelden',[N,ticketPoint,'']],
   ['tussenbeeld weg, ook uit de prognose: scan',[H,scanPoint,''],[H,scanCost,'']],
@@ -382,7 +391,7 @@ function mutations(){
   ['verzegelde prognose achteraf gewijzigd',[H,plan,"   if(kind==='dispatch')book.sealed=book.sealed.replace('000','001');\n"+plan]],
   ['zegelcontrole weg en prognose achteraf gewijzigd',[H,plan,"   if(kind==='dispatch')book.sealed=book.sealed.replace('000','001');\n"+plan],
    [H,"assert.equal(hash(b.sealed),b.seal,'MIX capacity: changed forecast');",'']],
-  ['validate: geen grens binnen een verplichting',[H,'actual[key]>near[key]){','false){']],
+  ['validate: geen grens binnen een verplichting',[H,near,'false){'],[H,'if(!staged&&own>room){','if(false){']],
   ['validate: som van de categorieën niet begrensd',[H,'if(sum>book.ceiling[3]){','if(false){']],
   ['validate: niet gemeten tussen twee boekingen',[H,gate,'if(!live(book).length&&!waiting)return;\n  if(waiting){window(']],
   ['validate: niet gemeten terwijl A wacht',[H,gate,'if(waiting)return;\n  if(!live(book).length){window(']],
@@ -390,21 +399,76 @@ function mutations(){
   ['scan: rijgrens weg',[H,"<=scanRows,'MIX capacity: scan rows'","<=1e9,'MIX capacity: scan rows'"]],
   ['scan: labels voor één extra rij geprijsd',[H,'labelBound(actual,foreign,scanRows)','labelBound(actual,foreign,1)']],
   ['prognose: stringlaag van proof ontbreekt',[H,'proof:size(raw(readProof))+three','proof:size(raw(readProof))+two']],
-  ['prognose: stringlaag van scan ontbreekt',[H,'scan:size(raw(scan))+two,ticket','scan:size(raw(scan))+one,ticket']],
+  ['prognose: stringlaag van scan ontbreekt',[H,'scan:size(raw(scan))+two};\n   const passed','scan:size(raw(scan))+one};\n   const passed']],
   ['prognose: één byte te laag per punt',[H,'n+cost[k],fields.length-1);','n+cost[k],fields.length-2);']],
   ['prognose: native regel ontbreekt',[H,'{...both,log:size(written),previous:size(D)}','{...both,log:size(log),previous:size(D)}']],
   ['prognose: objectrij ontbreekt',[H,'vector:[i,e,o+rows,0]','vector:[i,e,o+rows-1,0]']],
   ['prognose: restschuld van A ontbreekt',[H,'  if(debt&&complete){','  if(false){']],
-  ['prognose: unknown zonder native complete',[H,"for(const terminal of ['abort','complete']){\n    const last=","for(const terminal of ['abort']){\n    const last="]],
+  ['prognose: unknown zonder native complete',[H,"for(const terminal of ['abort','complete']){\n    const actual=","for(const terminal of ['abort']){\n    const actual="]],
   ['genesis: geen boeking vooraf (W-3)',[N,' if(accounting)h.genesis(raw(expected(1)));\n','']],
   ['genesis: binding niet gemeten (W-3)',[N,"\n if(accounting)h.meter('binding');",'']],
-  ['V-1: tegenspraakpoort verwijderd',[H,"if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){",'if(false){']]
+  ['V-1: tegenspraakpoort verwijderd',[H,"if(raw(image)===(tx.outcome==='complete'?s.prior:s.successor)){",'if(false){']],
+  // R7-E. Every repaired point, each on its own.
+  ['N-1: vervangen boek blijft aan het nieuwe hangen',[H,swap,swap+'\n  book.trace.old=[replaced];']],
+  ['N-1: vorig boek blijft aan het nieuwe hangen',[H,swap,swap+'\n  book.trace.previous=previous;']],
+  ['N-2: scan pas bewaard gemeld na het ticket, ook in de prognose',[H,'return {prefix:prefix??capture(),','const late=q&&!q.ticket&&q.scan&&String(ticketed).endsWith("consumed");\n  return {prefix:prefix??capture(),'],
+   [H,'scan:raw(q?.scan??null)','scan:raw(late?null:q?.scan??null)'],[H,'  intermediate:(label,slot)=>meter?.intermediate(label,slot),','  intermediate:(label,slot)=>{ticketed=label;return meter?.intermediate(label,slot);},'],
+   [H,'recheck=null,contradiction=null,recheckReader;','recheck=null,contradiction=null,recheckReader,ticketed=null;'],[H,'ticketAt(8,2,seen)','ticketAt(8,2,allowed)']],
+  ['N-3/M1: vensters zonder scans',[H,measured,measured.replace('given)',"label==='answer'?given:{before:'null',current:'null',readback:'null',pending:'null',...given})")]],
+  ['N-3/M11: vensters niet gemeld, behalve bound en de proefnotitie',[H,report2,report2.replace('  tell',"  if((['answer','bound'].includes(label)||raw(slots).includes('transient')))tell")]],
+  ['N-3: antwoorden binnen een verplichting niet gemeld',[H,report2,report2.replace('  tell',"  if((label!=='answer'||raw(slots).includes('transient')))tell")]],
+  ['N-3/M5: 4 kB extra in pending binnen de speling',[H,measured,measured.replace('given)',"label==='answer'&&!staged&&unpackCost(book.near).pending>10000&&inventory().pending==='null'?{pending:raw('x'.repeat(4096)),...given}:given)")]],
+  ['N-4: bronstage mag wachten',[H,'!previous.open&&debt.event[13].length!==19&&','!previous.open&&']],
+  ['N-5: genesis dubbel bewaard',[H,'options.mixedHistory?allocation.handover():','options.mixedHistory?clone(allocation.handover()):'],['h1/mix-evidence-host.js','return {genesis:freeze(original),','return {genesis:original,']],
+  ['N-6: scan wordt niet vastgehouden bij aankomst',[N,hold,"if(holding&&key==='write')flight.push(value);"],[N,"  assert(at>=0,'released twice');\n  flight.splice(at,1);","  if(at>=0)flight.splice(at,1);"]],
+  ['N-6: derde scan na een weigering buiten de meting om',[N,'   assert.deepEqual(await preflight(s),before);\n   fault=null;',"   assert.deepEqual(await invoke(s.handle,'scan'),before);\n   fault=null;"]],
+  ['N-6: extra scan zonder meting, naast de gemeten',[N,'   assert.deepEqual(await preflight(s),before);\n   fault=null;',"   assert.deepEqual(await preflight(s),before);await invoke(s.handle,'scan');\n   fault=null;"]],
+  ['N-6: scans in de hand niet geprijsd',[H,"kind==='dispatch'?again??{flight:inHand([prior,other(prior.registry)])}:undefined",'undefined']],
+  ['N-7/R4: quartet te laag geprijsd, hostcontrole uit',[H,'temporary:size(raw([part.events,scan,bytes]))+two+three},{gap','temporary:4},{gap'],...unchecked],
+  ['N-7: scans in de hand te laag geprijsd, hostcontrole uit',[H,"kind==='dispatch'?again??{flight:inHand([prior,other(prior.registry)])}:undefined",'undefined'],...unchecked],
+  ['N-7: venster te laag geprijsd, hostcontrole uit',[H,'flight:Math.max(scans,resuming(prior.registry),resuming(successor.registry)),checks','flight:emptyHand,checks'],...unchecked],
+  ['W-4: doelbeeld ongemeld en ongeprijsd',[N,'active.after??null:null)','null:null)'],[H,'const aimed={target:size(h1)}','const aimed={}']],
+  ['W-4: doelbeeld niet geprijsd',[H,'const aimed={target:size(h1)}','const aimed={}']],
+  ['N-8/R2: plan tijdelijk 1 MB groter',[H,measured,measured.replace('given)',"label==='answer'&&book.ceiling[3]>6e5?{plan:raw([book.plan,'x'.repeat(1000000)]),...given}:given)")]],
+  ['N-8/R3: plan groeit ter plekke, tot approve',[H,swap,swap+"book.plan[1].push('x'.repeat(100000));"]],
+  ['N-8/R3: idem zonder bevroren plan',[H,'plan[2],plan])Object.freeze(x);','plan[2],plan])void x;'],[H,swap,swap+"book.plan[1].push('x'.repeat(100000));"],
+   [H,"  if(!['swap','genesis'].includes(kind))validate();","  if(!['swap','genesis'].includes(kind))validate();\n  if(kind==='approve'&&book.plan?.[1].at(-1)[0]==='x')book.plan[1].pop();"]],
+  ['N-8: bronaantekening niet geprijsd',[H,'return [size(raw([installed,[...copies,[uuid,copy]],[...observations,[uuid,fact]]]))];','return [];']],
+  ['N-8: notitie over een verlopen goedkeuring één byte te krap',[H,"burned:['stale approval burned',uuid,digest,digest]","burned:['stale approval burne',uuid,digest,digest]"]],
+  ['N-8: notities na een lezing niet geprijsd',[H,'added:[notes.bound,notes.fresh(wide,result)]','added:[]']],
+  ['N-8: attest van de nieuwe eigenaar niet geprijsd',[H,'proof:size(raw(raw([link,part.events,dispatch[8],wide,scan,attest])))','proof:4']],
+  ['nieuwe eigenaar zonder zijn eigen identiteit',[H,'!!successor.inspected,successor.credential]','!!successor.inspected]']],
+  ['M6: extra slot in de gedeelde profielmodule',['../js/core/h1/profile.js',"':unlocked-session')]);","':unlocked-session'),'pwa-core:h1:group:'+p.scopeId+':extra']);"]],
+  ['M7: bron leeg bij de tweede approve',[H,'const given={candidate,',"const second=kind==='approve'&&(nativeMeter.n=(nativeMeter.n??0)+1)===2;\n  const given={...(second?{source:'null'}:{}),candidate,"]],
+  ['M12: binding zonder volgnummer',[H,bound,bound.replace('++serial','(++serial,1)')]],
+  ['R6: boek leeg in het venster',[H,measured,measured.replace('given)',"label==='answer'?given:{book:'null',...given})")]],
+  ['R7: tweede scan weg uit meting en prognose (W-1)',[N,'current:raw(active?.current??null)',"current:'null'"],[H,'current={current:size(h0)}','current={}']]
+ ];
+}
+// The other direction. These versions count a text wherever the review of
+// R7-D found it missing. The host refused its own step then. It must accept
+// now, because the text is already part of the inventory or is gone.
+function fuller(){
+ const N='browser-h1/mix-native.mjs',H='h1/mix-transition-host.js';
+ return [
+  ['E1: scan meetellen na repeat',[H,'recheck=null,contradiction=null,recheckReader;','recheck=null,contradiction=null,recheckReader,kept=null;'],
+   [H,'if(repeat!==q.scan)fail();','if(repeat!==q.scan)fail();kept=q.scan;'],[H,'q.ticket=ticket;q.lease=lease;','q.ticket=ticket;q.lease=lease;kept=null;'],
+   [H,'scan:raw(q?.scan??null)','scan:raw(q?.scan??kept)']],
+  ['E2: alle teksten meetellen die het boek buiten de meting vasthoudt',[H,'replacement:replaced??raw([book.binding,empty,empty]),previous',
+   "replacement:replaced??raw([book.binding,empty,empty,...Object.values(Object.getOwnPropertyDescriptors(book)).map(d=>d.value).filter(x=>typeof x==='function'||typeof x==='string'&&!bookSlot(book).includes(raw(x).slice(1,-1))).map(String)]),previous"]],
+  ['E3: scan tijdens preflight meetellen',[N,'let busy=false,pending,active','let early=null,busy=false,pending,active'],
+   [N,"  const state=await call(s.handle,'scan');\n  try{","  const state=await call(s.handle,'scan');\n  early=state;\n  try{"],[N,'  }finally{release(state);}\n }\n async function step','  }finally{early=null;release(state);}\n }\n async function step'],
+   [N,'flight:raw(flight),\n','flight:raw(!early||flight.includes(early)?flight:[early,...flight]),\n']],
+  ['E4: berekend doelbeeld voor dispatch meetellen',[N,'target:raw(','target:counted=raw('],[N,'let busy=false,pending,active','let counted,busy=false,pending,active'],
+   [N,'flight:raw(flight),\n','flight:raw(active?.after&&active.after!==debt?.after&&counted!==raw(active.after)?[active.after,...flight]:flight),\n']],
+  ['R5: derde scan na een weigering meetellen',[N,'   assert.deepEqual(await preflight(s),before);\n   fault=null;',
+   "   const third=await call(s.handle,'scan');if(!flight.includes(third))temporary=third;await foreign(s.i);await call(s.handle,'check');release(third);temporary=null;\n   assert.deepEqual(third,before);\n   fault=null;"]]
  ];
 }
 async function mutate(){
  // MUTATION selects names, PART splits them.
  const root=new URL('../..',import.meta.url).pathname,select=new RegExp(process.env.MUTATION??''),[part,parts]=(process.env.PART??'0/1').split('/').map(Number);
- const list=[['geen'],...mutations()].filter(([name])=>select.test(name)).filter((_,i)=>i%parts===part);
+ const full=new Set(fuller().map(([name])=>name)),list=[['geen'],...mutations(),...fuller()].filter(([name])=>select.test(name)).filter((_,i)=>i%parts===part);
  assert(list.length,'empty selection');
  const base=await mkdtemp(join(tmpdir(),'m14-mutation-'));
  let bad=0,next=0;
@@ -417,12 +481,13 @@ async function mutate(){
     assert.equal(text.split(from).length,2,name+': source text not unique');
     await writeFile(path,text.replace(from,()=>to));
    }
-   const {code,stdout}=await new Promise(done=>execFile(process.execPath,[join(dir,'tests/browser-h1/mix-m14.mjs'),'--d7'],
-    {maxBuffer:2**31-1,env:{...process.env,D7:process.env.MUTATION_D7??'',D7_FIRST:changes.length?'1':''}},(error,stdout)=>done({code:error?.code??0,stdout})));
+   const {code,stdout}=await new Promise(done=>execFile(process.execPath,['--max-old-space-size=2000',join(dir,'tests/browser-h1/mix-m14.mjs'),'--d7'],
+    {maxBuffer:2**31-1,env:{...process.env,D7:process.env.MUTATION_D7??'',D7_FIRST:changes.length&&!full.has(name)?'1':''}},(error,stdout)=>done({code:error?.code??0,stdout})));
    const results=stdout.split('\n').filter(Boolean).map(JSON.parse).filter(x=>x.name),failed=results.filter(x=>x.failure);
-   const ok=results.length>0&&(changes.length?code!==0&&failed.length>0:code===0&&!failed.length);
+   const broken=changes.length>0&&!full.has(name);
+   const ok=results.length>0&&(broken?code!==0&&failed.length>0:code===0&&!failed.length);
    if(!ok)bad++;
-   emit({mutation:name,verdict:ok?changes.length?'ontdekt':'PASS':'ONOPGEMERKT',proofs:results.length,
+   emit({mutation:name,verdict:ok?broken?'ontdekt':'PASS':broken?'ONOPGEMERKT':'GEWEIGERD',proofs:results.length,
     by:failed.map(x=>x.name),first:failed[0]?.failure.split('\n')[0].slice(0,200)});
    await rm(dir,{recursive:true});
   }
@@ -440,17 +505,27 @@ const cache=new Map();
 // Every mutating request and native terminal on the original databases,
 // from all pages, before the controller receives its own answer.
 function observeDatabase(){
- const seen=new WeakMap();
+ const seen=new WeakMap(),page=crypto.randomUUID();
  function track(tx){
   if(!seen.has(tx)){
    const requests=[],version=tx.mode==='versionchange';
    seen.set(tx,requests);
-   const done=event=>console.log('DB '+JSON.stringify({name:tx.db.name,version,outcome:event.type,
+   const done=event=>(requests.length||version)&&console.log('DB '+JSON.stringify({name:tx.db.name,version,outcome:event.type,
     stores:version?[...tx.db.objectStoreNames]:null,requests}));
    tx.addEventListener('complete',done);tx.addEventListener('abort',done);
   }
   return seen.get(tx);
  }
+ // Every completed read as well, so that a scan cannot stay unmeasured.
+ const open=IDBDatabase.prototype.transaction;
+ IDBDatabase.prototype.transaction=function(...args){
+  const tx=Reflect.apply(open,this,args);
+  // Listen before the page itself does, so that the terminal is reported
+  // before the answer that depends on it.
+  if(tx.mode==='readwrite')track(tx);
+  else tx.addEventListener('complete',()=>console.log('READ '+JSON.stringify({name:tx.db.name,page})));
+  return tx;
+ };
  const create=IDBDatabase.prototype.createObjectStore;
  IDBDatabase.prototype.createObjectStore=function(...args){
   const store=Reflect.apply(create,this,args);
@@ -469,7 +544,8 @@ function observeDatabase(){
 async function context(witness){
  const ctx=await browser.newContext({serviceWorkers:'block'});
  if(witness){
-  ctx.on('console',msg=>{if(msg.text().startsWith('DB '))witness.push({db:JSON.parse(msg.text().slice(3))});});
+  ctx.on('console',msg=>{if(msg.text().startsWith('DB '))witness.push({db:JSON.parse(msg.text().slice(3))});
+   else if(msg.text().startsWith('READ '))witness.push({read:JSON.parse(msg.text().slice(5))});});
   await ctx.addInitScript(observeDatabase);
  }
 
@@ -684,12 +760,8 @@ async function transient(h,a,b,name,pressure){
   step=()=>a.run('stage');
  }
  const db=await h.image();
- if(length==='small'&&at!=='live'){
-  const {committed,stale}=await step();
-  assert(committed||stale);
-  delete pressure.transient;
-  return 'accepted by the bound, refused by the witness';
- }
+ // Every margin follows from named content since R7-E. No such note can
+ // exist here, so the host itself refuses even the smallest one.
  await assert.rejects(step(),/MIX capacity: (retained|window)/);
  assert.equal(seen,1);
  delete pressure.transient;delete pressure.held;
@@ -698,6 +770,39 @@ async function transient(h,a,b,name,pressure){
  await assert.rejects(a.run('stage'));await assert.rejects(b.run('stage'));
  assert.deepEqual([h.state(),await h.image()],[state,db]);
  return 'refused';
+}
+// N-1 and N-5. Look for retained texts in the memory of this process. The
+// host runs without a witness, which would keep every text on purpose. This
+// finds what a closure holds, whether or not it is in the inventory.
+async function retainedTexts(){
+ let json='';
+ for await(const part of getHeapSnapshot())json+=part;
+ const {snapshot:{meta},nodes,strings}=JSON.parse(json),width=meta.node_fields.length;
+ const type=meta.node_fields.indexOf('type'),name=meta.node_fields.indexOf('name');
+ const wanted=meta.node_types[0].indexOf('string'),found={book:0,forecast:0,genesis:0};
+ for(let i=0;i<nodes.length;i+=width){
+  if(nodes[i+type]!==wanted)continue;
+  const text=strings[nodes[i+name]];
+  if(/^\[\["[0-9a-f]{64}","\[\[\[/.test(text))found.book++;
+  if(/^\[\[\["(not-dispatched|bound)",\[\["/.test(text))found.forecast++;
+  if(/^\["pwa-core","h1-mix-fixture-event",1,"[0-9a-f-]{36}",0,null,"genesis"/.test(text))found.genesis++;
+ }
+ return found;
+}
+// N-4. A waiting source stage may not be overtaken. The refusal comes
+// before the booking, so the cost book is still the same.
+async function sourceRefusal(h,a,b){
+ assert((await a.run('stage')).committed);
+ let state,db;
+ h.between(async()=>{
+  state=h.state();db=await h.image();
+  await assert.rejects(a.run('stage-ack'),/missing stale debt/);
+  assert.deepEqual(h.state(),state);
+  throw Error('refused before the booking');
+ });
+ await assert.rejects(b.run('stage'),/refused before the booking/);
+ assert.deepEqual([h.state(),await h.image()],[state,db]);
+ return 'cost book unchanged';
 }
 // V-1. Consumed ticket, no append, open dispatch and a permanent stop.
 async function contradicted(h,abort,db,state){
@@ -769,10 +874,12 @@ async function covered(key){
   const lead=[...pos.prefix.map(x=>[x]),...pos.path.slice(0,pos.at)],target=()=>a.run(...pos.path[pos.at]);
   const run=async(op,...args)=>assert((await op.run(...args)).committed,args[0]);
   const base={key,position:pos.id,browser:browser.version()};
-  const unchanged=async([db,count,events])=>{
+  // For an N/A also the cost book: the refusal must precede the booking.
+  const unchanged=async([db,count,events,book])=>{
    assert.deepEqual(await h.image(),db);
    assert.equal(h.measure(),count);
    if(events!==undefined)assert.equal(h.events().length,events);
+   if(book!==undefined)assert.equal(h.state()[1],book,'cost book changed by a refusal');
   };
   if(branch==='stale'){
    // The own approval is overtaken by a registry step of the other owner.
@@ -786,7 +893,7 @@ async function covered(key){
    for(const args of lead)await run(a,...args);
    const from=[await h.image(),h.measure()];let inner;
    h.between(async()=>{
-    inner=[await h.image(),h.measure(),h.events().length];
+    inner=[await h.image(),h.measure(),h.events().length,h.state()[1]];
     try{await run(b,step);}catch(error){inner.error=error;throw error;}
    });
    if(family==='group'&&phase==='stage'){
@@ -802,7 +909,7 @@ async function covered(key){
    assert.match(inner.error.message,/missing stale debt|overgangsbewijs/);
    await unchanged(inner);
    assert.deepEqual(from[0],inner[0]);
-   return {...base,status:'N/A',reason:'only an approved group stage may be overtaken, refused before allocation: '+inner.error.message.split('\n')[0],checked:'executed refusal, database and ledger unchanged'};
+   return {...base,status:'N/A',reason:'only an approved group stage may be overtaken, refused before allocation: '+inner.error.message.split('\n')[0],checked:'executed refusal, database, events and cost book unchanged'};
   }
   let nested=set==='overtaker';
   if(nested)await run(b,'admission');
@@ -816,13 +923,13 @@ async function covered(key){
     await run(a,'admission');
     let inner;
     h.between(async()=>{
-     inner=[await h.image(),h.measure(),h.events().length];
+     inner=[await h.image(),h.measure(),h.events().length,h.state()[1]];
      try{await a.run('admission');}catch(error){inner.error=error;throw error;}
     });
     await assert.rejects(a.run('stage'));
     assert(inner.error);
     await unchanged(inner);
-    return {...base,status:'N/A',reason:'the suspended stage already needs this admission, a second one is refused: '+inner.error.message.split('\n')[0],checked:'executed refusal, database and ledger unchanged'};
+    return {...base,status:'N/A',reason:'the suspended stage already needs this admission, a second one is refused: '+inner.error.message.split('\n')[0],checked:'executed refusal, database, events and cost book unchanged'};
    }
    await run(group,'admission');
    if(phase==='admission'){nested=true;lead.length=0;}
@@ -915,14 +1022,14 @@ try{
   const coverage=interleavings();
   assert(coverage.includes('stage/registry/stage-ack/stale'));
   emit({coverage});
-  for(const name of (process.env.D7?process.env.D7.split(','):['exact','unknown','conflict-complete','conflict-abort',
+  for(const name of (process.env.D7?process.env.D7.split(','):['exact','released','refuse-source','resume','unknown','conflict-complete','conflict-abort',
    ...['exact','events','objects','bytes','all','record','readback'].map(x=>'late-'+x),'no-allocate','deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
-   ...['foreign','index'].flatMap(field=>['growth','quotes','shrink','replace'].map(op=>'scan-'+field+'-'+op)),'rows-exact','rows-over',
+   ...['foreign','index'].flatMap(field=>['growth','quotes','shrink','replace'].map(op=>'scan-'+field+'-'+op)),'rows-exact','rows-over','mix-max',
    ...['live','idle','wait'].flatMap(at=>[at+'-large',at+'-small']),'live-held'])){
-   const passing=/^(live|idle|wait)-/.test(name),window=/^(idle|wait)-/.test(name);
-   const witness=[],ctx=await context(witness),accounting=[],pressure={};
+   const passing=/^(live|idle|wait)-/.test(name),reported=passing&&name!=='live-held';
+   const witness=name==='released'?null:[],ctx=await context(witness),accounting=[],pressure={};
    try{
-    const h=watched(witness,await controller(ctx,origin,1,false,()=>{},null,accounting,pressure,witness));
+    const native=await controller(ctx,origin,1,false,()=>{},null,accounting,pressure,witness),h=witness?watched(witness,native):native;
     const a=h.operation(1),b=h.operation(2);
     const snapshot=async()=>[...h.state().map(sha),sha(await h.image())];
     const start=await snapshot();
@@ -946,7 +1053,17 @@ try{
     }else{
      await a.run('admission');
      await b.run('admission');
-     if(passing){
+     if(name==='released'){
+      assert((await b.run('stage')).committed);
+      result=await retainedTexts();
+      // One live book, one genesis. No text of a replaced book is left.
+      assert.deepEqual(result,{book:0,forecast:1,genesis:1});
+      emit({name,result,start,end:await snapshot(),dispatches:h.measure()});
+      continue;
+     }
+     if(name==='refuse-source'){
+      result=await sourceRefusal(h,a,b);
+     }else if(passing){
       result=await transient(h,a,b,name,pressure);
      }else if(name==='exact'){
       // D-12(m). Both a plain step and an overtaken one consume every
@@ -959,6 +1076,15 @@ try{
       assert.deepEqual(booked.map(x=>x.step),['stage','stage','stage-ack']);
       result=[consumed(booked[0],'complete'),consumed(booked[2],'complete')];
       assert(result[1].closes===booked[1].binding);
+     }else if(name==='resume'){
+      // The note about the burned approval stays, so the next operation
+      // starts with exactly the bytes that were priced for it.
+      await b.run('stage');
+      h.between(async()=>assert((await b.run('stage-ack')).committed));
+      assert((await a.run('stage')).stale);
+      assert((await a.run('stage')).committed);
+      const [window]=accounting.at(-3).windows.slice(-1),field=evidenceFields.indexOf('checks');
+      result=['checks after a burned approval',window[0],Object.values(window[2])[field]];
      }else if(name.startsWith('conflict-')){
       const abort=name==='conflict-abort',events=h.events().length;
       h.inject(abort?'revoke':'loss');
@@ -1031,7 +1157,7 @@ try{
        await assert.rejects(h.alter(name),/scan rows/);
        assert.deepEqual([h.state(),await h.image()],[state,db]);
       }
-      const changed=(name.startsWith('scan-')||name==='rows-exact')&&await h.alter(name);
+      const changed=(name.startsWith('scan-')||['rows-exact','mix-max'].includes(name))&&await h.alter(name);
       const db=await h.image(),count=h.measure();
       result=await h.resolve();
       assert.equal(result,changed||name==='recheck'?'blocked':name==='abort'?'prior':'successor');
@@ -1068,17 +1194,13 @@ try{
       }
      }
     }
-    if(window&&name.endsWith('-small')){
-     // Too small for the bound of the host. The witness knows the exact
-     // contents and refuses any other.
-     assert.throws(()=>verifyEvidence(witness,h.state()[0]),/evidence checks missing or changed at window/);
-     emit({name,result,start,end:await snapshot(),dispatches:h.measure()});
-     continue;
-    }
-    if(window){
-     // The refused measurement itself reached the witness.
-     assert.throws(()=>verifyEvidence(witness,h.state()[0]),/evidence checks missing or changed/);
-     witness.splice(witness.findLastIndex(x=>x.point),1);
+    if(reported){
+     // The refused measurement itself reached the witness, which knows the
+     // exact contents and refuses any other on its own.
+     assert.throws(()=>verifyEvidence(witness,h.state()[0]),name.startsWith('live')?/evidence checks missing or changed at answer/:/evidence checks missing or changed at window/);
+     const at=witness.findLastIndex(x=>x.point);
+     assert(witness[at-1].answer);
+     witness.splice(at-1,2);
     }
     const evidence=verifyEvidence(witness,h.state()[0]);
     emit({name,result,evidence,checks,start,end:await snapshot(),dispatches:h.measure(),accounting});
