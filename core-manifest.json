@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.12.0",
+  "coreVersion": "1.12.1",
   "releaseStatus": "released",
   "source": {
     "repository": "Gertjun/PWA-Core",
@@ -46,9 +46,9 @@
     "js/core/device-pairing.js": "d3484a2b54b939133a6b8a84dc5492fc8a172dd1b9da9ca458c243b3b18aa199",
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
     "js/core/github.js": "970b1e0b1da88bd93c0ef3a4c3c2aea084403419271f4484a7ffba653e73ecb9",
-    "js/core/indexeddb-app-context.js": "25c53e2d55a5eee1c001121ed519965504e11333d6efddf0bbaee3c37efd4204",
+    "js/core/indexeddb-app-context.js": "929ea94c96c60e3465f24a97bf307acef37960973c3d6609f0973b099fc92c39",
     "js/core/indexeddb-shell-entry.js": "c58096743c0c02e085b5120e776075bb34ff83aa35fbebd7dcd29f750bc87f83",
-    "js/core/indexeddb-shell-host.js": "1027b58a7dc48c721f53e8ee64cfc2f080ca9cb8cfd2ec7be71218e798fb6097",
+    "js/core/indexeddb-shell-host.js": "178c826b291692c952ab2a3fbbdfda208241f7d475eb6940e00da6dfb53f61a2",
     "js/core/indexeddb-update-handoff.js": "5c74bee6e4ba396b889222f861675fc6e68c6aad1aff1d79ed2576b4038bc7af",
     "js/core/indexeddb-vault-session.js": "b39424e4139dca453385002c002a411f564023c44fe1a0d1c7eef54931c6edf7",
     "js/core/indexeddb-vault-storage.js": "c2adb624b89c512e3db496c0b5cd9d4bec35daf852311cd41e775fdc106c71f3",

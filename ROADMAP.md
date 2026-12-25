@@ -3,9 +3,9 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 25 december 2026 · v1.11.0 gepubliceerd, v1.12.0 vrijgegeven voor publicatie
+Bijgewerkt op 25 december 2026 · v1.12.0 gepubliceerd, v1.12.1 vrijgegeven voor publicatie
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #25. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #35. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
@@ -45,3 +45,18 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #22 **Kluizen van vóór Core 1.6.0** — In dezelfde beoordeling genoemd als niet gecontroleerd. Nagaan of zulke kluizen nog voorkomen en, zo ja, het overzetten ervan testen.
 - #23 **GitHub-bestemming wordt leeg na het bestandsvenster** — Uit de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679). Opent de gebruiker op het beginscherm het bestandsvenster voor een back-up, dan zijn daarna eigenaar, repository, branch en pad in het dichtgeklapte GitHub-formulier leeg. "Status opnieuw controleren" zet ze terug. Oorzaak: `beginHold` wist ook de standaardwaarden.
 - #24 **Melding bij een verkeerd bestand in een open kluis** — Uit dezelfde herbeoordeling. De app zegt "De handeling is niet bevestigd" in plaats van dat het geen geldig kluisbestand is. De kluis verandert niet.
+
+### Uit de [beoordeling van PR #95](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8071239441), niet-blokkerend
+Alleen voor apps met `vaultStorageBackend: 'indexedDB'`.
+- #26 **Veld dat bij `change` opslaat** — Start de automatische synchronisatie tijdens een typepauze, dan wordt de halve waarde opgeslagen, bouwt het scherm opnieuw op en gaan de volgende letters verloren. Oplossen vóórdat een app die zo opslaat overgaat op deze opslag. Films slaat invoer niet zo op. Voor Project Tracker is dit nog na te gaan.
+- #27 **"Opnieuw tonen" tijdens een trage, asynchrone `ctx.update()`** — Die klik breekt de wijziging af. De app krijgt wel een fout. Zonder klik rondt de wijziging af.
+- #28 **Gestapelde dialogen** — Ze komen terug in de volgorde van de pagina, niet in de volgorde van openen. Films gebruikt zelf geen dialogen.
+- #29 **Gekozen bestand en echt nieuwe gegevens** — Komen er bij terugkeer echt nieuwe gegevens binnen, dan vervalt een gekozen bestand zonder melding.
+- #30 **Leesactie die al liep** — `getDeviceSettings()` kan nog antwoorden, inclusief token, terwijl de app is afgedekt. In v1.12.0 werd dat geweigerd en het contract zegt "elke leesactie". Code of contract aanpassen.
+- #31 **Opslaan met vertraging** — Slaat een app bijvoorbeeld 500 ms na het typen op, dan wordt dat geweigerd als de gebruiker intussen van venster wisselt. De tekst blijft staan. Volgens contract, maar app-bouwers moeten het weten: opnemen in de uitleg voor apps.
+
+### Uit de [herbeoordeling van PR #95](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8074419266), niet-blokkerend
+Alleen voor apps met `vaultStorageBackend: 'indexedDB'`.
+- #32 **`ctx.readSyncFile()` bouwt het scherm altijd opnieuw op** — Ook zonder nieuwe gegevens, zichtbaar en na een vensterwissel. Zo was het ook in v1.12.0. De contractregel over `render()` klopt hier dus niet. Oplossen vóórdat een app die deze functie gebruikt overgaat op deze opslag. Films gebruikt haar niet; voor Project Tracker is dit nog na te gaan.
+- #33 **Wisselen tijdens het lokaal opslaan van een synchronisatie** — Wisselt de gebruiker precies op dat moment van venster, dan volgt "Opslag is niet bevestigd" en is getypte tekst weg. Gemeten met een proefkluis van 2 MB: 15 van 40 bewust krap getimede wissels. Na "Opslag opnieuw proberen" zijn alle opgeslagen gegevens er nog.
+- #34 **Open importvoorbeeld verdwijnt bij afschermen** — Uit de [laatste herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8076272803). Bij elke vensterwissel en automatische synchronisatie wordt het signaal van `getExternalRequestSignal()` afgebroken, volgens contract. Films wist daarop een geopend JSON- of CSV-importvoorbeeld, met een melding; de gebruiker kiest het bestand dan opnieuw. Oplossen in Films; voor Project Tracker nagaan of een scherm iets aan dit signaal koppelt.

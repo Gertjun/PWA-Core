@@ -1,4 +1,4 @@
-// D34 5b, repair round 1: choosing a file or fetching a token makes the page
+// D34 5b, repair round 1, and D36 (the app view itself): choosing a file or fetching a token makes the page
 // lose focus. Playwright normally pretends that a page always has focus, which
 // hid this fault. Here that is switched off and another tab is brought to the
 // front, so the browser itself sends a real blur and focus.
@@ -24,12 +24,27 @@ const config=mode=>`export const APP=${JSON.stringify({name:'Synthetic focus',ve
  kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,syncDelaySeconds:9999,syncDetails:false,
  defaultOwner:'fixture-only',defaultRepo:'never-real',defaultBranch:'main',defaultDataPath:'vault.json'})};
 APP.validatePayload=d=>d?.schema===1&&Array.isArray(d.items);${modes[mode]}`;
-const app=`export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
+// Same app, but automatic sync follows one second after a change.
+modes.quick=modes.replace+'APP.syncDelaySeconds=1;';
+const app=`const make=(tag,props)=>Object.assign(document.createElement(tag),props);
+function edit(root,ctx){
+ globalThis.log??=[];
+ const change=make('input',{name:'direct'});change.addEventListener('change',()=>{void ctx.update(d=>{d.items.push('direct:'+change.value);}).catch(e=>log.push(e.name));});
+ const choose=make('input',{name:'import',type:'file'});choose.addEventListener('change',async()=>{
+  const chosen=choose.files[0];if(ctx.getExternalRequestSignal().aborted){log.push('refused');return;}
+  const value=await chosen.text();await ctx.update(d=>{d.items.push('import:'+value);});});
+ const dialog=make('dialog',{id:'sheet'});dialog.append(make('input',{name:'inside'}));dialog.addEventListener('close',()=>log.push('closed'));
+ const open=make('button',{type:'button',id:'open-sheet',textContent:'Open'});open.addEventListener('click',()=>dialog.showModal());
+ const space=make('div',{});space.style.height='3000px';
+ root.append(open,dialog,space,make('input',{name:'draft'}),make('textarea',{name:'notes'}),change,choose);
+}
+export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'},{id:'edit',label:'Invoer',icon:'overview'}],
  initialData:()=>({schema:1,items:[]}),migrate:d=>d,merge:(a,b)=>({...a,...b,items:[...new Set([...a.items,...b.items])]}),
- render(root,ctx){globalThis.ctx=ctx;root.textContent='items:'+ctx.data.items.join(',');}};`;
+ render(root,ctx){globalThis.ctx=ctx;globalThis.renders=(globalThis.renders??0)+1;root.textContent='items:'+ctx.data.items.join(',');if(ctx.screen==='edit')edit(root,ctx);}};`;
 const main="import {start} from './core/shell.js';start().then(()=>globalThis.started=true,e=>globalThis.started=String(e));";
 const worker=`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data?.type==='GET_VERSION')(e.ports[0]??e.source).postMessage(e.ports[0]?'1.0.0':{type:'VERSION',version:'1.0.0'});});`;
+let workerSerial=0;
 const server=createServer(async(req,res)=>{
  try{
   const [,mode,...rest]=new URL(req.url,'http://x').pathname.split('/'),path=rest.join('/');
@@ -37,7 +52,7 @@ const server=createServer(async(req,res)=>{
   if(mode==='blank'){type='text/html';body='<!doctype html><title>blank</title>';}
   else if(!modes[mode])return res.writeHead(404).end();
   else if(path===''){type='text/html';body=template;}
-  else if(path==='sw.js')body=worker;
+  else if(path==='sw.js')body=worker+'//'+workerSerial;
   else if(path==='js/config.js')body=config(mode);
   else if(path==='js/app.js')body=app;
   else if(path==='js/main.js')body=main;
@@ -60,6 +75,8 @@ async function backup(page,items,password){
 const file=text=>({name:'kluis-backup.json',mimeType:'application/json',buffer:Buffer.from(text)});
 const form=(page,action)=>page.locator('form[data-action='+action+']');
 const text=page=>page.evaluate(()=>document.body.textContent.replace(/\s+/g,' '));
+// What a person can see: covered app content is in the page, not displayed.
+const seen=page=>page.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));
 const has=(page,value)=>page.waitForFunction(t=>document.body.textContent.includes(t),value).catch(async()=>{
  throw new Error('Not shown: '+value+' | shown: '+(await text(page)).slice(-400));
 });
@@ -74,18 +91,31 @@ const dropDatabase=page=>page.evaluate(p=>new Promise((resolve,reject)=>{
 
 async function profile(mode){
  const context=await browser.newContext({serviceWorkers:'allow',acceptDownloads:true});
- const remote={text:null,sha:'synthetic-1',serial:1};
+ // put: undefined works, 'error' answers 500, 'down' loses the connection,
+ // 'hold' never answers. Fetching keeps working in all of these.
+ const remote={text:null,sha:'synthetic-1',serial:1,put:undefined,gets:0,puts:0};
  await context.exposeFunction('syntheticGithub',(method,url,body)=>{
-  if(method!=='GET'){remote.text=JSON.parse(body).content;remote.sha='synthetic-'+(++remote.serial);return {status:200,json:{content:{sha:remote.sha}}};}
+  if(method!=='GET'){
+   remote.puts++;
+   if(remote.put==='error')return {status:500,json:{message:'synthetic failure'}};
+   if(remote.put==='down')return {status:0};
+   if(remote.put==='hold')return new Promise(()=>{});
+   remote.text=JSON.parse(body).content;remote.sha='synthetic-'+(++remote.serial);return {status:200,json:{content:{sha:remote.sha}}};
+  }
   if(url.endsWith('/never-real'))return {status:200,json:{private:true,default_branch:'main'}};
+  remote.gets++;
   return remote.text===null?{status:404,json:{}}:{status:200,json:{sha:remote.sha,encoding:'base64',content:remote.text}};
  });
  await context.addInitScript(()=>{
   const native=globalThis.fetch;
   globalThis.fetch=async(url,options={})=>{
    if(!String(url).startsWith('https://api.github.com/'))return native(url,options);
+   if(globalThis.githubDown)throw new TypeError('synthetic outage');
    (globalThis.githubTokens??=[]).push(new Headers(options.headers).get('authorization'));
-   const r=await globalThis.syntheticGithub(options.method??'GET',String(url),options.body);
+   // Like a real request, an aborted one stops at once.
+   const stopped=new Promise((_,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('synthetic','AbortError')),{once:true}));
+   const r=await Promise.race([globalThis.syntheticGithub(options.method??'GET',String(url),options.body),stopped]);
+   if(!r.status)throw new TypeError('synthetic outage');
    return new Response(JSON.stringify(r.json),{status:r.status});
   };
   globalThis.focusEvents=[];
@@ -137,7 +167,50 @@ async function create(page,items=[]){
  await submit(page,'create',{password:pw,confirm:pw});await form(page,'open').waitFor();await unlock(page);
  for(const item of items)await page.evaluate(async i=>{await globalThis.ctx.update(d=>{d.items.push(i);});},item);
 }
+async function editing(mode='replace'){
+ const p=await profile(mode);await create(p.page,['private item']);await p.page.evaluate(()=>{globalThis.ctx.go('edit');globalThis.log=[];});return p;
+}
+// Also report the page as hidden; the browser does this itself for a real tab.
+const hide=({page},hidden)=>page.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,value:hidden});document.dispatchEvent(new Event('visibilitychange'));},hidden);
+const connect=({page},autoSync)=>page.evaluate(([autoSync,token])=>globalThis.ctx.setDeviceSettings({autoLockMinutes:0,autoSync,github:{owner:'fixture-only',repo:'never-real',branch:'main',path:'vault.json',token}}),[autoSync,token]);
 const settings=async(page,id)=>{await page.evaluate(i=>globalThis.ctx.openSettings(i),id);};
+// After a sync: type, switch windows, and nothing may be lost.
+const until=async(p,test,what)=>{for(let i=0;i<80;i++){if(test())return;await p.page.waitForTimeout(100);}throw new Error('Never happened: '+what);};
+const visible=page=>page.waitForFunction(()=>document.querySelector('#app-root')?.checkVisibility());
+// Start a sync by returning to the page, or leave it to the automatic sync.
+async function startSync(p,how){
+ if(how==='automatisch'){await connect(p,true);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('nieuw');}));}
+ else{await connect(p,false);await hide(p,true);await away(p);await hide(p,false);}
+}
+async function synced(how){
+ const p=await editing(how==='automatisch'?'quick':'replace');await startSync(p,how);
+ await has(p.page,'Synchronisatie bevestigd.');await visible(p.page);assert.ok(p.remote.puts>0&&p.remote.text);
+ return p;
+}
+const typed=(page,name='draft')=>page.locator('[name='+name+']').evaluate(e=>[e.value,e.selectionStart,e.selectionEnd,document.activeElement===e]);
+async function halfTitle(page,name='draft'){
+ const input=page.locator('[name='+name+']');await input.fill('Half getypte titel');await input.focus();await input.evaluate(e=>e.setSelectionRange(4,9));
+}
+const kept=['Half getypte titel',4,9,true];
+const editingAgain=async page=>{await visible(page);await page.waitForTimeout(300);assert.equal(await page.locator('[name=draft]').count(),1,'screen is gone');};
+// How many copies of the vault data are alive in the page (after a collection).
+async function copies({context,page}){
+ const cdp=await context.newCDPSession(page);
+ try{
+  const {result}=await cdp.send('Runtime.evaluate',{expression:'Object.prototype'});
+  const {objects}=await cdp.send('Runtime.queryObjects',{prototypeObjectId:result.objectId});
+  const counted=await cdp.send('Runtime.callFunctionOn',{objectId:objects.objectId,returnByValue:true,functionDeclaration:"function(){let n=0;for(const o of this){const d=Object.getOwnPropertyDescriptor(o,'items');if(Array.isArray(d?.value)&&d.value.includes('private item'))n++;}return n;}"});
+  return counted.result.value;
+ }finally{await cdp.detach();}
+}
+// The other device of the user adds an item to the vault on GitHub.
+async function elsewhere(p,reorder=false){
+ p.remote.text=await p.page.evaluate(async([text,password,reorder])=>{
+  const {createVault}=await import('/replace/js/core/vault-factory.js'),m=new Map([['x:vault',atob(text)]]);
+  const v=createVault({storagePrefix:'x',kdfIterations:100000,storage:{get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,x),removeItem:k=>m.delete(k)}});
+  await v.unlockWithPassword(password);const d=v.getData();if(reorder)d.items.reverse();else d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
+ },[p.remote.text,pw,reorder]);p.remote.sha='synthetic-other';
+}
 const unfold=(page,action)=>page.locator('details[data-fold='+action+'] summary').click();
 const restoreForms={
  async replace(p){await create(p.page,['local']);await settings(p.page,'backup');await p.page.locator('[data-action=backup-replace]').click();return form(p.page,'replace-backup');},
@@ -229,10 +302,199 @@ const guards={
  async 'open kluis verdwijnt bij blur en komt terug bij focus'(){
   const p=await profile('replace');try{
    await create(p.page,['private item']);await leave(p);
-   assert.ok(!(await text(p.page)).includes('private item'));assert.equal(await p.page.locator('#privacy-cover').isVisible(),true);
+   assert.ok(!(await seen(p.page)).includes('private item'));
+   assert.equal(await p.page.locator('#app-root').isVisible(),false);
+   assert.equal(await p.page.evaluate(()=>{try{return globalThis.ctx.data;}catch(e){return e.name;}}),'IndexedVaultStorageError');
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('x');}).catch(e=>e.name)),'IndexedVaultStorageError');
+   assert.equal(await p.page.locator('#privacy-cover').isVisible(),true);
    await back(p);await has(p.page,'private item');assert.equal(await p.page.locator('#privacy-cover').isVisible(),false);
   }finally{await p.context.close();}
  },
+ ...Object.fromEntries(['ander venster','ander tabblad'].map(kind=>['app: scherm, tekst, cursor en plek blijven staan na '+kind,async()=>{
+  const p=await editing();try{
+   const draft=p.page.locator('[name=draft]');await draft.fill('Half getypte titel');await p.page.locator('[name=notes]').fill('Notitie');
+   await draft.focus();await draft.evaluate(e=>e.setSelectionRange(4,9));const place=await p.page.evaluate(()=>scrollY),renders=await p.page.evaluate(()=>globalThis.renders);assert.ok(place>500);
+   if(kind==='ander tabblad')await hide(p,true);
+   await away(p);if(kind==='ander tabblad')await hide(p,false);await draft.waitFor();await p.page.waitForTimeout(200);
+   assert.deepEqual(await draft.evaluate(e=>[e.value,e.selectionStart,e.selectionEnd,document.activeElement===e]),['Half getypte titel',4,9,true]);
+   assert.equal(await p.page.locator('[name=notes]').inputValue(),'Notitie');
+   assert.equal(await p.page.evaluate(()=>scrollY),place);assert.equal(await p.page.evaluate(()=>globalThis.renders),renders);
+  }finally{await p.context.close();}
+ }])),
+ ...Object.fromEntries(['before','after'].map(order=>['app: importbestand komt aan ('+order+')',async()=>{
+  const p=await editing();try{
+   const [dialog]=await Promise.all([p.page.waitForEvent('filechooser'),p.page.locator('[name=import]').click()]);
+   await leave(p);const set=()=>dialog.setFiles(file('inhoud'));if(order==='before')await set();await p.page.waitForTimeout(100);
+   assert.ok(!(await p.page.evaluate(()=>globalThis.log)).length);await back(p);if(order==='after')await set();
+   await has(p.page,'import:inhoud');await p.page.waitForTimeout(200);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),['private item','import:inhoud']);
+  }finally{await p.context.close();}
+ }])),
+ async 'app: open dialoog met invoer blijft open, zonder sluitmelding'(){
+  const p=await editing();try{
+   await p.page.locator('#open-sheet').click();await p.page.locator('[name=inside]').fill('in dialoog');
+   await away(p,async()=>assert.equal(await p.page.locator('#sheet').isVisible(),false));
+   assert.equal(await p.page.locator('[name=inside]').inputValue(),'in dialoog');assert.equal(await p.page.locator('#sheet').evaluate(d=>d.matches(':modal')),true);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+   await p.page.keyboard.press('Escape');await p.page.waitForFunction(()=>globalThis.log.includes('closed'));
+  }finally{await p.context.close();}
+ },
+ async 'app: wijziging vlak voor vertrek wordt opgeslagen'(){
+  const p=await editing();try{
+   await p.page.locator('[name=direct]').click();await p.page.keyboard.type('net op tijd');await away(p);
+   await has(p.page,'direct:net op tijd');assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');
+   await p.load();await unlock(p.page);await shown(p.page,['private item','direct:net op tijd']);
+  }finally{await p.context.close();}
+ },
+ ...Object.fromEntries(['automatisch vergrendelen','pagina verlaten'].map(kind=>['app: '+kind+' wist scherm en invoer',async()=>{
+  const p=await editing();try{
+   await p.page.locator('[name=draft]').fill('geheime invoer');await p.page.evaluate(()=>{globalThis.old=document.querySelector('[name=draft]');});
+   if(kind[0]==='a')await p.page.evaluate(()=>globalThis.ctx.setDeviceSettings({autoLockMinutes:0.03}));
+   await leave(p);if(kind[0]==='a')await p.page.waitForTimeout(2800);else await p.page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+   assert.ok(!(await text(p.page)).includes('private item'));assert.equal(await p.page.locator('[name=draft]').count(),0);
+   assert.equal(await p.page.evaluate(()=>old.isConnected),false);
+   if(kind[0]!=='a')await p.page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+   await back(p);if(kind[0]==='a'){await has(p.page,'Kluis vergrendeld.');}
+   else await has(p.page,'private item');
+   assert.equal(await p.page.locator('[name=draft]').count(),0);
+  }finally{await p.context.close();}
+ }])),
+ async 'app: synchroniseren bij terugkeer behoudt scherm en tekst'(){
+  const p=await editing();try{
+   await connect(p,false);await p.page.locator('[name=draft]').fill('Half getypt');
+   await hide(p,true);await away(p);await hide(p,false);
+   await p.page.waitForFunction(()=>globalThis.githubTokens?.length>0&&document.querySelector('#app-root')?.checkVisibility());await p.page.waitForTimeout(300);
+   assert.ok(p.remote.text);assert.equal(await p.page.locator('[name=draft]').inputValue(),'Half getypt');
+  }finally{await p.context.close();}
+ },
+ async 'app: nieuwe gegevens van een ander apparaat verschijnen op hetzelfde scherm'(){
+  const p=await editing();try{
+   await connect(p,false);await hide(p,true);await away(p);await hide(p,false);await p.page.waitForFunction(()=>document.querySelector('#app-root')?.checkVisibility()&&globalThis.githubTokens);
+   for(let i=0;i<40&&!p.remote.text;i++)await p.page.waitForTimeout(100);
+   p.remote.text=await p.page.evaluate(async([text,password])=>{
+    const {createVault}=await import('/replace/js/core/vault-factory.js'),m=new Map([['x:vault',atob(text)]]);
+    const v=createVault({storagePrefix:'x',kdfIterations:100000,storage:{get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,x),removeItem:k=>m.delete(k)}});
+    await v.unlockWithPassword(password);const d=v.getData();d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
+   },[p.remote.text,pw]);p.remote.sha='synthetic-other';
+   await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('hier');}));
+   await hide(p,true);await away(p);await hide(p,false);await has(p.page,'elders');
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');assert.deepEqual(await p.page.evaluate(()=>[...globalThis.ctx.data.items].sort()),['elders','hier','private item']);
+  }finally{await p.context.close();}
+ },
+ async 'app: mislukte synchronisatie bij terugkeer kost geen tekst, ook niet met een open dialoog'(){
+  const p=await editing();try{
+   await connect(p,false);await p.page.locator('#open-sheet').click();await p.page.locator('[name=inside]').fill('Half getypt');
+   await p.page.evaluate(()=>{globalThis.githubDown=true;});await hide(p,true);await away(p);await hide(p,false);
+   await p.page.locator('[data-action=reveal]').click();await p.page.locator('#sheet').waitFor();
+   assert.equal(await p.page.locator('[name=inside]').inputValue(),'Half getypt');
+  }finally{await p.context.close();}
+ },
+ async 'app: automatische synchronisatie wacht tijdens typen en behoudt de tekst'(){
+  const p=await editing('quick');try{
+   await connect(p,true);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('nieuw');}));
+   const draft=p.page.locator('[name=draft]');await draft.click();
+   for(let i=0;i<8;i++){await p.page.keyboard.type('a');await p.page.waitForTimeout(300);}
+   assert.equal(p.remote.text,null,'sync interrupted typing');assert.equal(await draft.inputValue(),'aaaaaaaa');
+   for(let i=0;i<40&&!p.remote.text;i++)await p.page.waitForTimeout(100);
+   assert.ok(p.remote.text,'sync never followed');await draft.waitFor();await p.page.waitForTimeout(300);
+   assert.deepEqual(await draft.evaluate(e=>[e.value,document.activeElement===e]),['aaaaaaaa',true]);
+  }finally{await p.context.close();}
+ },
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>[['draft','tekst en cursor'],['inside','tekst en cursor in een open dialoog']].map(([name,what])=>['na synchronisatie ('+how+'): '+what+' blijven bij een vensterwissel',async()=>{
+  const p=await synced(how);try{
+   for(let i=0;i<2;i++){
+    if(name==='inside'&&!i)await p.page.locator('#open-sheet').click();
+    await halfTitle(p.page,name);const {renders,gets}={renders:await p.page.evaluate(()=>globalThis.renders),gets:p.remote.gets};
+    await away(p,async()=>assert.equal(await p.page.locator('#app-root').isVisible(),false));await editingAgain(p.page);
+    assert.deepEqual(await typed(p.page,name),kept);assert.equal(await p.page.evaluate(()=>globalThis.renders),renders);assert.equal(p.remote.gets,gets);
+    if(name==='inside')assert.equal(await p.page.locator('#sheet').evaluate(d=>d.matches(':modal')),true);
+   }
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>['before','after'].map(order=>['na synchronisatie ('+how+'): gekozen bestand komt precies één keer aan (keuze '+(order==='before'?'vóór':'ná')+' focus)',async()=>{
+  const p=await synced(how);try{
+   const items=await p.page.evaluate(()=>globalThis.ctx.data.items);
+   const [dialog]=await Promise.all([p.page.waitForEvent('filechooser'),p.page.locator('[name=import]').click()]);
+   await leave(p);const set=()=>dialog.setFiles(file('inhoud'));if(order==='before')await set();await p.page.waitForTimeout(100);
+   await back(p);if(order==='after')await set();
+   await has(p.page,'import:inhoud');await p.page.waitForTimeout(300);await visible(p.page);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),[...items,'import:inhoud']);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>[['error','fout 500'],['down','netwerk weg']].map(([put,what])=>['ophalen lukt, versturen mislukt ('+what+', '+how+'): tekst blijft',async()=>{
+  const p=await editing(how==='automatisch'?'quick':'replace');try{
+   p.remote.put=put;
+   if(how==='automatisch'){await startSync(p,how);await halfTitle(p.page);}else{await halfTitle(p.page);await startSync(p,how);}
+   await has(p.page,'Synchronisatie of statuscontrole niet bevestigd.');assert.ok(p.remote.gets>0&&p.remote.puts>0);assert.equal(p.remote.text,null);
+   await p.page.locator('[data-action=reveal]').click();await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   await away(p);await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   // The next sync does succeed; still nothing new for this screen.
+   p.remote.put=undefined;await hide(p,true);await away(p);await hide(p,false);await has(p.page,'Synchronisatie bevestigd.');
+   await editingAgain(p.page);assert.ok(p.remote.text);assert.deepEqual(await typed(p.page),kept);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].map(how=>['opnieuw wisselen tijdens het versturen ('+how+'): tekst blijft',async()=>{
+  const p=await editing(how==='automatisch'?'quick':'replace');try{
+   p.remote.put='hold';
+   if(how==='automatisch'){await startSync(p,how);await halfTitle(p.page);}else{await halfTitle(p.page);await startSync(p,how);}
+   await until(p,()=>p.remote.puts>0,'upload');assert.equal(await p.page.locator('#app-root').isVisible(),false);
+   await away(p);await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   if(how==='automatisch'){ // the interrupted sync still follows
+    p.remote.put=undefined;await has(p.page,'Synchronisatie bevestigd.');assert.ok(p.remote.text);
+    await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   }
+  }finally{await p.context.close();}
+ }])),
+ ...Object.fromEntries([['error','versturen mislukt'],['hold','wisselen tijdens het versturen']].map(([put,what])=>['echt nieuwe gegevens, '+what+': ze verschijnen wel',async()=>{
+  const p=await synced('bij terugkeer');try{
+   await elsewhere(p);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('hier');}));
+   const puts=p.remote.puts;p.remote.put=put;await hide(p,true);await away(p);await hide(p,false);
+   await until(p,()=>p.remote.puts>puts,'upload');
+   if(put==='hold')await away(p);
+   else{await has(p.page,'Synchronisatie of statuscontrole niet bevestigd.');await p.page.locator('[data-action=reveal]').click();}
+   await editingAgain(p.page);assert.ok((await seen(p.page)).includes('elders'));
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');assert.deepEqual(await p.page.evaluate(()=>[...globalThis.ctx.data.items].sort()),['elders','hier','private item']);
+  }finally{await p.context.close();}
+ }])),
+ // Order can have a meaning for an app. The shell does not decide that it has not.
+ async 'alleen de volgorde gewijzigd op een ander apparaat: het scherm toont de nieuwe volgorde'(){
+  const p=await synced('automatisch');try{
+   await connect(p,false);await elsewhere(p,true);
+   await p.page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+40000;}); // long enough ago to sync without a local change
+   await hide(p,true);await away(p);await hide(p,false);
+   await has(p.page,'items:nieuw,private item');await editingAgain(p.page);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),['nieuw','private item']);
+  }finally{await p.context.close();}
+ },
+ // The shell keeps a copy of the shown data during a sync. It must go with the view.
+ ...Object.fromEntries(['vergrendelen','pagina verlaten','app-update','opslagfout'].map(kind=>['bewaarde gegevens en scherm verdwijnen bij '+kind+' tijdens de synchronisatie',async()=>{
+  const p=await editing();try{
+   await halfTitle(p.page);await p.page.evaluate(()=>{globalThis.old=document.querySelector('[name=draft]');});
+   const before=await copies(p);assert.ok(before>0);
+   if(kind==='opslagfout')await p.page.evaluate(()=>{ // once the upload is due, the browser refuses to store
+    const put=IDBObjectStore.prototype.put,native=globalThis.fetch;let full=false;
+    globalThis.fetch=async(...a)=>{const r=await native(...a);full=true;return r;};
+    IDBObjectStore.prototype.put=function(...a){if(full)throw new DOMException('synthetic','QuotaExceededError');return put.apply(this,a);};});
+   p.remote.put='hold';await startSync(p,'bij terugkeer');
+   if(kind==='opslagfout')await has(p.page,'Opslag');
+   else{
+    await until(p,()=>p.remote.puts>0,'upload');await p.page.waitForTimeout(200);
+    assert.ok(await copies(p)>before,'the probe does not see the kept copy');assert.equal(await p.page.evaluate(()=>old.isConnected),true);
+    if(kind==='vergrendelen')await p.page.locator('[data-action=lock]').first().click();
+    else if(kind==='app-update'){ // a real update: another worker takes over
+     workerSerial++;await p.page.evaluate(()=>new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});void navigator.serviceWorker.getRegistration().then(r=>r.update());}));
+    }
+    else await p.page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+   }
+   await p.page.waitForTimeout(500);
+   assert.deepEqual(await p.page.evaluate(()=>[old.isConnected,document.querySelectorAll('[name=draft]').length]),[false,0]);
+   const after=await copies(p);
+   // An unlocked session has its own data; nothing else may be left.
+   assert.equal(after,kind==='vergrendelen'||kind==='app-update'?0:1,'kept copy is still there');
+  }finally{await p.context.close();}
+ }])),
  async 'wachtend formulier: afgedekt, geen kluisgegevens, wachtwoord gemaskeerd, versturen doet niets'(){
   const p=await profile('replace');try{
    const content=await backup(p.other,['from backup'],pw2),f=await restoreForms.replace(p),before=await record(p.page);
@@ -324,7 +586,9 @@ const guards={
 };
 
 let failed=0;
+const only=process.env.FOCUS_ONLY; // run only the probes with this text in their name
 const run=async(name,probe)=>{
+ if(only&&!name.includes(only))return;
  try{await probe();console.log('PASS: '+name);}catch(error){failed++;console.log('FAIL: '+name+' | '+String(error.message).split('\n')[0].slice(0,300));}
 };
 try{

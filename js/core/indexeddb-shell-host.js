@@ -153,6 +153,16 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   const passwordControls=new WeakMap();
   const holdable=new WeakMap(); // offer -> its forms that may wait for the user
   let hold=null;
+  let view=null,parked=null,shownRevision=null; // the shown app view, and the one that waits
+  // Compare what the app shows; the sync administration is not part of that.
+  function sameAppData(left,right,top=true){
+    if(Object.is(left,right))return true;
+    if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+    const keys=value=>Object.keys(value).filter(key=>!top||key!=='__pwaSync');
+    const names=keys(left);
+    return names.length===keys(right).length&&names.every(key=>Object.hasOwn(right,key)&&sameAppData(left[key],right[key],false));
+  }
+  const quietClose=new WeakSet(); // dialogs that the shell closed for a while
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -187,6 +197,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     autoTimer=setTimeout(()=>{
       autoTimer=null;
       if(!valid())return;
+      // Syncing hides the view for a moment. Do not do that while typing.
+      if(isTyping()){scheduleAutoSync(current);return;}
       // Do not revoke a context with queued work. Await the existing chain,
       // then recheck its identity, generation and quiescence synchronously.
       void context.drain().then(()=>{
@@ -220,8 +232,14 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function resumeForeground(){
     const captured=resumeSyncOffer;
     if(heldForms()){resumeSyncOffer=null;return;}
+    if(captured)captured.returned=true;
+    if(parked&&!parked.owner.isIdle()){
+      // Let the change that was already under way finish first.
+      const waiting=parked;
+      void waiting.owner.drain().then(()=>{if(parked===waiting&&canShow())resumeForeground();});
+      return;
+    }
     if(!captured){void reveal();return;}
-    captured.returned=true;
     if(captured.running||busy||!canShow()||!enforceIdle())return;
     if(session!==captured.session||closing||updateHandoff||updateRequired||policyUnconfirmed){
       resumeSyncOffer=null;return;
@@ -338,7 +356,72 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const drain=previous.drain();draining.add(drain);
     void drain.then(()=>draining.delete(drain));
   }
+  function isTyping(){
+    const control=document.activeElement;
+    return privateRoot.contains(control)&&control.matches('input,textarea,select,[contenteditable]')&&
+      !!idlePolicy&&Date.now()-idlePolicy.wall<syncDelayMs;
+  }
+  // Another window, a file dialog or a sync only covers the app view. The
+  // screen and unsaved input stay in the page, not displayed and without any
+  // access to the vault. Locking, pagehide, an update, a storage fault and
+  // every other shell action still remove them through hidePrivate().
+  function park(){
+    if(!view||view.owner!==owner||!owner||covered||privateRoot.hidden||busy||closing||lockRequest||settingsOffer||
+      updateHandoff||updateRequired||externalUpdate||pageSuspended)return false;
+    const status=session.getStorageStatus();
+    if(status.closed||status.pending||status.blocked)return false;
+    const focused=privateRoot.contains(document.activeElement)?document.activeElement:null;
+    let selection=null;
+    try{if(typeof focused?.selectionStart==='number')selection=[focused.selectionStart,focused.selectionEnd,focused.selectionDirection];}catch{/* Not a text control. */}
+    parked={...view,revision:shownRevision,shown:null,events:[],focused,selection,autoSync:autoTimer!==null,
+      page:[window.scrollX,window.scrollY],
+      scrolled:[...privateRoot.querySelectorAll('*')].filter(node=>node.scrollTop||node.scrollLeft).map(node=>[node,node.scrollLeft,node.scrollTop]),
+      dialogs:[...privateRoot.querySelectorAll('dialog[open]')].filter(dialog=>dialog.matches(':modal'))};
+    refreshVisibleSync=null;reconnectOffer=null;cancelAutoSync();
+    covered=true;owner=null;
+    if(!parked.owner.isIdle()){
+      const drain=parked.owner.drain();draining.add(drain);void drain.then(()=>draining.delete(drain));
+    }
+    parked.owner.pause();
+    // An open modal dialog would block the shell's own controls.
+    for(const dialog of parked.dialogs){quietClose.add(dialog);dialog.close();}
+    privateRoot.hidden=true;notice.textContent='';
+    return true;
+  }
+  function unpark(){
+    const previous=parked;
+    if(!previous||previous.session!==session)return false;
+    parked=null;covered=false;owner=previous.owner;
+    try{
+      owner.activate();
+      // Only news for the app replaces its view, including unsaved input.
+      const revision=session.getDataRevision(),changed=revision!==previous.revision&&!sameAppData(previous.shown,session.getData());
+      if(changed)previous.render();else shownRevision=revision;
+      if(owner!==previous.owner||covered)return true; // rendering failed and is reported
+      privateRoot.hidden=false;refreshVisibleSync=previous.refresh;previous.refresh();showSessionControls();
+      for(const dialog of previous.dialogs)if(privateRoot.contains(dialog)&&!dialog.open)dialog.showModal();
+      for(const [node,left,top] of previous.scrolled){node.scrollLeft=left;node.scrollTop=top;}
+      window.scrollTo(...previous.page);
+      if(previous.focused&&privateRoot.contains(previous.focused)){
+        previous.focused.focus({preventScroll:true});
+        if(previous.selection)try{previous.focused.setSelectionRange(...previous.selection);}catch{/* Keep the focus only. */}
+      }
+      if(changed||previous.autoSync)scheduleAutoSync(session);
+      // The file was chosen while the app had no access; tell it now.
+      for(const [node,type] of previous.events)if(owner===previous.owner&&privateRoot.contains(node))node.dispatchEvent(new Event(type,{bubbles:true}));
+    }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
+    return true;
+  }
+  const deferControl=event=>{
+    if(!parked)return;
+    event.stopImmediatePropagation();
+    if(!parked.events.some(([node,type])=>node===event.target&&type===event.type))parked.events.push([event.target,event.type]);
+  };
+  for(const type of ['input','change'])privateRoot.addEventListener(type,deferControl,true);
+  privateRoot.addEventListener('close',event=>{if(quietClose.delete(event.target))event.stopImmediatePropagation();},true);
   function hidePrivate(){
+    if(parked){owner??=parked.owner;parked.shown=null;parked=null;}
+    view=null;
     refreshVisibleSync=null;reconnectOffer=null;cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
     if(restorePrepared){
       restorePrepared.session.cancelRestorePreview(restorePrepared.preview);
@@ -1198,7 +1281,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(!syncOptions||!session||busy||closing||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     const current=session,status=current.getStorageStatus();
     if(status.closed||status.pending||status.blocked)return;
-    busy=true;binding?.hide();hidePrivate();
+    binding?.hide();if(!parked)hidePrivate();
+    busy=true;
     const controller=new AbortController();attempt=controller;
     if(run)syncAttempt=controller;
     showSessionControls(run?'Synchronisatie wordt uitgevoerd.':'Synchronisatiestatus controleren.');
@@ -1218,6 +1302,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         due=meta.dirty||age<0||age>30000;
       }
       if(run&&due&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
+        // A sync writes a new revision even without news, and it can fail or
+        // be interrupted after that. Keep what the waiting view shows, so
+        // unpark() can compare; hidePrivate() discards it with the view.
+        if(parked&&parked.revision===current.getDataRevision())parked.shown=current.getData();
         await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
         if(live())syncFailed=false;
       }
@@ -1227,12 +1315,15 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       observation={revision:meta.durableRevision,mutationEpoch,status:describeSync({configured,online:navigator.onLine,meta,storage:current.getStorageStatus()})};
     }catch(error){
       failed=true;if(run&&session===current&&!controller.signal.aborted)syncFailed=true;
-      if(error?.name==='UpdateRequiredError')updateRequired=true;
+      if(error?.name==='UpdateRequiredError'){updateRequired=true;hidePrivate();}
       if(live())message=updateRequired?'Synchronisatie vereist een nieuwere appversie.':
         'Synchronisatie of statuscontrole niet bevestigd. Controleer de verbinding en opslag.';
     }finally{
       if(attempt===controller)attempt=null;
       if(syncAttempt===controller)syncAttempt=null;
+      if(run&&controller.signal.aborted&&parked)parked.autoSync=true; // an interrupted sync may follow later
+      const storage=current.getStorageStatus();
+      if(session===current&&(storage.pending||storage.blocked))hidePrivate(); // a storage fault does not keep the view
       finishBusy();
       if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');
     }
@@ -1265,12 +1356,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function setCovered(value){
     if(value){
       // The private view is already gone while one of these forms is open.
-      if(covered&&heldForms())return;
-      hidePrivate();
+      if(covered&&(heldForms()||parked&&!pageSuspended))return;
+      if(!park())hidePrivate();
       if(session)showSessionControls(closing?'De kluis blijft afgeschermd.':'Kluis afgeschermd.');
       return;
     }
     if(!session||closing||updateRequired||policyUnconfirmed||!canShow())throw new Error('Geen actuele sessie.');
+    if(unpark())return;
     // First retire the old app capability. Render while the DOM is hidden.
     // The gate has already confirmed the durable revision.
     hidePrivate();covered=false;
@@ -1467,6 +1559,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(!active())return;
       try{
         let result;
+        shownRevision=current.getDataRevision();
         refreshHeaderStatus();
         if(settingsOpen){
           if(onboardingNotice)onboardingNotice.hidden=true;
@@ -1555,6 +1648,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       }
       renderCurrent();
       if(owner?.ctx!==context||!canAccess())return;
+      view={session:current,owner,render:renderCurrent,refresh:refreshHeaderStatus};
       privateRoot.hidden=false;refreshVisibleSync=refreshHeaderStatus;notice.textContent='';showSessionControls();
       requestPersistentStorage(active);void offerPasskey();
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
@@ -1567,7 +1661,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     session=opened;resumeSyncOffer=null;autoEnabled=false;syncConfigured=false;syncFailed=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
       canReveal:()=>session===opened&&!resumeSyncOffer&&!heldForms()&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
-      onResume:syncLifecycle?resumeForeground:undefined,
+      onResume:resumeForeground,
       abortRequests:()=>retireContext(),onError:fail});
   }
   function lock(){
@@ -1614,7 +1708,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     else{hidePrivate();idleMessage();}
   }
   async function prepareUpdate(){
-    if(updateHandoff||busy||lockRequest||!canShow()||(owner&&!owner.isIdle()))return false;
+    if(updateHandoff||busy||lockRequest||!canShow()||(owner&&!owner.isIdle())||(parked&&!parked.owner.isIdle()))return false;
     const status=session?.getStorageStatus();
     if(status&&(status.busy||status.pending||status.blocked))return false;
     updateHandoff=true;

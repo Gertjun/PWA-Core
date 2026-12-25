@@ -523,7 +523,8 @@ try{
   assert.equal(JSON.parse((await readRecord(syncPage)).snapshot.sync).dirty,true);
   await migrationContext.setOffline(false);
   await syncPage.waitForFunction(()=>globalThis.syncFixture.arrived&&!!globalThis.syncFixture.release);
-  assert.equal(await syncPage.locator('#app-root').count(),0);
+  assert.equal(await syncPage.locator('#app-root').isVisible(),false);
+  assert.equal(await syncPage.evaluate(()=>{try{return globalThis.retiredSyncContext.data;}catch(error){return error.name;}}),'IndexedVaultStorageError');
   const uncertain=await readRecord(syncPage);
   assert.equal(JSON.parse(uncertain.snapshot.sync).dirty,true);
   assert.deepEqual(await counts(),{gets:2,puts:2,errors:0,confirmedBeforePut:2});
@@ -534,7 +535,7 @@ try{
   await syncPage.waitForFunction(()=>globalThis.syncFixture.signal.aborted);
   await syncPage.evaluate(()=>globalThis.syncFixture.release());
   await syncPage.locator('[data-action=reveal]').waitFor();
-  assert.equal(await syncPage.locator('#app-root').count(),0);
+  assert.equal(await syncPage.locator('#app-root').isVisible(),false);
   assert.equal(await syncPage.evaluate(()=>document.body.textContent.includes('Synchronisatie bevestigd.')),false);
   assert.deepEqual(await readRecord(syncPage),uncertain);
   assert.equal(await syncPage.evaluate(()=>{try{void globalThis.retiredSyncContext.data;return false;}catch(e){return e.code==='SESSION_REQUIRED';}}),true);
