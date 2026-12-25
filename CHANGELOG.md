@@ -1,6 +1,8 @@
 # Changelog – PWA-Core
 
-## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
+## 1.12.0 – 25 december 2026
+
+- Uitgegeven zonder proeven op iPhone en Windows-pc, op besluit van de opdrachtgever ([D35](DECISIONS.md)).
 
 - D34: opslag voor één kluis losgemaakt van H1 (PR #83).
 - D34 5a: `vault-factory.js` weigert met `VaultMovedError` elke schrijfactie zodra de kluis in de nieuwe opslag staat. Voor gewone kluizen verandert er niets.

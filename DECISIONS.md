@@ -232,3 +232,13 @@ Dit besluit vervangt van D33 (9 december 2026) alleen de bepaling "geen deelrout
 6. Deze eisen liggen vooraf vast, met maximaal twee herstelronden. Daarna kiest Geert: accepteren, vereenvoudigen of stoppen. Bij schade voor gebruikers geldt geen maximum en blijft uitgave geblokkeerd. Schade telt als de beoordelaar een concreet, herhaalbaar scenario laat zien waarin een gebruiker gegevens of toegang verliest, of gegevens uitlekken.
 7. Alleen gevolgen voor gebruikers blokkeren, of een proef die zo'n fout aantoonbaar mist. Iemand anders dan de bouwer bepaalt het risico.
 8. Merge, release en ingebruikname vragen elk apart akkoord van Geert.
+
+### D35 – Uitgave v1.12.0 zonder apparaatproef (25 december 2026)
+Bron: Geert, in het gesprek van 25 december 2026 na de [positieve herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) van `3c61d7fea82f513576628d49963e9844998460fe`.
+
+1. D34 punt 5f (proeven op iPhone en Windows-pc) vervalt als eis vóór uitgave. De proeven zijn niet uitgevoerd. Geert accepteert het risico dat er in een echte app iets stukgaat; problemen worden dan hersteld.
+2. De apps gaan één voor één over: eerst Films, daarna Project Tracker, pas als Films goed loopt. De andere apps blijven op hun huidige opslag.
+3. Vlak vóór het overzetten van een app maakt de gebruiker een versleutelde back-up en controleert hij dat het bestand er staat. Terug naar een oudere appversie kan alleen via een back-up of GitHub.
+4. Geert geeft akkoord voor de merge van [PR #94](https://github.com/Gertjun/PWA-Core/pull/94) en de uitgave van v1.12.0. Ingebruikname in een app vraagt per app apart akkoord.
+
+De overige punten van D34 blijven gelden.

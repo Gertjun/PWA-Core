@@ -1,5 +1,9 @@
 # Apparaatproef opslag voor één kluis (D34, punt 5f)
 
+> **Niet meer verplicht vóór uitgave** ([D35](../DECISIONS.md), 25 december 2026). De proeven zijn niet uitgevoerd.
+>
+> **Let op:** voer deze proef nooit uit op `gertjun.github.io`. De echte apps delen dat adres, en stap 8 en 12 (websitegegevens wissen) kunnen ook hun kluizen wissen. Gebruik een testapp op een eigen adres.
+
 Voor de opdrachtgever. Doe de proef pas na een positieve onafhankelijke eindbeoordeling (5e), in een testversie van de app met verzonnen gegevens. Gebruik nooit je echte kluis. Reken op ongeveer een kwartier per apparaat.
 
 Begin op beide apparaten met de testapp in de **oude** versie: maak een kluis, zet er drie dingen in, koppel een lege testrepository en maak een back-up.

@@ -3,9 +3,9 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 25 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
+Bijgewerkt op 25 december 2026 · v1.11.0 gepubliceerd, v1.12.0 vrijgegeven voor publicatie
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #23. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #25. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
@@ -40,6 +40,8 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); technisch geaccepteerd op e297fdc95594d572e005e4bf913b085fd3b75386; definitieve releasekandidaat en eind-CI inclusief releasevalidator; aparte merge/tag/publicatieautorisatie vereist. Fysieke platform- en app-integratieproeven open.
 
 ## Grote kluisopslag
-- #20 **D33 / D34, opslag voor één kluis** — [dossier](docs/INDEXEDDB-VAULT-STORAGE.md). Films is de eerste app, daarna Project Tracker. Gebouwd en getest in [PR #94](https://github.com/Gertjun/PWA-Core/pull/94): [D34](DECISIONS.md) punt 5a t/m 5d en de normale start. Nog te doen vóór uitgave: (e) herbeoordeling na herstelronde 1, niet door de bouwer; (f) [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md). H1 staat stil in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83).
+- #20 **D33 / D34, opslag voor één kluis** — [dossier](docs/INDEXEDDB-VAULT-STORAGE.md). Films is de eerste app, daarna Project Tracker. Gebouwd en getest in [PR #94](https://github.com/Gertjun/PWA-Core/pull/94): [D34](DECISIONS.md) punt 5a t/m 5d en de normale start. Punt 5e: [GO](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679). Punt 5f vervalt vóór uitgave ([D35](DECISIONS.md)). Nog te doen: ingebruikname in Films en daarna Project Tracker, elk met een eigen PR, een back-up vooraf en apart akkoord. H1 staat stil in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83).
 - #21 **Melding na onderbroken overzetting en nieuw wachtwoord** — Uit de [eindbeoordeling van PR #94](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8064888977), niet-blokkerend punt 2. Is het overzetten onderbroken en wijzigt de gebruiker daarna het wachtwoord in een oud tabblad, dan noemt de app de actuele kluis "een andere kluis" en herstelt de oudere, met het oude wachtwoord. De nieuwste gegevens staan in de kopie die eerst bewaard moet worden. Geen verlies, wel verwarrend.
 - #22 **Kluizen van vóór Core 1.6.0** — In dezelfde beoordeling genoemd als niet gecontroleerd. Nagaan of zulke kluizen nog voorkomen en, zo ja, het overzetten ervan testen.
+- #23 **GitHub-bestemming wordt leeg na het bestandsvenster** — Uit de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679). Opent de gebruiker op het beginscherm het bestandsvenster voor een back-up, dan zijn daarna eigenaar, repository, branch en pad in het dichtgeklapte GitHub-formulier leeg. "Status opnieuw controleren" zet ze terug. Oorzaak: `beginHold` wist ook de standaardwaarden.
+- #24 **Melding bij een verkeerd bestand in een open kluis** — Uit dezelfde herbeoordeling. De app zegt "De handeling is niet bevestigd" in plaats van dat het geen geldig kluisbestand is. De kluis verandert niet.
