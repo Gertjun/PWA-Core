@@ -2408,13 +2408,14 @@ try{
     await waitFor(()=>rendered===1);
     check(ctx.syncConfigured===true,'confirmed sync config missing');
     const beforeStatus={gets,puts};root.querySelector('[data-action=sync-status]').click();
-    await waitFor(()=>rendered===2&&root.textContent.includes('wachten op synchronisatie'));
+    await waitFor(()=>!root.querySelector('section[aria-label="Applicatie"]').hidden&&root.textContent.includes('wachten op synchronisatie'));
+    check(rendered===1,'status read rebuilt the unchanged app view');
     check(gets===beforeStatus.gets&&puts===beforeStatus.puts,'status read used network');
     const beforeSyncCtx=ctx;
     root.querySelector('[data-action=sync-now]').click();
     await waitFor(()=>root.textContent.includes('Synchronisatie bevestigd.'));
     check(puts===beforeStatus.puts+1,'manual sync did not upload once');
-    await rejects(Promise.resolve().then(()=>beforeSyncCtx.data),'IndexedVaultStorageError','SESSION_REQUIRED');
+    check(ctx===beforeSyncCtx&&ctx.data.entries.includes('host-base'),'sync replaced the open app view');
     const change=ctx.update(d=>{d.entries.push('host-private-change');});
     check(!root.textContent.includes('Synchronisatie bevestigd.'),'new mutation retained stale confirmation');
     await change;

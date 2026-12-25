@@ -242,3 +242,10 @@ Bron: Geert, in het gesprek van 25 december 2026 na de [positieve herbeoordeling
 4. Geert geeft akkoord voor de merge van [PR #94](https://github.com/Gertjun/PWA-Core/pull/94) en de uitgave van v1.12.0. Ingebruikname in een app vraagt per app apart akkoord.
 
 De overige punten van D34 blijven gelden.
+
+### D36 – Scherm en invoer blijven bij een vensterwissel (25 december 2026)
+Bron: Geert, akkoord in het gesprek van 25 december 2026. Aanleiding: [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2).
+
+1. Verliest de pagina de focus, is hij verborgen of wordt er gesynchroniseerd, dan blijft het appscherm in de pagina staan. Het wordt niet getoond en heeft geen toegang tot de kluis. Tot en met v1.12.0 werd het verwijderd.
+2. Gevolg: kluisgegevens op dat scherm blijven in die tijd in het geheugen van de pagina. Dat is ook zo in de oude opslag. Bij vergrendelen (ook automatisch), pagina verlaten en een app-update wordt het scherm nog steeds verwijderd.
+3. Dit wordt v1.12.1. De beoordeling doet een andere sessie dan de bouwer. Merge, uitgave en gebruik in Films vragen elk apart akkoord.

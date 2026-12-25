@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.11.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.11.0) is officieel immutable gepubliceerd; v1.12.0 is vrijgegeven voor publicatie ([D35](DECISIONS.md)), zie [Releases](https://github.com/Gertjun/PWA-Core/releases).
+**Status:** [v1.11.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.11.0) is officieel immutable gepubliceerd; [v1.12.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.0) ook ([D35](DECISIONS.md)). v1.12.1 is een kandidaat en niet gepubliceerd.
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -24,7 +24,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
 - 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis` ([PR #94](https://github.com/Gertjun/PWA-Core/pull/94)). De eisen 5a t/m 5d zijn gebouwd en getest, en de normale start is aangesloten. De [eerste eindbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8064888977) gaf NO-GO: een back-up kiezen lukte niet op een computer. Dat is hersteld in herstelronde 1; de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) gaf GO. Tests: 264/264 Node, 28 checksums, oude versies en zes browserproeven. Een app kiest deze opslag zelf; zonder keuze blijft localStorage in gebruik. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
-- v1.12.0 wordt uitgegeven zonder [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md): Geert liet die eis vervallen en accepteert het risico ([D35](DECISIONS.md)). Nog geen app gebruikt de nieuwe opslag. Films is de eerste, met een eigen PR en apart akkoord.
+- v1.12.0 is uitgegeven zonder [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md) ([D35](DECISIONS.md)). Neem hem nog niet in gebruik in een app: bij elke vensterwissel gaan het open scherm en ongeslagen invoer verloren.
+- v1.12.1 herstelt dat ([D36](DECISIONS.md)), op branch `fix/scherm-blijft-bij-vensterwissel`. Nog nodig: beoordeling door een andere sessie, en akkoord voor merge en uitgave. Daarna volgt [Films](https://github.com/Gertjun/Films-Series-Backlog/pull/2).
 
 ## Principes
 

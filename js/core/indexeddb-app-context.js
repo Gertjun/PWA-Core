@@ -10,17 +10,27 @@ const detached=value=>{assertJsonValue(value);return structuredClone(value);};
 export function createIndexedVaultAppContext({session,canAccess,onStorageFault=()=>{},onMutation=()=>{},onSettingsCommitted=()=>{},onDataCommitted=()=>{},onSettingsStarted=()=>{},onSettingsFailed=()=>{},onUpdateRequired=()=>{},onSyncDataChanged=()=>{},onQueueChanged=()=>{},ui,sync}={}){
   if(typeof canAccess!=='function'||typeof onStorageFault!=='function'||typeof onMutation!=='function'||typeof onSettingsCommitted!=='function'||typeof onDataCommitted!=='function'||typeof onSettingsStarted!=='function'||typeof onSettingsFailed!=='function'||typeof onUpdateRequired!=='function'||typeof onSyncDataChanged!=='function'||typeof onQueueChanged!=='function'||typeof session?.beginDataUpdate!=='function'||typeof session?.getStorageStatus!=='function')
     throw new TypeError('Een geauthenticeerde sessie en shell-autorisatie zijn vereist.');
-  let controller=null,retired=false,chain=Promise.resolve(),queued=0;
+  let controller=null,external=null,settling=null,retired=false,chain=Promise.resolve(),queued=0;
   const denied=()=>new IndexedVaultStorageError('SESSION_REQUIRED');
   function scope(){
     if(retired||!controller||controller.signal.aborted||!canAccess())throw denied();
     return controller;
   }
   function check(owner){
+    if(owner===settling&&!owner.signal.aborted&&!retired)return;
     if(scope()!==owner)throw denied();
   }
   function suspend(){
-    const previous=controller;controller=null;previous?.abort();
+    const previous=[controller,settling,external];controller=null;settling=null;external=null;
+    for(const item of previous)item?.abort();
+  }
+  // The shell covers this view but keeps it. No new operation is accepted and
+  // external requests stop. A local change that the user already started may
+  // finish; retire() still cancels it.
+  function pause(){
+    const previous=controller,requests=external;controller=null;external=null;
+    if(queued)settling=previous;else previous?.abort();
+    requests?.abort();
   }
   // Trusted shell only: call after its exposure gate has confirmed durable
   // revision and visible/current session. This is not a storage acknowledgement.
@@ -28,7 +38,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     suspend();
     const status=session.getStorageStatus();
     if(retired||!canAccess()||status.closed||status.blocked||status.pending||status.busy)throw denied();
-    controller=new AbortController();
+    controller=new AbortController();external=new AbortController();
   }
   function retire(){retired=true;suspend();}
   const drain=()=>chain.catch(()=>{});
@@ -37,7 +47,10 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     try{owner=scope();if(mutation)onMutation();}catch(error){return Promise.reject(error);}
     queued++;
     const run=chain.catch(()=>{}).then(async()=>{
-      try{check(owner);return await operation(owner);}
+      try{
+        if(owner===settling&&!mutation)throw denied();
+        check(owner);return await operation(owner);
+      }
       catch(error){
         const status=session.getStorageStatus();
         if(error?.name==='UpdateRequiredError'&&!status.closed)onUpdateRequired();
@@ -120,7 +133,7 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     }).then(next=>detached(next[APP_SETTINGS_KEY]));
   }
   const getExternalRequestSignal=()=>{
-    try{return scope().signal;}catch{const unavailable=new AbortController();unavailable.abort();return unavailable.signal;}
+    try{scope();return external.signal;}catch{const unavailable=new AbortController();unavailable.abort();return unavailable.signal;}
   };
   const ctx=Object.freeze({
     get data(){scope();return session.getData();},
@@ -140,17 +153,18 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
     get syncConfigured(){scope();return ui?.syncConfigured===true;},
     readSyncFile(path){return enqueue(async owner=>{
       if(!sync||ui?.syncConfigured!==true||!globalThis.navigator?.onLine)return null;
-      const before=session.getDataRevision();
+      const before=session.getDataRevision(),requests=external.signal;
       let result,failure;
-      try{result=await session.readSyncFile(path,{...sync,signal:owner.signal});}
+      try{result=await session.readSyncFile(path,{...sync,signal:requests});}
       catch(error){failure=error;}
       const status=session.getStorageStatus();
       // A confirmed payload can change even if the subsequent GET fails.
       // Never rerender an obsolete scope or a blocked/pending session.
-      if(controller===owner&&!owner.signal.aborted&&canAccess()&&!status.closed&&!status.busy&&!status.pending&&!status.blocked&&failure?.name!=='UpdateRequiredError'&&session.getDataRevision()!==before){
+      if(controller===owner&&!requests.aborted&&canAccess()&&!status.closed&&!status.busy&&!status.pending&&!status.blocked&&failure?.name!=='UpdateRequiredError'&&session.getDataRevision()!==before){
         onSyncDataChanged();
       }
       if(failure)throw failure;
+      if(requests.aborted)throw denied();
       check(owner);return result;
     });},
     getDeviceSettings:readSettings,setDeviceSettings,getAppDeviceSettings,updateAppDeviceSettings,getExternalRequestSignal,
@@ -166,5 +180,5 @@ export function createIndexedVaultAppContext({session,canAccess,onStorageFault=(
       return accepted&&controller===owner&&!owner.signal.aborted&&canAccess();
     }
   });
-  return Object.freeze({ctx,activate,suspend,retire,drain,isIdle:()=>queued===0});
+  return Object.freeze({ctx,activate,suspend,pause,retire,drain,isIdle:()=>queued===0});
 }

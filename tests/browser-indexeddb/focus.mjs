@@ -1,4 +1,4 @@
-// D34 5b, repair round 1: choosing a file or fetching a token makes the page
+// D34 5b, repair round 1, and D36 (the app view itself): choosing a file or fetching a token makes the page
 // lose focus. Playwright normally pretends that a page always has focus, which
 // hid this fault. Here that is switched off and another tab is brought to the
 // front, so the browser itself sends a real blur and focus.
@@ -24,9 +24,23 @@ const config=mode=>`export const APP=${JSON.stringify({name:'Synthetic focus',ve
  kdfIterations:100000,minPasswordLength:12,autoLockMinutes:0,autoBiometricUnlock:false,syncDelaySeconds:9999,syncDetails:false,
  defaultOwner:'fixture-only',defaultRepo:'never-real',defaultBranch:'main',defaultDataPath:'vault.json'})};
 APP.validatePayload=d=>d?.schema===1&&Array.isArray(d.items);${modes[mode]}`;
-const app=`export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'}],
+// Same app, but automatic sync follows one second after a change.
+modes.quick=modes.replace+'APP.syncDelaySeconds=1;';
+const app=`const make=(tag,props)=>Object.assign(document.createElement(tag),props);
+function edit(root,ctx){
+ globalThis.log??=[];
+ const change=make('input',{name:'direct'});change.addEventListener('change',()=>{void ctx.update(d=>{d.items.push('direct:'+change.value);}).catch(e=>log.push(e.name));});
+ const choose=make('input',{name:'import',type:'file'});choose.addEventListener('change',async()=>{
+  const chosen=choose.files[0];if(ctx.getExternalRequestSignal().aborted){log.push('refused');return;}
+  const value=await chosen.text();await ctx.update(d=>{d.items.push('import:'+value);});});
+ const dialog=make('dialog',{id:'sheet'});dialog.append(make('input',{name:'inside'}));dialog.addEventListener('close',()=>log.push('closed'));
+ const open=make('button',{type:'button',id:'open-sheet',textContent:'Open'});open.addEventListener('click',()=>dialog.showModal());
+ const space=make('div',{});space.style.height='3000px';
+ root.append(open,dialog,space,make('input',{name:'draft'}),make('textarea',{name:'notes'}),change,choose);
+}
+export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'overview'},{id:'edit',label:'Invoer',icon:'overview'}],
  initialData:()=>({schema:1,items:[]}),migrate:d=>d,merge:(a,b)=>({...a,...b,items:[...new Set([...a.items,...b.items])]}),
- render(root,ctx){globalThis.ctx=ctx;root.textContent='items:'+ctx.data.items.join(',');}};`;
+ render(root,ctx){globalThis.ctx=ctx;globalThis.renders=(globalThis.renders??0)+1;root.textContent='items:'+ctx.data.items.join(',');if(ctx.screen==='edit')edit(root,ctx);}};`;
 const main="import {start} from './core/shell.js';start().then(()=>globalThis.started=true,e=>globalThis.started=String(e));";
 const worker=`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data?.type==='GET_VERSION')(e.ports[0]??e.source).postMessage(e.ports[0]?'1.0.0':{type:'VERSION',version:'1.0.0'});});`;
@@ -60,6 +74,8 @@ async function backup(page,items,password){
 const file=text=>({name:'kluis-backup.json',mimeType:'application/json',buffer:Buffer.from(text)});
 const form=(page,action)=>page.locator('form[data-action='+action+']');
 const text=page=>page.evaluate(()=>document.body.textContent.replace(/\s+/g,' '));
+// What a person can see: covered app content is in the page, not displayed.
+const seen=page=>page.evaluate(()=>document.body.innerText.replace(/\s+/g,' '));
 const has=(page,value)=>page.waitForFunction(t=>document.body.textContent.includes(t),value).catch(async()=>{
  throw new Error('Not shown: '+value+' | shown: '+(await text(page)).slice(-400));
 });
@@ -84,6 +100,7 @@ async function profile(mode){
   const native=globalThis.fetch;
   globalThis.fetch=async(url,options={})=>{
    if(!String(url).startsWith('https://api.github.com/'))return native(url,options);
+   if(globalThis.githubDown)throw new TypeError('synthetic outage');
    (globalThis.githubTokens??=[]).push(new Headers(options.headers).get('authorization'));
    const r=await globalThis.syntheticGithub(options.method??'GET',String(url),options.body);
    return new Response(JSON.stringify(r.json),{status:r.status});
@@ -137,6 +154,12 @@ async function create(page,items=[]){
  await submit(page,'create',{password:pw,confirm:pw});await form(page,'open').waitFor();await unlock(page);
  for(const item of items)await page.evaluate(async i=>{await globalThis.ctx.update(d=>{d.items.push(i);});},item);
 }
+async function editing(mode='replace'){
+ const p=await profile(mode);await create(p.page,['private item']);await p.page.evaluate(()=>{globalThis.ctx.go('edit');globalThis.log=[];});return p;
+}
+// Also report the page as hidden; the browser does this itself for a real tab.
+const hide=({page},hidden)=>page.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,value:hidden});document.dispatchEvent(new Event('visibilitychange'));},hidden);
+const connect=({page},autoSync)=>page.evaluate(([autoSync,token])=>globalThis.ctx.setDeviceSettings({autoLockMinutes:0,autoSync,github:{owner:'fixture-only',repo:'never-real',branch:'main',path:'vault.json',token}}),[autoSync,token]);
 const settings=async(page,id)=>{await page.evaluate(i=>globalThis.ctx.openSettings(i),id);};
 const unfold=(page,action)=>page.locator('details[data-fold='+action+'] summary').click();
 const restoreForms={
@@ -229,8 +252,103 @@ const guards={
  async 'open kluis verdwijnt bij blur en komt terug bij focus'(){
   const p=await profile('replace');try{
    await create(p.page,['private item']);await leave(p);
-   assert.ok(!(await text(p.page)).includes('private item'));assert.equal(await p.page.locator('#privacy-cover').isVisible(),true);
+   assert.ok(!(await seen(p.page)).includes('private item'));
+   assert.equal(await p.page.locator('#app-root').isVisible(),false);
+   assert.equal(await p.page.evaluate(()=>{try{return globalThis.ctx.data;}catch(e){return e.name;}}),'IndexedVaultStorageError');
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('x');}).catch(e=>e.name)),'IndexedVaultStorageError');
+   assert.equal(await p.page.locator('#privacy-cover').isVisible(),true);
    await back(p);await has(p.page,'private item');assert.equal(await p.page.locator('#privacy-cover').isVisible(),false);
+  }finally{await p.context.close();}
+ },
+ ...Object.fromEntries(['ander venster','ander tabblad'].map(kind=>['app: scherm, tekst, cursor en plek blijven staan na '+kind,async()=>{
+  const p=await editing();try{
+   const draft=p.page.locator('[name=draft]');await draft.fill('Half getypte titel');await p.page.locator('[name=notes]').fill('Notitie');
+   await draft.focus();await draft.evaluate(e=>e.setSelectionRange(4,9));const place=await p.page.evaluate(()=>scrollY),renders=await p.page.evaluate(()=>globalThis.renders);assert.ok(place>500);
+   if(kind==='ander tabblad')await hide(p,true);
+   await away(p);if(kind==='ander tabblad')await hide(p,false);await draft.waitFor();await p.page.waitForTimeout(200);
+   assert.deepEqual(await draft.evaluate(e=>[e.value,e.selectionStart,e.selectionEnd,document.activeElement===e]),['Half getypte titel',4,9,true]);
+   assert.equal(await p.page.locator('[name=notes]').inputValue(),'Notitie');
+   assert.equal(await p.page.evaluate(()=>scrollY),place);assert.equal(await p.page.evaluate(()=>globalThis.renders),renders);
+  }finally{await p.context.close();}
+ }])),
+ ...Object.fromEntries(['before','after'].map(order=>['app: importbestand komt aan ('+order+')',async()=>{
+  const p=await editing();try{
+   const [dialog]=await Promise.all([p.page.waitForEvent('filechooser'),p.page.locator('[name=import]').click()]);
+   await leave(p);const set=()=>dialog.setFiles(file('inhoud'));if(order==='before')await set();await p.page.waitForTimeout(100);
+   assert.ok(!(await p.page.evaluate(()=>globalThis.log)).length);await back(p);if(order==='after')await set();
+   await has(p.page,'import:inhoud');await p.page.waitForTimeout(200);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),['private item','import:inhoud']);
+  }finally{await p.context.close();}
+ }])),
+ async 'app: open dialoog met invoer blijft open, zonder sluitmelding'(){
+  const p=await editing();try{
+   await p.page.locator('#open-sheet').click();await p.page.locator('[name=inside]').fill('in dialoog');
+   await away(p,async()=>assert.equal(await p.page.locator('#sheet').isVisible(),false));
+   assert.equal(await p.page.locator('[name=inside]').inputValue(),'in dialoog');assert.equal(await p.page.locator('#sheet').evaluate(d=>d.matches(':modal')),true);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+   await p.page.keyboard.press('Escape');await p.page.waitForFunction(()=>globalThis.log.includes('closed'));
+  }finally{await p.context.close();}
+ },
+ async 'app: wijziging vlak voor vertrek wordt opgeslagen'(){
+  const p=await editing();try{
+   await p.page.locator('[name=direct]').click();await p.page.keyboard.type('net op tijd');await away(p);
+   await has(p.page,'direct:net op tijd');assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');
+   await p.load();await unlock(p.page);await shown(p.page,['private item','direct:net op tijd']);
+  }finally{await p.context.close();}
+ },
+ ...Object.fromEntries(['automatisch vergrendelen','pagina verlaten'].map(kind=>['app: '+kind+' wist scherm en invoer',async()=>{
+  const p=await editing();try{
+   await p.page.locator('[name=draft]').fill('geheime invoer');await p.page.evaluate(()=>{globalThis.old=document.querySelector('[name=draft]');});
+   if(kind[0]==='a')await p.page.evaluate(()=>globalThis.ctx.setDeviceSettings({autoLockMinutes:0.03}));
+   await leave(p);if(kind[0]==='a')await p.page.waitForTimeout(2800);else await p.page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+   assert.ok(!(await text(p.page)).includes('private item'));assert.equal(await p.page.locator('[name=draft]').count(),0);
+   assert.equal(await p.page.evaluate(()=>old.isConnected),false);
+   if(kind[0]!=='a')await p.page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+   await back(p);if(kind[0]==='a'){await has(p.page,'Kluis vergrendeld.');}
+   else await has(p.page,'private item');
+   assert.equal(await p.page.locator('[name=draft]').count(),0);
+  }finally{await p.context.close();}
+ }])),
+ async 'app: synchroniseren bij terugkeer behoudt scherm en tekst'(){
+  const p=await editing();try{
+   await connect(p,false);await p.page.locator('[name=draft]').fill('Half getypt');
+   await hide(p,true);await away(p);await hide(p,false);
+   await p.page.waitForFunction(()=>globalThis.githubTokens?.length>0&&document.querySelector('#app-root')?.checkVisibility());await p.page.waitForTimeout(300);
+   assert.ok(p.remote.text);assert.equal(await p.page.locator('[name=draft]').inputValue(),'Half getypt');
+  }finally{await p.context.close();}
+ },
+ async 'app: nieuwe gegevens van een ander apparaat verschijnen op hetzelfde scherm'(){
+  const p=await editing();try{
+   await connect(p,false);await hide(p,true);await away(p);await hide(p,false);await p.page.waitForFunction(()=>document.querySelector('#app-root')?.checkVisibility()&&globalThis.githubTokens);
+   for(let i=0;i<40&&!p.remote.text;i++)await p.page.waitForTimeout(100);
+   p.remote.text=await p.page.evaluate(async([text,password])=>{
+    const {createVault}=await import('/replace/js/core/vault-factory.js'),m=new Map([['x:vault',atob(text)]]);
+    const v=createVault({storagePrefix:'x',kdfIterations:100000,storage:{get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,x),removeItem:k=>m.delete(k)}});
+    await v.unlockWithPassword(password);const d=v.getData();d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
+   },[p.remote.text,pw]);p.remote.sha='synthetic-other';
+   await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('hier');}));
+   await hide(p,true);await away(p);await hide(p,false);await has(p.page,'elders');
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');assert.deepEqual(await p.page.evaluate(()=>[...globalThis.ctx.data.items].sort()),['elders','hier','private item']);
+  }finally{await p.context.close();}
+ },
+ async 'app: mislukte synchronisatie bij terugkeer kost geen tekst, ook niet met een open dialoog'(){
+  const p=await editing();try{
+   await connect(p,false);await p.page.locator('#open-sheet').click();await p.page.locator('[name=inside]').fill('Half getypt');
+   await p.page.evaluate(()=>{globalThis.githubDown=true;});await hide(p,true);await away(p);await hide(p,false);
+   await p.page.locator('[data-action=reveal]').click();await p.page.locator('#sheet').waitFor();
+   assert.equal(await p.page.locator('[name=inside]').inputValue(),'Half getypt');
+  }finally{await p.context.close();}
+ },
+ async 'app: automatische synchronisatie wacht tijdens typen en behoudt de tekst'(){
+  const p=await editing('quick');try{
+   await connect(p,true);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('nieuw');}));
+   const draft=p.page.locator('[name=draft]');await draft.click();
+   for(let i=0;i<8;i++){await p.page.keyboard.type('a');await p.page.waitForTimeout(300);}
+   assert.equal(p.remote.text,null,'sync interrupted typing');assert.equal(await draft.inputValue(),'aaaaaaaa');
+   for(let i=0;i<40&&!p.remote.text;i++)await p.page.waitForTimeout(100);
+   assert.ok(p.remote.text,'sync never followed');await draft.waitFor();await p.page.waitForTimeout(300);
+   assert.deepEqual(await draft.evaluate(e=>[e.value,document.activeElement===e]),['aaaaaaaa',true]);
   }finally{await p.context.close();}
  },
  async 'wachtend formulier: afgedekt, geen kluisgegevens, wachtwoord gemaskeerd, versturen doet niets'(){

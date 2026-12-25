@@ -1,5 +1,13 @@
 # Changelog – PWA-Core
 
+## 1.12.1 – niet gepubliceerd
+
+Alleen voor apps met `vaultStorageBackend: 'indexedDB'` ([D36](DECISIONS.md)).
+
+- Hersteld: een ander venster, een ander tabblad, een bestandsvenster of een synchronisatie bouwde de app opnieuw op. Het open scherm en ongeslagen invoer gingen verloren, en importeren in een app via een bestandsvenster deed niets.
+- Hersteld: een wijziging die een app opslaat op het moment dat de pagina de focus verliest, werd afgebroken. Die mag nu afronden.
+- De automatische synchronisatie na een wijziging wacht zolang de gebruiker aan het typen is.
+
 ## 1.12.0 – 25 december 2026
 
 - Uitgegeven zonder proeven op iPhone en Windows-pc, op besluit van de opdrachtgever ([D35](DECISIONS.md)).
