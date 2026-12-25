@@ -7,6 +7,8 @@ Alleen voor apps met `vaultStorageBackend: 'indexedDB'` ([D36](DECISIONS.md)).
 - Hersteld: een ander venster, een ander tabblad, een bestandsvenster of een synchronisatie bouwde de app opnieuw op. Het open scherm en ongeslagen invoer gingen verloren, en importeren in een app via een bestandsvenster deed niets.
 - Hersteld: een wijziging die een app opslaat op het moment dat de pagina de focus verliest, werd afgebroken. Die mag nu afronden.
 - De automatische synchronisatie na een wijziging wacht zolang de gebruiker aan het typen is.
+- Hersteld na de eerste beoordeling: ook ná een synchronisatie zonder nieuwe gegevens blijven tekst, open dialoog en gekozen bestand staan. Dat geldt ook als het ophalen lukt maar het versturen mislukt of wordt onderbroken.
+- Een opslagfout tijdens een synchronisatie verwijdert het appscherm nu ook echt. Een onderbroken automatische synchronisatie volgt na terugkeer alsnog.
 
 ## 1.12.0 – 25 december 2026
 

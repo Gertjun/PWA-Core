@@ -373,7 +373,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const focused=privateRoot.contains(document.activeElement)?document.activeElement:null;
     let selection=null;
     try{if(typeof focused?.selectionStart==='number')selection=[focused.selectionStart,focused.selectionEnd,focused.selectionDirection];}catch{/* Not a text control. */}
-    parked={...view,revision:shownRevision,events:[],focused,selection,autoSync:autoTimer!==null,
+    parked={...view,revision:shownRevision,shown:null,events:[],focused,selection,autoSync:autoTimer!==null,
       page:[window.scrollX,window.scrollY],
       scrolled:[...privateRoot.querySelectorAll('*')].filter(node=>node.scrollTop||node.scrollLeft).map(node=>[node,node.scrollLeft,node.scrollTop]),
       dialogs:[...privateRoot.querySelectorAll('dialog[open]')].filter(dialog=>dialog.matches(':modal'))};
@@ -394,8 +394,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     parked=null;covered=false;owner=previous.owner;
     try{
       owner.activate();
-      const changed=session.getDataRevision()!==previous.revision;
-      if(changed)previous.render();
+      // Only news for the app replaces its view, including unsaved input.
+      const revision=session.getDataRevision(),changed=revision!==previous.revision&&!sameAppData(previous.shown,session.getData());
+      if(changed)previous.render();else shownRevision=revision;
       if(owner!==previous.owner||covered)return true; // rendering failed and is reported
       privateRoot.hidden=false;refreshVisibleSync=previous.refresh;previous.refresh();showSessionControls();
       for(const dialog of previous.dialogs)if(privateRoot.contains(dialog)&&!dialog.open)dialog.showModal();
@@ -419,7 +420,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   for(const type of ['input','change'])privateRoot.addEventListener(type,deferControl,true);
   privateRoot.addEventListener('close',event=>{if(quietClose.delete(event.target))event.stopImmediatePropagation();},true);
   function hidePrivate(){
-    if(parked){owner??=parked.owner;parked=null;}
+    if(parked){owner??=parked.owner;parked.shown=null;parked=null;}
     view=null;
     refreshVisibleSync=null;reconnectOffer=null;cancelAutoSync();clearTimeout(pairTimer);pairTimer=null;settingsOffer=null;
     if(restorePrepared){
@@ -1301,12 +1302,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         due=meta.dirty||age<0||age>30000;
       }
       if(run&&due&&configured&&navigator.onLine&&(!automatic||settings.autoSync===true)){
-        const waiting=parked,shown=waiting&&waiting.revision===current.getDataRevision()?current.getData():null;
+        // A sync writes a new revision even without news, and it can fail or
+        // be interrupted after that. Keep what the waiting view shows, so
+        // unpark() can compare; hidePrivate() discards it with the view.
+        if(parked&&parked.revision===current.getDataRevision())parked.shown=current.getData();
         await current.syncNow({...syncOptions,settings:settings.github,signal:controller.signal});
         if(live())syncFailed=false;
-        // Nothing new for the app: keep its view, including unsaved input.
-        if(shown&&parked===waiting&&waiting.revision!==current.getDataRevision()&&sameAppData(shown,current.getData()))
-          waiting.revision=current.getDataRevision();
       }
       if(!live())return;
       const meta=await current.readSyncStatus({signal:controller.signal});
@@ -1320,6 +1321,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }finally{
       if(attempt===controller)attempt=null;
       if(syncAttempt===controller)syncAttempt=null;
+      if(run&&controller.signal.aborted&&parked)parked.autoSync=true; // an interrupted sync may follow later
+      const storage=current.getStorageStatus();
+      if(session===current&&(storage.pending||storage.blocked))hidePrivate(); // a storage fault does not keep the view
       finishBusy();
       if(session===current&&!lockRequest)showSessionControls('Kluis afgeschermd.');
     }

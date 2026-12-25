@@ -44,6 +44,7 @@ export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'ov
 const main="import {start} from './core/shell.js';start().then(()=>globalThis.started=true,e=>globalThis.started=String(e));";
 const worker=`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data?.type==='GET_VERSION')(e.ports[0]??e.source).postMessage(e.ports[0]?'1.0.0':{type:'VERSION',version:'1.0.0'});});`;
+let workerSerial=0;
 const server=createServer(async(req,res)=>{
  try{
   const [,mode,...rest]=new URL(req.url,'http://x').pathname.split('/'),path=rest.join('/');
@@ -51,7 +52,7 @@ const server=createServer(async(req,res)=>{
   if(mode==='blank'){type='text/html';body='<!doctype html><title>blank</title>';}
   else if(!modes[mode])return res.writeHead(404).end();
   else if(path===''){type='text/html';body=template;}
-  else if(path==='sw.js')body=worker;
+  else if(path==='sw.js')body=worker+'//'+workerSerial;
   else if(path==='js/config.js')body=config(mode);
   else if(path==='js/app.js')body=app;
   else if(path==='js/main.js')body=main;
@@ -90,10 +91,19 @@ const dropDatabase=page=>page.evaluate(p=>new Promise((resolve,reject)=>{
 
 async function profile(mode){
  const context=await browser.newContext({serviceWorkers:'allow',acceptDownloads:true});
- const remote={text:null,sha:'synthetic-1',serial:1};
+ // put: undefined works, 'error' answers 500, 'down' loses the connection,
+ // 'hold' never answers. Fetching keeps working in all of these.
+ const remote={text:null,sha:'synthetic-1',serial:1,put:undefined,gets:0,puts:0};
  await context.exposeFunction('syntheticGithub',(method,url,body)=>{
-  if(method!=='GET'){remote.text=JSON.parse(body).content;remote.sha='synthetic-'+(++remote.serial);return {status:200,json:{content:{sha:remote.sha}}};}
+  if(method!=='GET'){
+   remote.puts++;
+   if(remote.put==='error')return {status:500,json:{message:'synthetic failure'}};
+   if(remote.put==='down')return {status:0};
+   if(remote.put==='hold')return new Promise(()=>{});
+   remote.text=JSON.parse(body).content;remote.sha='synthetic-'+(++remote.serial);return {status:200,json:{content:{sha:remote.sha}}};
+  }
   if(url.endsWith('/never-real'))return {status:200,json:{private:true,default_branch:'main'}};
+  remote.gets++;
   return remote.text===null?{status:404,json:{}}:{status:200,json:{sha:remote.sha,encoding:'base64',content:remote.text}};
  });
  await context.addInitScript(()=>{
@@ -102,7 +112,10 @@ async function profile(mode){
    if(!String(url).startsWith('https://api.github.com/'))return native(url,options);
    if(globalThis.githubDown)throw new TypeError('synthetic outage');
    (globalThis.githubTokens??=[]).push(new Headers(options.headers).get('authorization'));
-   const r=await globalThis.syntheticGithub(options.method??'GET',String(url),options.body);
+   // Like a real request, an aborted one stops at once.
+   const stopped=new Promise((_,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('synthetic','AbortError')),{once:true}));
+   const r=await Promise.race([globalThis.syntheticGithub(options.method??'GET',String(url),options.body),stopped]);
+   if(!r.status)throw new TypeError('synthetic outage');
    return new Response(JSON.stringify(r.json),{status:r.status});
   };
   globalThis.focusEvents=[];
@@ -161,6 +174,43 @@ async function editing(mode='replace'){
 const hide=({page},hidden)=>page.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,value:hidden});document.dispatchEvent(new Event('visibilitychange'));},hidden);
 const connect=({page},autoSync)=>page.evaluate(([autoSync,token])=>globalThis.ctx.setDeviceSettings({autoLockMinutes:0,autoSync,github:{owner:'fixture-only',repo:'never-real',branch:'main',path:'vault.json',token}}),[autoSync,token]);
 const settings=async(page,id)=>{await page.evaluate(i=>globalThis.ctx.openSettings(i),id);};
+// After a sync: type, switch windows, and nothing may be lost.
+const until=async(p,test,what)=>{for(let i=0;i<80;i++){if(test())return;await p.page.waitForTimeout(100);}throw new Error('Never happened: '+what);};
+const visible=page=>page.waitForFunction(()=>document.querySelector('#app-root')?.checkVisibility());
+// Start a sync by returning to the page, or leave it to the automatic sync.
+async function startSync(p,how){
+ if(how==='automatisch'){await connect(p,true);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('nieuw');}));}
+ else{await connect(p,false);await hide(p,true);await away(p);await hide(p,false);}
+}
+async function synced(how){
+ const p=await editing(how==='automatisch'?'quick':'replace');await startSync(p,how);
+ await has(p.page,'Synchronisatie bevestigd.');await visible(p.page);assert.ok(p.remote.puts>0&&p.remote.text);
+ return p;
+}
+const typed=(page,name='draft')=>page.locator('[name='+name+']').evaluate(e=>[e.value,e.selectionStart,e.selectionEnd,document.activeElement===e]);
+async function halfTitle(page,name='draft'){
+ const input=page.locator('[name='+name+']');await input.fill('Half getypte titel');await input.focus();await input.evaluate(e=>e.setSelectionRange(4,9));
+}
+const kept=['Half getypte titel',4,9,true];
+const editingAgain=async page=>{await visible(page);await page.waitForTimeout(300);assert.equal(await page.locator('[name=draft]').count(),1,'screen is gone');};
+// How many copies of the vault data are alive in the page (after a collection).
+async function copies({context,page}){
+ const cdp=await context.newCDPSession(page);
+ try{
+  const {result}=await cdp.send('Runtime.evaluate',{expression:'Object.prototype'});
+  const {objects}=await cdp.send('Runtime.queryObjects',{prototypeObjectId:result.objectId});
+  const counted=await cdp.send('Runtime.callFunctionOn',{objectId:objects.objectId,returnByValue:true,functionDeclaration:"function(){let n=0;for(const o of this){const d=Object.getOwnPropertyDescriptor(o,'items');if(Array.isArray(d?.value)&&d.value.includes('private item'))n++;}return n;}"});
+  return counted.result.value;
+ }finally{await cdp.detach();}
+}
+// The other device of the user adds an item to the vault on GitHub.
+async function elsewhere(p){
+ p.remote.text=await p.page.evaluate(async([text,password])=>{
+  const {createVault}=await import('/replace/js/core/vault-factory.js'),m=new Map([['x:vault',atob(text)]]);
+  const v=createVault({storagePrefix:'x',kdfIterations:100000,storage:{get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,x),removeItem:k=>m.delete(k)}});
+  await v.unlockWithPassword(password);const d=v.getData();d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
+ },[p.remote.text,pw]);p.remote.sha='synthetic-other';
+}
 const unfold=(page,action)=>page.locator('details[data-fold='+action+'] summary').click();
 const restoreForms={
  async replace(p){await create(p.page,['local']);await settings(p.page,'backup');await p.page.locator('[data-action=backup-replace]').click();return form(p.page,'replace-backup');},
@@ -351,6 +401,90 @@ const guards={
    assert.deepEqual(await draft.evaluate(e=>[e.value,document.activeElement===e]),['aaaaaaaa',true]);
   }finally{await p.context.close();}
  },
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>[['draft','tekst en cursor'],['inside','tekst en cursor in een open dialoog']].map(([name,what])=>['na synchronisatie ('+how+'): '+what+' blijven bij een vensterwissel',async()=>{
+  const p=await synced(how);try{
+   for(let i=0;i<2;i++){
+    if(name==='inside'&&!i)await p.page.locator('#open-sheet').click();
+    await halfTitle(p.page,name);const {renders,gets}={renders:await p.page.evaluate(()=>globalThis.renders),gets:p.remote.gets};
+    await away(p,async()=>assert.equal(await p.page.locator('#app-root').isVisible(),false));await editingAgain(p.page);
+    assert.deepEqual(await typed(p.page,name),kept);assert.equal(await p.page.evaluate(()=>globalThis.renders),renders);assert.equal(p.remote.gets,gets);
+    if(name==='inside')assert.equal(await p.page.locator('#sheet').evaluate(d=>d.matches(':modal')),true);
+   }
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.log),[]);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>['before','after'].map(order=>['na synchronisatie ('+how+'): gekozen bestand komt precies één keer aan (keuze '+(order==='before'?'vóór':'ná')+' focus)',async()=>{
+  const p=await synced(how);try{
+   const items=await p.page.evaluate(()=>globalThis.ctx.data.items);
+   const [dialog]=await Promise.all([p.page.waitForEvent('filechooser'),p.page.locator('[name=import]').click()]);
+   await leave(p);const set=()=>dialog.setFiles(file('inhoud'));if(order==='before')await set();await p.page.waitForTimeout(100);
+   await back(p);if(order==='after')await set();
+   await has(p.page,'import:inhoud');await p.page.waitForTimeout(300);await visible(p.page);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),[...items,'import:inhoud']);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].flatMap(how=>[['error','fout 500'],['down','netwerk weg']].map(([put,what])=>['ophalen lukt, versturen mislukt ('+what+', '+how+'): tekst blijft',async()=>{
+  const p=await editing(how==='automatisch'?'quick':'replace');try{
+   p.remote.put=put;
+   if(how==='automatisch'){await startSync(p,how);await halfTitle(p.page);}else{await halfTitle(p.page);await startSync(p,how);}
+   await has(p.page,'Synchronisatie of statuscontrole niet bevestigd.');assert.ok(p.remote.gets>0&&p.remote.puts>0);assert.equal(p.remote.text,null);
+   await p.page.locator('[data-action=reveal]').click();await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   await away(p);await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   // The next sync does succeed; still nothing new for this screen.
+   p.remote.put=undefined;await hide(p,true);await away(p);await hide(p,false);await has(p.page,'Synchronisatie bevestigd.');
+   await editingAgain(p.page);assert.ok(p.remote.text);assert.deepEqual(await typed(p.page),kept);
+  }finally{await p.context.close();}
+ }]))),
+ ...Object.fromEntries(['bij terugkeer','automatisch'].map(how=>['opnieuw wisselen tijdens het versturen ('+how+'): tekst blijft',async()=>{
+  const p=await editing(how==='automatisch'?'quick':'replace');try{
+   p.remote.put='hold';
+   if(how==='automatisch'){await startSync(p,how);await halfTitle(p.page);}else{await halfTitle(p.page);await startSync(p,how);}
+   await until(p,()=>p.remote.puts>0,'upload');assert.equal(await p.page.locator('#app-root').isVisible(),false);
+   await away(p);await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   if(how==='automatisch'){ // the interrupted sync still follows
+    p.remote.put=undefined;await has(p.page,'Synchronisatie bevestigd.');assert.ok(p.remote.text);
+    await editingAgain(p.page);assert.deepEqual(await typed(p.page),kept);
+   }
+  }finally{await p.context.close();}
+ }])),
+ ...Object.fromEntries([['error','versturen mislukt'],['hold','wisselen tijdens het versturen']].map(([put,what])=>['echt nieuwe gegevens, '+what+': ze verschijnen wel',async()=>{
+  const p=await synced('bij terugkeer');try{
+   await elsewhere(p);await p.page.evaluate(()=>globalThis.ctx.update(d=>{d.items.push('hier');}));
+   const puts=p.remote.puts;p.remote.put=put;await hide(p,true);await away(p);await hide(p,false);
+   await until(p,()=>p.remote.puts>puts,'upload');
+   if(put==='hold')await away(p);
+   else{await has(p.page,'Synchronisatie of statuscontrole niet bevestigd.');await p.page.locator('[data-action=reveal]').click();}
+   await editingAgain(p.page);assert.ok((await seen(p.page)).includes('elders'));
+   assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');assert.deepEqual(await p.page.evaluate(()=>[...globalThis.ctx.data.items].sort()),['elders','hier','private item']);
+  }finally{await p.context.close();}
+ }])),
+ // The shell keeps a copy of the shown data during a sync. It must go with the view.
+ ...Object.fromEntries(['vergrendelen','pagina verlaten','app-update','opslagfout'].map(kind=>['bewaarde gegevens en scherm verdwijnen bij '+kind+' tijdens de synchronisatie',async()=>{
+  const p=await editing();try{
+   await halfTitle(p.page);await p.page.evaluate(()=>{globalThis.old=document.querySelector('[name=draft]');});
+   const before=await copies(p);assert.ok(before>0);
+   if(kind==='opslagfout')await p.page.evaluate(()=>{ // once the upload is due, the browser refuses to store
+    const put=IDBObjectStore.prototype.put,native=globalThis.fetch;let full=false;
+    globalThis.fetch=async(...a)=>{const r=await native(...a);full=true;return r;};
+    IDBObjectStore.prototype.put=function(...a){if(full)throw new DOMException('synthetic','QuotaExceededError');return put.apply(this,a);};});
+   p.remote.put='hold';await startSync(p,'bij terugkeer');
+   if(kind==='opslagfout')await has(p.page,'Opslag');
+   else{
+    await until(p,()=>p.remote.puts>0,'upload');await p.page.waitForTimeout(200);
+    assert.ok(await copies(p)>before,'the probe does not see the kept copy');assert.equal(await p.page.evaluate(()=>old.isConnected),true);
+    if(kind==='vergrendelen')await p.page.locator('[data-action=lock]').first().click();
+    else if(kind==='app-update'){ // a real update: another worker takes over
+     workerSerial++;await p.page.evaluate(()=>new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});void navigator.serviceWorker.getRegistration().then(r=>r.update());}));
+    }
+    else await p.page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+   }
+   await p.page.waitForTimeout(500);
+   assert.deepEqual(await p.page.evaluate(()=>[old.isConnected,document.querySelectorAll('[name=draft]').length]),[false,0]);
+   const after=await copies(p);
+   // An unlocked session has its own data; nothing else may be left.
+   assert.equal(after,kind==='vergrendelen'||kind==='app-update'?0:1,'kept copy is still there');
+  }finally{await p.context.close();}
+ }])),
  async 'wachtend formulier: afgedekt, geen kluisgegevens, wachtwoord gemaskeerd, versturen doet niets'(){
   const p=await profile('replace');try{
    const content=await backup(p.other,['from backup'],pw2),f=await restoreForms.replace(p),before=await record(p.page);
@@ -442,7 +576,9 @@ const guards={
 };
 
 let failed=0;
+const only=process.env.FOCUS_ONLY; // run only the probes with this text in their name
 const run=async(name,probe)=>{
+ if(only&&!name.includes(only))return;
  try{await probe();console.log('PASS: '+name);}catch(error){failed++;console.log('FAIL: '+name+' | '+String(error.message).split('\n')[0].slice(0,300));}
 };
 try{

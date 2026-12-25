@@ -5,10 +5,10 @@
 
 Bijgewerkt op 25 december 2026 · v1.12.0 gepubliceerd, v1.12.1 kandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #26. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #32. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #25 **v1.12.1: scherm blijft bij een vensterwissel (D36)** — Beoordeling door een andere sessie, daarna apart akkoord voor merge en uitgave, en de pin in [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2) bijwerken. Eerst nodig voordat een app de nieuwe opslag gebruikt.
+- #25 **v1.12.1: scherm blijft bij een vensterwissel (D36)** — De eerste beoordeling gaf NO-GO; hersteld in [PR #95](https://github.com/Gertjun/PWA-Core/pull/95). Herbeoordeling door een andere sessie, daarna apart akkoord voor merge en uitgave, en de pin in [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2) bijwerken. Eerst nodig voordat een app de nieuwe opslag gebruikt.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
@@ -46,3 +46,12 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #22 **Kluizen van vóór Core 1.6.0** — In dezelfde beoordeling genoemd als niet gecontroleerd. Nagaan of zulke kluizen nog voorkomen en, zo ja, het overzetten ervan testen.
 - #23 **GitHub-bestemming wordt leeg na het bestandsvenster** — Uit de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679). Opent de gebruiker op het beginscherm het bestandsvenster voor een back-up, dan zijn daarna eigenaar, repository, branch en pad in het dichtgeklapte GitHub-formulier leeg. "Status opnieuw controleren" zet ze terug. Oorzaak: `beginHold` wist ook de standaardwaarden.
 - #24 **Melding bij een verkeerd bestand in een open kluis** — Uit dezelfde herbeoordeling. De app zegt "De handeling is niet bevestigd" in plaats van dat het geen geldig kluisbestand is. De kluis verandert niet.
+
+### Uit de [beoordeling van PR #95](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8071239441), niet-blokkerend
+Alleen voor apps met `vaultStorageBackend: 'indexedDB'`.
+- #26 **Veld dat bij `change` opslaat** — Start de automatische synchronisatie tijdens een typepauze, dan wordt de halve waarde opgeslagen, bouwt het scherm opnieuw op en gaan de volgende letters verloren. Oplossen vóórdat een app die zo opslaat overgaat op deze opslag. Films slaat invoer niet zo op. Voor Project Tracker is dit nog na te gaan.
+- #27 **"Opnieuw tonen" tijdens een trage, asynchrone `ctx.update()`** — Die klik breekt de wijziging af. De app krijgt wel een fout. Zonder klik rondt de wijziging af.
+- #28 **Gestapelde dialogen** — Ze komen terug in de volgorde van de pagina, niet in de volgorde van openen. Films gebruikt zelf geen dialogen.
+- #29 **Gekozen bestand en echt nieuwe gegevens** — Komen er bij terugkeer echt nieuwe gegevens binnen, dan vervalt een gekozen bestand zonder melding.
+- #30 **Leesactie die al liep** — `getDeviceSettings()` kan nog antwoorden, inclusief token, terwijl de app is afgedekt. In v1.12.0 werd dat geweigerd en het contract zegt "elke leesactie". Code of contract aanpassen.
+- #31 **Opslaan met vertraging** — Slaat een app bijvoorbeeld 500 ms na het typen op, dan wordt dat geweigerd als de gebruiker intussen van venster wisselt. De tekst blijft staan. Volgens contract, maar app-bouwers moeten het weten: opnemen in de uitleg voor apps.
