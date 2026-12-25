@@ -23,7 +23,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- D33 / PT-D15: [PR #83](https://github.com/Gertjun/PWA-Core/pull/83) en [ontwikkeldossier](docs/INDEXEDDB-VAULT-STORAGE.md). Stand 9 december 2026: M3f.10 `3c0a44f303508bd77dcbd22c91bf7b9c7bd5d9d2` / tree `fa083851120ece77cdd324550d28ed94f8352ce3`, [CI 48392591395](https://github.com/Gertjun/PWA-Core/actions/runs/48392591395), job 148620233425 success: 257/257 Node, vier Chromium-suites, 12/12 entryscenario's, M4 proeven groen. M5.0 gebundelde reviewvoorbereiding; voorstel beperkte eerste opt-in ter besluitvorming, publieke selector nog geblokkeerd. Verdere geheugenoptimalisatie uitgesteld, risico/criteria open; onafhankelijke M5, gecombineerde integratiekandidaat, fysieke en formele releasepoorten open. Geen officiële release/appactivering.
+- 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis`. De runtime is gelijk aan die in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83), waar H1 stilstaat. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
+- Nog open vóór uitgave: de eisen 5a t/m 5f uit D34, waaronder de aansluiting van de publieke start, de onafhankelijke eindbeoordeling en de proeven op iPhone en Windows-pc. De start met IndexedDB weigert nog bewust. Geen release of activering in een app.
 
 ## Principes
 

@@ -4,7 +4,7 @@
   "releaseStatus": "unreleased",
   "source": {
     "repository": "Gertjun/PWA-Core",
-    "ref": "feature/indexeddb-vault-storage",
+    "ref": "feature/indexeddb-een-kluis",
     "commit": "373d9587cb36ff03c7bde0dd0182d989de860904"
   },
   "allowlist": [

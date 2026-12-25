@@ -3,7 +3,7 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 8 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
+Bijgewerkt op 25 december 2026 · v1.11.0 gepubliceerd, v1.12.0 D33 ontwikkelkandidaat
 
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #21. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
@@ -40,4 +40,4 @@ Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij 
 - #19 **D32 / PT-D14** — [contract](docs/REVISION-BOUND-UPDATES.md); technisch geaccepteerd op e297fdc95594d572e005e4bf913b085fd3b75386; definitieve releasekandidaat en eind-CI inclusief releasevalidator; aparte merge/tag/publicatieautorisatie vereist. Fysieke platform- en app-integratieproeven open.
 
 ## Grote kluisopslag
-- #20 **D33 / PT-D15** — [ontwerp en actuele bewijzen](docs/INDEXEDDB-VAULT-STORAGE.md), [PR #83](https://github.com/Gertjun/PWA-Core/pull/83). M3f.10 12/12, M4.1–3/5/6/8 groen; read-copy-experiment niet vrijgegeven, optimalisatie op opdracht uitgesteld, risico/criteria open. M5.0 bewijsindex + beperkte eerste opt-in ter beoordeling. Na afzonderlijk scopebesluit publieke selector-kandidaat, volledige contract-/integratievalidatie en onafhankelijke M5; fysieke, lokale capaciteit- en formele releasepoorten behouden. Geen automatische appmigraties.
+- #20 **D33 / D34, opslag voor één kluis** — [dossier](docs/INDEXEDDB-VAULT-STORAGE.md). Films is de eerste app, daarna Project Tracker. Nog te doen vóór uitgave, volgens [D34](DECISIONS.md) punt 5: (a) nieuwe code overschrijft de verwijzing niet; (b) herstelroute als de verwijzing of de database weg is; (c) proef met een oud open tabblad tijdens het overzetten; (d) bewijs dat de localStorage-route gelijk blijft; (e) onafhankelijke eindbeoordeling; (f) proeven op iPhone en Windows-pc. Ook nodig: de publieke start aansluiten. H1 staat stil in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83).

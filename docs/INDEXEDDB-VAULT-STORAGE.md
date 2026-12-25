@@ -1,4 +1,7 @@
 # D33 / PT-D15 – transactionele opslag
+
+> **25 december 2026, [D34](../DECISIONS.md):** dit deel wordt los van H1 uitgebracht. De tekst hieronder is de historische stand van 9 december 2026. Waar zij afwijkt, gaat D34 voor. Latere aantekeningen over H1 staan in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83).
+
 ## Basis en inventarisatie
 Officiële immutable v1.11.0 373d9587cb36ff03c7bde0dd0182d989de860904. Project Tracker capaciteit CI 47348716805/47349135747: 4.197.132 plaintext bytes, 5.596.504 envelope bytes, localStorage quota; vorige durable bytes intact, pending/recovery only. Geen acceptatie op karakterisering. 
 | Pad | Huidige afhankelijkheid | D33 taak |
