@@ -1,6 +1,6 @@
 # Changelog – PWA-Core
 
-## 1.12.1 – niet gepubliceerd
+## 1.12.1 – 25 december 2026
 
 Alleen voor apps met `vaultStorageBackend: 'indexedDB'` ([D36](DECISIONS.md)).
 
@@ -8,6 +8,7 @@ Alleen voor apps met `vaultStorageBackend: 'indexedDB'` ([D36](DECISIONS.md)).
 - Hersteld: een wijziging die een app opslaat op het moment dat de pagina de focus verliest, werd afgebroken. Die mag nu afronden.
 - De automatische synchronisatie na een wijziging wacht zolang de gebruiker aan het typen is.
 - Hersteld na de eerste beoordeling: ook ná een synchronisatie zonder nieuwe gegevens blijven tekst, open dialoog en gekozen bestand staan. Dat geldt ook als het ophalen lukt maar het versturen mislukt of wordt onderbroken.
+- **Voor apps waarvan `merge()` lijsten sorteert:** bewaar ze ook zelf in die volgorde, anders kost een synchronisatie zonder nieuws alsnog ongeslagen invoer ([contract](docs/CONTRACTS.md)).
 - Een opslagfout tijdens een synchronisatie verwijdert het appscherm nu ook echt. Een onderbroken automatische synchronisatie volgt na terugkeer alsnog.
 
 ## 1.12.0 – 25 december 2026

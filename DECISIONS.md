@@ -249,3 +249,10 @@ Bron: Geert, akkoord in het gesprek van 25 december 2026. Aanleiding: [Films PR 
 1. Verliest de pagina de focus, is hij verborgen of wordt er gesynchroniseerd, dan blijft het appscherm in de pagina staan. Het wordt niet getoond en heeft geen toegang tot de kluis. Tot en met v1.12.0 werd het verwijderd.
 2. Gevolg: kluisgegevens op dat scherm blijven in die tijd in het geheugen van de pagina. Dat is ook zo in de oude opslag. Bij vergrendelen (ook automatisch), pagina verlaten en een app-update wordt het scherm nog steeds verwijderd.
 3. Dit wordt v1.12.1. De beoordeling doet een andere sessie dan de bouwer. Merge, uitgave en gebruik in Films vragen elk apart akkoord.
+
+### D37 – Merge en uitgave v1.12.1 (25 december 2026)
+Bron: Geert, in het gesprek van 25 december 2026 na de [positieve herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8076272803) van Core `a2703d440cd6962545fc3d903565c3b677b65df1` samen met Films `b526b1c0fbba432dada97b34cc0b682141531dbf`.
+
+1. Geert geeft akkoord voor de merge van [PR #95](https://github.com/Gertjun/PWA-Core/pull/95) en de uitgave van v1.12.1.
+2. Niet getest op iPhone, iPad, Safari en Windows, met echte passkeys of met echt GitHub. D35 blijft daarvoor gelden.
+3. Merge en ingebruikname van Films vallen hier niet onder en vragen apart akkoord.
