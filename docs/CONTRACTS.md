@@ -82,6 +82,8 @@ Aanvullende opslagcontractmethoden (vanaf de nog niet gepubliceerde Core-fix):
 
 De contracttests moeten controleren dat deze eigenschappen beschikbaar zijn en dat `update` de wijziging opslaat voordat de promise is afgerond.
 
+**D33 (opt-in IndexedDB, ontwikkelkandidaat):** de opdrachtgever heeft op 9 december 2026 de strengere sessiegrens voor `retryStorage()` geaccepteerd. Alleen een actuele gezonde context kan via de eigen queue de duurzame revisie bevestigen (`{ durableRevision }`, opaque token; geen fictieve numerieke legacyrevisie). Een gezonde bevestigde snapshot hoeft niet opnieuw geschreven te worden. Bij pending/blocked wordt toegang geweigerd en de bestaande fout-/intrekkingsroute gebruikt; de actuele vertrouwde shell verzorgt één expliciete pending-retry, zonder automatische reveal of mutatorretry. Retired/suspended context weigert ook late resultaten. De standaard localStorage-route blijft onveranderd; D33 is niet officieel gepubliceerd.
+
 ## 3. Opslag- en versleutelingscontract
 
 ### 3.1 Lokale opslag
@@ -388,3 +390,15 @@ Een app is pas gemigreerd als tests aantonen dat alleen de noodzakelijke GitHub 
 
 ## App-specifieke lokale instellingen en externe requests (D31)
 Zie [APP-DEVICE-SETTINGS](APP-DEVICE-SETTINGS.md). Optioneel `ctx.getAppDeviceSettings()`, `ctx.updateAppDeviceSettings(syncMutator)` en `ctx.getExternalRequestSignal()`. De gereserveerde namespace wordt door legacy shell-setters beschermd; geen claim van isolatie tegen eigen vertrouwde same-origin JavaScript. Een provider moet het verkregen signal vóór verzoek én na iedere await controleren, late resultaten en geheugencache bij abort wissen. De Core start geen externe providerverzoeken. D30-restorepreview blijft opt-in en wordt binnen de settings-transitie uitgevoerd; geannuleerde preview heeft geen storage- of syncwrite.
+
+
+**D33 (opt-in IndexedDB, ontwikkelkandidaat) lifecycle-sync:** Opdrachtgever accepteert op 9 december 2026 expliciet het [D33 lifecycle-syncvoorstel](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7557404472). Uitsluitend voor de optionele IndexedDB-route: geen nieuw netwerkverkeer na achtergrond-/lockintentie; lopende requests en context intrekken, duurzame dirty wijzigingen behouden, geen onzekere acknowledgement. Bij volgende geauthenticeerde zichtbare online sessie gewone start/reconnect-sync; bij werkelijke achtergrondterugkeer van nog actieve sessie één nieuwe gecontroleerde foreground-sync als dirty, bevestiging onbekend of ouder dan 30 seconden (negatieve leeftijd geldt als onzeker). Geen hergebruik van retired timer/context/request, geen automatische mutatorretry, pending/blocked uitsluitend herstel. Alleen blur/focus is geen sync-aanleiding. Standaard localStorage-contract blijft ongewijzigd. Geen appopt-in, release of activering door dit akkoord.
+
+## Opslagkeuze voor één kluis (D34, nog niet uitgebracht)
+
+- `APP.vaultStorageBackend` is `'localStorage'` (ook als het veld ontbreekt) of `'indexedDB'`. Een andere waarde weigert de start. `start()` in `shell.js` laadt alleen de gekozen schil en valt nooit terug op de andere.
+- `'indexedDB'` vraagt om de paginasjabloon met `data-mode="page"`, een `validatePayload`, een service worker die `GET_VERSION` beantwoordt en een `APP.version` die daarmee gelijk is. Afwijkende opmaak weigert vóór er opslag wordt gelezen.
+- Overzetten gebeurt alleen na een bewuste keuze met wachtwoord. Terug naar localStorage kan via een back-up; een oudere appversie kan de overgezette kluis niet openen.
+- **Offline-cache, ook voor apps op localStorage:** `shell.js` laadt vanaf deze versie `js/core/shell-legacy.js`. Elke app die deze Core overneemt, moet dat bestand in de `PRECACHE` van de eigen service worker zetten. Ontbreekt het, dan start de app niet zonder netwerk. `tools/precache.mjs` controleert dit, samen met de rest van de allowlist.
+- **Formulieren bij focusverlies (`'indexedDB'`):** een geopend formulier voor een back-upbestand of voor de GitHub-gegevens blijft ingevuld als de pagina de focus verliest of verborgen is. Zolang dat duurt ligt de privacy-afscherming eroverheen, is een zichtbaar gemaakt wachtwoord weer gemaskeerd en kan het formulier niets uitvoeren. Het vervalt bij vergrendelen (ook automatisch), bij het verlaten van de pagina, bij een app-update en na tien minuten. Alle andere formulieren en alle kluisgegevens verdwijnen direct, zoals voorheen. Keert de gebruiker terug in zo'n formulier, dan start er geen automatische synchronisatie.
+- `createVault()` werpt `VaultMovedError` bij schrijven, aanmaken, importeren of resetten zodra onder `<prefix>:vault` een verwijzing met `backend` staat. Er wordt dan niets gewijzigd.

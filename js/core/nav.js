@@ -49,9 +49,9 @@ function readCollapsed() {
 }
 
 /**
- * @param {{screens: Array, host: Element, onChange: (id: string) => void, onSettings: () => void, onLeaveSettings: () => void}} opts
+ * @param {{screens: Array, host: Element, onChange: (id: string) => void, onSettings: () => void, onLeaveSettings: () => void, isCurrent?: () => boolean}} opts
  */
-export function createNav({ screens, host, onChange, onSettings, onLeaveSettings }) {
+export function createNav({ screens, host, onChange, onSettings, onLeaveSettings, isCurrent = () => true }) {
   const all = [...(screens?.length ? screens : [{ id: 'main', label: 'Overzicht', icon: 'overview' }]), SETTINGS];
   let appScreen = all[0].id; // laatst gekozen scherm van de app zelf
   let current = appScreen;   // wat er nu te zien is (ook 'settings')
@@ -59,10 +59,10 @@ export function createNav({ screens, host, onChange, onSettings, onLeaveSettings
 
   const buttons = all.map((s) => h('button', {
     type: 'button', class: 'app-nav-btn', title: s.label, dataset: { screen: s.id },
-    onClick: () => (s.id === 'settings' ? onSettings() : select(s.id)),
+    onClick: () => { if (isCurrent()) s.id === 'settings' ? onSettings() : select(s.id); },
   }, icon(s.icon), h('span', { class: 'app-nav-label' }, s.label), h('span', { class: 'app-nav-badge', hidden: true })));
 
-  const collapseBtn = h('button', { type: 'button', class: 'app-nav-collapse', onClick: () => setCollapsed(!readCollapsed()) },
+  const collapseBtn = h('button', { type: 'button', class: 'app-nav-collapse', onClick: () => { if (isCurrent()) setCollapsed(!readCollapsed()); } },
     icon('collapse'));
   const brand = h('div', { class: 'app-nav-brand' },
     h('img', { src: 'icons/icon-192.png', alt: '', class: 'app-brand-icon', width: 36, height: 36 }),

@@ -199,3 +199,46 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 Opdrachtgever accepteert PT-D14 op 4 december 2026. Project Tracker karakterisering CI 47338729661 bevestigt stale snapshot na sync en gegevensverlies bij onvoorwaardelijke setData. Centrale opt-in APP.revisionBoundUpdates en eenmalige begin/commit/cancel factory-API op officiële immutable v1.10.0 2134cc632d3e8c7f7ada8794d785607040f49c05. Appmutator niet automatisch herhalen; legacy en expliciete vertrouwde vervangingsroutes behouden. Onafhankelijke race- en regressietests, afzonderlijke branch/PR, geen merge of publicatie. [Contract](docs/REVISION-BOUND-UPDATES.md).
 
 - **Technische acceptatie D32:** opdrachtgever accepteert op 4 december 2026 exact `e297fdc95594d572e005e4bf913b085fd3b75386`, PR #82, [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, Chromium en 21 checksums, inclusief vastgelegde beperkingen. Uitsluitend definitieve releasevoorbereiding en eindvalidatie toegestaan; geen merge, tag of publicatie. Runtime en tests blijven identiek.
+
+### D33 – optionele transactionele IndexedDB-kluisopslag (PT-D15)
+Opdrachtgever accepteert PT-D15 op 4 december 2026. Project Tracker CI 47348716805 en 47349135747 bewijzen 4197132 bytes -> 5596504 bytes envelope, localStorage quotaweigering en generieke status. Basis officiële immutable v1.11.0 373d9587cb36ff03c7bde0dd0182d989de860904. Opt-in, backwards compatible, behoud D30–D32, veilige migratie en correcte quotadiagnostiek. Geen historiecompactie, geen stille fallback, geen andere appwijzigingen. Afzonderlijke branch/PR, onafhankelijke storage/migratie/race/capaciteitsproeven. M1 bouwt alleen geïsoleerde recordbackend en staging; actieve omschakeling geblokkeerd tot volgende integratiemijlpalen. [Contract](docs/INDEXEDDB-VAULT-STORAGE.md). Geen merge/publicatie.
+
+- **D33 compatibiliteitsgrens retryStorage — opdrachtgever akkoord 9 december 2026:** expliciete instemming met [voorstel PR #83](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7553978014). Alleen de actuele gezonde IndexedDB-appcontext heeft retryStorage; bevestig de actuele duurzame revisie via de bestaande geserialiseerde flush/CAS-leespoort, resultaat {durableRevision}, geen onnodige write bij bevestigde opslag. Pending/blocked of ingetrokken context weigert; uitsluitend de actuele vertrouwde shell biedt een expliciete revisiegebonden retry van pending opslag en afzonderlijke bewuste reveal. Geen automatische retry van mutator, geen herstelcapability voor oude context; legacy localStorage-contract blijft ongewijzigd. Geen nieuwe appopt-in, release of activering.
+
+- **D33 compatibiliteitsgrens lifecycle-sync — opdrachtgever akkoord 9 december 2026:** Opdrachtgever accepteert op 9 december 2026 expliciet het [D33 lifecycle-syncvoorstel](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7557404472). Uitsluitend voor de optionele IndexedDB-route: geen nieuw netwerkverkeer na achtergrond-/lockintentie; lopende requests en context intrekken, duurzame dirty wijzigingen behouden, geen onzekere acknowledgement. Bij volgende geauthenticeerde zichtbare online sessie gewone start/reconnect-sync; bij werkelijke achtergrondterugkeer van nog actieve sessie één nieuwe gecontroleerde foreground-sync als dirty, bevestiging onbekend of ouder dan 30 seconden (negatieve leeftijd geldt als onzeker). Geen hergebruik van retired timer/context/request, geen automatische mutatorretry, pending/blocked uitsluitend herstel. Alleen blur/focus is geen sync-aanleiding. Standaard localStorage-contract blijft ongewijzigd. Geen appopt-in, release of activering door dit akkoord.
+
+### D33 — aanvullende opdrachtgeverrichting: uniforme Template-architectuur (9 december 2026)
+De opdrachtgever verwerpt een beperkte eerste implementatie voor alleen standaardapps en kiest vervolgens expliciet voor ombouw van de oorspronkelijke afwijkende apps naar dezelfde PWA-Template-schil en technische structuur als de overige PWA's. Geen permanente uitzonderingsschillen in Core. Doelrichting vastgesteld, uitwerking [harmonisatiedossier](https://github.com/Gertjun/PWA-Core/blob/0f03195174c0a62f432decf9bd69483778541146/docs/TEMPLATE-SHELL-HARMONIZATION.md) ter beoordeling. Core eigenaar van generieke beveiligde capabilities, Template eigenaar van standaardopbouw, applicaties eigenaar van domein en lokale migratie. Multi-vault/privacygrenzen, bestaande gegevenssemantiek, backwards compatibility en alle eerdere acceptaties blijven behouden. Niet automatisch een schemawijziging, afschaffing van wachtwoordfallback, lokale besluitwijziging, opt-in, merge, release of publicatie; opvolgende lokale besluiten en concrete migratie-/beveiligingsontwerpen apart. Governance-programma niet heropenen. Geen verdere geheugenoptimalisatie nu, geen risicosluiting.
+
+### D33 — aanvullende opdrachtgevercorrectie: integrale harmonisatie, geen deelroute (9 december 2026)
+De opdrachtgever wijst de afzonderlijke H1-P1-aanpak af; het structurele verschil tussen apps moet direct binnen de lopende ontwikkeling opgelost worden. Geen tijdelijke appworkarounds of voor een subset geschikte eerste capabilityrelease. H1-D01–04 en AC01–08 integraal ontwerpen en beoordelen; parallelle interne werkstromen zijn mogelijk, geen afzonderlijke deelvrijgave. [H1.3](https://github.com/Gertjun/PWA-Core/blob/0f03195174c0a62f432decf9bd69483778541146/docs/TEMPLATE-SHELL-HARMONIZATION.md#9-h13--opdrachtgevercorrectie-integrale-harmonisatie-op-de-kritieke-route) bevat voorgestelde uitvoeringsroute en poorten. Vervangt uitsluitend het P1-deelvoorstel, geen eerdere acceptatie, lokale beveiligings-/domeingrens of officiële release-/pinregel. Concrete nieuwe runtime-, crypto-, schema-, lokale schrijf- en publicatieautorisaties blijven afzonderlijk nodig.
+
+### D34 – Opslag voor één kluis eerst (25 december 2026)
+D33 staat nog niet op `main`, maar op `feature/indexeddb-vault-storage` ([PR #83](https://github.com/Gertjun/PWA-Core/pull/83)). Bron: [besluit van de opdrachtgever](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-8063554463).
+
+Dit besluit vervangt van D33 (9 december 2026) alleen de bepaling "geen deelroute". Eén gedeelde schil voor alle apps blijft het doel.
+
+1. IndexedDB-opslag voor één kluis wordt een zelfstandige, optionele Core-release. Films is de eerste app, daarna Project Tracker.
+2. H1, inclusief punt D, staat stil. Er komt geen ronde R7-G. De NO-GO blijft staan, het werk blijft bewaard en komt niet in deze release.
+3. H1 laat de opslag voor één kluis later ongemoeid. Apps met één kluis hoeven hun gegevens niet nog eens te verhuizen.
+4. Er komen geen uitzonderingen per app in Core. De andere apps blijven op hun huidige opslag en mogen inhoudelijk worden doorontwikkeld. Bij Cryptotracker en Vaste Lasten blijven schil, login en sync ongewijzigd.
+5. Verplicht vóór uitgave:
+   - a. nieuwe code weigert de verwijzing naar de nieuwe opslag te overschrijven;
+   - b. er is een geteste herstelroute als de verwijzing of de database weg is;
+   - c. een oud tabblad dat openstaat tijdens het overzetten is getest;
+   - d. de bestaande localStorage-route werkt aantoonbaar ongewijzigd;
+   - e. een onafhankelijke eindbeoordeling is positief;
+   - f. proeven op iPhone en Windows-pc zijn geslaagd.
+6. Deze eisen liggen vooraf vast, met maximaal twee herstelronden. Daarna kiest Geert: accepteren, vereenvoudigen of stoppen. Bij schade voor gebruikers geldt geen maximum en blijft uitgave geblokkeerd. Schade telt als de beoordelaar een concreet, herhaalbaar scenario laat zien waarin een gebruiker gegevens of toegang verliest, of gegevens uitlekken.
+7. Alleen gevolgen voor gebruikers blokkeren, of een proef die zo'n fout aantoonbaar mist. Iemand anders dan de bouwer bepaalt het risico.
+8. Merge, release en ingebruikname vragen elk apart akkoord van Geert.
+
+### D35 – Uitgave v1.12.0 zonder apparaatproef (25 december 2026)
+Bron: Geert, in het gesprek van 25 december 2026 na de [positieve herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) van `3c61d7fea82f513576628d49963e9844998460fe`.
+
+1. D34 punt 5f (proeven op iPhone en Windows-pc) vervalt als eis vóór uitgave. De proeven zijn niet uitgevoerd. Geert accepteert het risico dat er in een echte app iets stukgaat; problemen worden dan hersteld.
+2. De apps gaan één voor één over: eerst Films, daarna Project Tracker, pas als Films goed loopt. De andere apps blijven op hun huidige opslag.
+3. Vlak vóór het overzetten van een app maakt de gebruiker een versleutelde back-up en controleert hij dat het bestand er staat. Terug naar een oudere appversie kan alleen via een back-up of GitHub.
+4. Geert geeft akkoord voor de merge van [PR #94](https://github.com/Gertjun/PWA-Core/pull/94) en de uitgave van v1.12.0. Ingebruikname in een app vraagt per app apart akkoord.
+
+De overige punten van D34 blijven gelden.

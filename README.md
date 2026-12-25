@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** [v1.10.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.10.0) is gepubliceerd en immutable; v1.11.0 is definitieve D32-releasekandidaat (niet gepubliceerd).
+**Status:** [v1.11.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.11.0) is officieel immutable gepubliceerd; v1.12.0 is vrijgegeven voor publicatie ([D35](DECISIONS.md)), zie [Releases](https://github.com/Gertjun/PWA-Core/releases).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,10 +22,9 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 4 december 2026: officiële immutable v1.10.0, commit `2134cc632d3e8c7f7ada8794d785607040f49c05`; D30 en D31 inbegrepen.
-- D32 / PT-D14 technisch geaccepteerd door opdrachtgever op `e297fdc95594d572e005e4bf913b085fd3b75386`, [PR #82](https://github.com/Gertjun/PWA-Core/pull/82), [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, 21 checksums en Chromium-race groen. [Contract](docs/REVISION-BOUND-UPDATES.md).
-- Definitieve v1.11.0-releasekandidaat: uitsluitend manifestvrijgavestatus en documentatie gewijzigd; alle 21 runtimebestanden en checksums en tests ongewijzigd. Onafhankelijke eind-CI inclusief releasevalidator vereist. Manifeststatus `released` is een technische publicatievoorwaarde, geen GitHub Release, merge of toestemming.
-- Fysieke platform- en ontvangende app-integratieproeven D31/D32 open. Project Tracker blijft op officiële 1.9.0, schema 1; geen andere apps gewijzigd.
+- Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
+- 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis` ([PR #94](https://github.com/Gertjun/PWA-Core/pull/94)). De eisen 5a t/m 5d zijn gebouwd en getest, en de normale start is aangesloten. De [eerste eindbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8064888977) gaf NO-GO: een back-up kiezen lukte niet op een computer. Dat is hersteld in herstelronde 1; de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) gaf GO. Tests: 264/264 Node, 28 checksums, oude versies en zes browserproeven. Een app kiest deze opslag zelf; zonder keuze blijft localStorage in gebruik. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
+- v1.12.0 wordt uitgegeven zonder [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md): Geert liet die eis vervallen en accepteert het risico ([D35](DECISIONS.md)). Nog geen app gebruikt de nieuwe opslag. Films is de eerste, met een eigen PR en apart akkoord.
 
 ## Principes
 

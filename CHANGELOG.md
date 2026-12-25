@@ -1,6 +1,118 @@
 # Changelog – PWA-Core
 
-## 1.11.0 – D32 definitieve releasekandidaat (niet gepubliceerd)
+## 1.12.0 – 25 december 2026
+
+- Uitgegeven zonder proeven op iPhone en Windows-pc, op besluit van de opdrachtgever ([D35](DECISIONS.md)).
+
+- D34: opslag voor één kluis losgemaakt van H1 (PR #83).
+- D34 5a: `vault-factory.js` weigert met `VaultMovedError` elke schrijfactie zodra de kluis in de nieuwe opslag staat. Voor gewone kluizen verandert er niets.
+- D34 5b: nieuwe toestanden `marker-lost` en `database-lost`, met herstelschermen. Een verdwenen verwijzing komt alleen terug met het juiste wachtwoord. Een andere kluis op die plaats wordt eerst als kopie aangeboden. Is de database weg, dan kan de gebruiker koppelen, terughalen van GitHub of een back-up terugzetten; opnieuw beginnen vraagt een aparte bevestiging. GitHub en back-up zijn ook te kiezen bij een eerste start.
+- D34 5b, herstelronde 1: een gekozen back-upbestand en de ingevulde GitHub-gegevens blijven staan als de pagina de focus verliest. Voorheen verdween het formulier zodra het bestandsvenster opende, waardoor een back-up terugzetten, vervangen of samenvoegen op een computer niet lukte. Kluisgegevens blijven zonder focus afgeschermd; het wachtende formulier vervalt bij vergrendelen, bij het verlaten van de pagina en na tien minuten.
+- D34: het losse woord "null" is weg uit het back-upscherm.
+- **Actie voor elke app, ook met localStorage:** zet `js/core/shell-legacy.js` in de offline-cache (`PRECACHE`). `shell.js` laadt dit bestand; zonder deze regel start de app niet zonder netwerk.
+- D34 5c: een onderbroken overzetting blokkeert niet meer als een oude versie daarna nog iets wijzigde. In alle 33 onderzochte combinaties per oude versie bleven de gegevens bereikbaar.
+- D34: `shell.js` start de IndexedDB-schil als de app `vaultStorageBackend: 'indexedDB'` kiest. Zonder keuze blijft localStorage in gebruik; er is geen terugval tussen beide.
+- D33: experimentele read-copy-optimalisatie onderzocht en ingetrokken vóór vrijgave wegens gemeten stress-RSS-regressie; oorspronkelijke opslagvalidatie exact hersteld, aanvullende isolatie-/invalid-record-/schrijfgrensproeven en gecontroleerde benchmark behouden.
+- D33: page-template behoudt app-eigen instellingenclasses, data-title en relatieve menuvolgorde; afzonderlijke apparaatinstellingen blijven vooraan. Onondersteunde markup blijft expliciet geweigerd.
+- D33: herstel bestaande appnaam-hint voor wachtwoordmanagers in normale unlock- en wachtwoordwijzigingsformulieren; uitsluitend presentatie, geen authenticatieparameter of nieuw herstelcontract.
+- D33: offline entry hergebruikt uitsluitend de exact passende actieve controlling service worker; geen register/updatefetch of fallback vanuit de app.
+- D33: sessiegebonden passkey-onboarding met expliciete nieuwe/bestaande keuze, app-eigen bestaande dismissvoorkeur en bestaande beveiligingsactie; geen automatische registratie.
+- D33: wachtwoord tonen/verbergen en gedeelde sterkte-indicator, reset bij afwijzing/afscherming; één best-effort persistent-storageverzoek na geauthenticeerde reveal.
+- D33: entry draagt initiële focus-/backgroundgrens over aan deelhost, gebruikt bestaande privacy-cover; ongeldige config/extra markup weigert vóór opstart.
+- D33: afgebakende Template-entrykandidaat voor synthetische verificatie met echte worker, appconfig en page-settings; publieke shell-selectie blijft geblokkeerd.
+- D33: geaccepteerd lifecycle-syncbeleid; nieuwe gecontroleerde foreground-sync bij werkelijke terugkeer en dirty/verouderde status, geen netwerkstart na afscherming/lock.
+- D33: verouderd afmeldoffer weigert zonder valse externe-conflictclassificatie; dubbele achtergrond-events kunnen een onderbroken automatische passkeypoging niet opnieuw activeren.
+- D33: revision-bound gekoppelde-apparatenbeheer via bestaande Core-verwijderadministratie; statische bestemmingsdefaults vullen uitsluitend lege configuratievelden vooraf in.
+- D33: interne optionele passkey-opstartbinding, één automatische poging bij eerste geverifieerde start of terugkeer, geen poging na handmatige lock/focus alleen, wachtwoordfallback en privacy-intrekking.
+- D33: gedeelde syncdetailsdialoog met afzonderlijke laatst bevestigde sync en app-mutatiemoment, metadata-only headerstatus, queue- en privacygrenzen; geen render-time IDB-herlezing.
+- D33: nog niet gestarte deelhost biedt geen inspectiecontrol; koppellink direct uit URL zonder opslaginspectie, privacy trekt pre-start aanbod in. Worker-gate kan niet via statusknop/hashchange/resume worden omzeild.
+- D33: deelhost kan de vertrouwde bestaande app-header klonen per actuele sessie, met echte base.css/createNav-layout, afzonderlijke settingscontent en ingetrokken controls.
+- D33: centrale Over deze app-pagina en expliciete read-only updatecontrole via de geverifieerde workerbinding; geen automatische activatie of late viewbevestiging.
+- D33: expliciet geaccepteerde retryStorage-compatibiliteit in actuele gezonde context; pending herstel alleen via vertrouwde shell, geen extra write of oude contextcapability.
+- D33: een actuele recoveryknop is gebonden aan de eigen DOM, sessie en duurzame revisie; verouderde controls en dubbele retry geweigerd.
+- D33: actuele appweergave na bevestigde lokale mutatie onafhankelijk van autosync, en settings:open vóór normale en app-context centrale instellingen; ingetrokken context blijft geweigerd.
+- D33: eenmalige, opnieuw wachtwoord-geauthenticeerde herstelinterface na afgewezen lokale payload; privacy-intrekking en behoud van oorspronkelijke opslag.
+- D33: afzonderlijke vergrendelde herstelprimitief voor wachtwoord-geauthenticeerde, ontsleutelbare maar app-ongeldige actieve IndexedDB-kluizen; uitsluitend exacte versleutelde envelop, geen sessie of write; UI nog niet aangesloten.
+
+- D33: expliciete lokale appmigratie vóór eerste reveal, behoud van vooraf vastgelegde verwijderhistorie en één gevalideerde kandidaatcommit; nieuwere schema's blokkeren.
+
+- D33: expliciete conflictherstelinterface met afzonderlijke versleutelde kopieën, gebruikersbevestiging en nieuwe authenticatie.
+
+- D33: afzonderlijke, expliciete conflictvrijgave op sessieniveau na voorbereiding van beide versleutelde herstelversies; nog geen UI-route.
+
+- D33: expliciete deelhost-lifecycle voor geconfigureerde opstart-/reconnectsync, offline abort en intrekking van stale reconnects; geen netwerk bij vergrendelde sessie.
+
+- D33: geverifieerde initiële worker-opstart via expliciete startVerified, fail-closed bij ontbrekende of afwijkende actieve versie; normale entry nog niet aangesloten.
+
+- D33: generiek instellingenmenu in de deelhost, optionele app-eigen instellingenpagina's en sessiegebonden groepspaneel met bestaande centrale routes.
+
+- D33: aanvullende sync vernieuwt actuele appweergave bij gewijzigde payloadrevisie, ook na een latere bestandsleesfout; metadata-only veroorzaakt geen hertekening.
+
+- D33: sessiegebonden app-context syncConfigured en readSyncFile na bevestigde kluissynchronisatie; ingetrokken context krijgt geen late resultaten.
+
+- D33: expliciete onversleutelde export van bevestigde app-data, met privacywaarschuwing en revisiecontrole; geen apparaatinstellingen.
+
+- D33: expliciete vervangingsinterface in de deelhost, met herstelkopieoptie en verplichte herauthenticatie; gescheiden van D29/D30.
+
+- D33: afzonderlijke transactionele vervangingskandidaat met herencryptie van apparaatinstellingen en veilige credentialvolgorde; nog geen UI-route.
+
+- D33: expliciete, revisiegebonden D29-samenvoeging zonder D30-opt-in; D30-preview blijft verplicht waar ingesteld, geen vervangingsroute.
+
+- D33: gelijktijdige zichtbare heropenverzoeken delen één revisiecontrole; privacy-intrekking blijft van kracht.
+
+- D33: normale versleutelde back-up in deelhost leest uitsluitend de bevestigde envelop; herstelpreview opt-in en pending-recovery blijven gescheiden.
+
+- D33: een onverwachte controllerwissel trekt de oude IndexedDB-host in zonder automatische reload of pending-discard; herstel blijft beschikbaar.
+
+- D33: afzonderlijke IndexedDB-updatebinding biedt expliciete service-workerupdate na bevestigde kluissluiting, status en controllergebonden versiecontrole; normale app-entry nog niet aangesloten.
+
+- D33: geïsoleerde updatecoördinator bindt een expliciete overdracht aan dezelfde wachtende worker en controller; nog niet aangesloten op de reguliere service-workerroute.
+
+- D33: voorbereiding van een app-update vereist een vrijgegeven kluissessie en bevestigde opslag. Het huidige document blijft daarna vergrendeld.
+
+- D33: sessiegebonden appnavigatie, badges, meldingen, synchrone bevestiging en routes naar beveiliging, verbinding en herstelpreview in de deelhost.
+
+- D33: binnenkomende koppellinks worden bij de start uit de URL verwijderd. Een passende opstartkeuze kan de code invullen en wacht op expliciete bevestiging.
+
+- D33: optionele herstelpreview in de IndexedDB-deelhost met eenmalige, revisiegebonden samenvoegbevestiging. Annulering of afscherming trekt de preview in.
+
+- D33: expliciete QR/koppelcode-uitgifte en lokaal resetformulier met herstelkopie, eenmalige bevestiging en privacy-intrekking.
+
+- D33: wachtwoord- en passkeybeheer via afgeschermde eenmalige beveiligingsformulieren; nieuwe authenticatie na bevestigde wijziging.
+
+- D33: een nog niet aan de actuele sessie bevestigde apparaatbeleidsmutatie blokkeert reveal; bij onzeker resultaat nieuwe authenticatie vereist.
+
+- D33: afgeschermde revisiegebonden apparaatinstellingen voor idlelock en foreground auto-sync; patch zonder netwerk en behoud andere settings.
+
+- D33: begrensde opt-in foreground auto-sync na duurzame appmutatie; sessie-/contextgeneratie, quiescence en privacy/lock-intrekking, geen polling of automatische retry.
+
+- D33: sessiegebonden idlelock met duurzame apparaatinstelling, expliciete 0, zichtbaarheid-/deadlinecontrole vóór reveal en bestaande lock-intent.
+
+- D33: directe lock-intent ook bij lopende hosthandeling, gecontroleerde drain vóór sessievrijgave; formulierwaarden ingetrokken bij afscherming.
+
+- D33: expliciete verbindingsinstellingen in deelhost, repositorycontrole zonder bestandsschrijfactie, bevestigde disconnect en geen automatische synchronisatie.
+
+- D33: verbindingsbestemmingswijziging en intrekken van oude synchronisatiebevestiging in één duurzame IndexedDB-transactie, inclusief pending/retry.
+
+- D33: expliciete synchronisatie en revisiegebonden statuscontrole in DOM-deelhost; geen polling of automatische bevestiging na onzekere upload.
+
+- D33: DOM-host schermt pending/blocked opslagfouten af; expliciete retry en versleutelde herstelkopieën, zonder pending-discard of automatische hervatting.
+
+- D33: afzonderlijke DOM-opstart- en sessiehost koppelt expliciete kluisacties, privacygate en sessiegebonden appcontext; nog geen volledige publieke IndexedDB-route.
+
+- D33: afgebakende sessiegebonden appcontext voor D32 mutaties, D31 apparaatinstellingen en annuleerbare externe requests; nog niet aangesloten op de normale shell.
+
+- D33: eenmalige, toestand-/revisiegebonden startup-aanbiedingen voor expliciete create, migratie, hervatting, koppeling, unlock en resetherstel; geen automatische actie of nieuwe lock-eigenaar.
+
+- D33: publieke shell-entry kiest vóór import van de legacy-schil; legacy-code byte-identiek verplaatst. De opt-in IndexedDB-schil is nog niet beschikbaar en faalt gesloten, zonder fallback.
+
+- D33: gecontroleerde asynchrone synchronisatiestatus (`readSyncStatus`), uitsluitend bevestigde revisie, dirty en laatst bevestigde tijd. Geen raw sync metadata, geen automatische shellactivering.
+
+- D33: idempotente resetopruiming onder Web Lock, eenmalige bevestiging na versleutelde recovery en staging van een nieuwe generatie na expliciete create/pair.
+- Eerste geïsoleerde transactionele IndexedDB-recordbackend met CAS, abort, namespace, legacy migratiestaging; geïsoleerd omschakelprotocol met v2-marker, herverificatie en hervatting na onderbreking. Fresh-create staging, expliciete opstarttoestanden en blokkade bij verdwenen IndexedDB-record. Beperkte geauthenticeerde sessie met transactionele guarded data-, herstelpreview- en apparaatinstellingenmutaties. Duurzame sync-adapter met pre-PUT bevestiging en async ack, wachtwoordwijziging. Expliciete geauthenticeerde create/migrate/resume-orchestrator. Expliciete passkey-ontgrendeling en guarded lokale enrollment/disable. Geauthenticeerde nieuwe-apparaatkoppeling v2/v3 met transactionele staging, expliciete hervatting en guarded codegeneratie. Geïsoleerde omkeerbare revisiegebonden reset-intentbarrière zonder enige gegevensverwijdering. De latere D33-deelhost en reset-tombstone zijn hierboven vermeld; geen volledige publieke IndexedDB-shell.
+- Correcte quotadiagnose in bestaande vault storage-status.
+
+## 1.11.0 – gepubliceerd op 4 december 2026
 
 - Optionele revisie- en sessiegebonden appmutatie via `APP.revisionBoundUpdates`, eenmalige `beginDataUpdate`, `commitDataUpdate`, `cancelDataUpdate`. Verouderde snapshot vóór dirty metadata/geheugen/opslag geweigerd; bestaande persist/retry en legacy API behouden.
 

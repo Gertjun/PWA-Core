@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../js/core/pairing-ui.js', import.meta.url), 'utf8');
 const dialog = source.slice(source.indexOf('export async function openPairOutDialog'));
-const shell = await readFile(new URL('../js/core/shell.js', import.meta.url), 'utf8');
+const shell = await readFile(new URL('../js/core/shell-legacy.js', import.meta.url), 'utf8');
 
 test('pairing UI keeps the PIN and transfer code in mutually exclusive panels', () => {
   assert.match(dialog, /id: 'pair-code-panel'/);

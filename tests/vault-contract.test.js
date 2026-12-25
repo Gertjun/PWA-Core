@@ -324,3 +324,16 @@ test('pending device settings writes cannot resurrect reset data or overwrite ex
   await vault.reset();await settled;
   assert.equal(localStorage.getItem(vault.KEYS.device),null);assert.equal(vault.hasVault(),false);
 });
+
+test('quota status recognizes normalized full-storage error without leaking details',async()=>{
+ await clean();await vault.create(PASSWORD,sample());
+ const old=localStorage.setItem.bind(localStorage);
+ localStorage.setItem=(key,value)=>{if(key===vault.KEYS.vault)throw new DOMException('synthetic quota','QuotaExceededError');old(key,value);};
+ try{
+  await assert.rejects(vault.setData({profile:{label:'private synthetic marker'}}),/opslag.*vol/i);
+  const status=vault.getStorageStatus();
+  assert.equal(status.pending,true);assert.equal(status.lastError.message,'De opslag op dit apparaat is vol.');
+  assert.ok(!JSON.stringify(status).includes('private synthetic marker'));
+  await assert.rejects(vault.flush(),e=>e.name==='StorageWriteError');
+ }finally{delete localStorage.setItem;await vault.retryFlush();}
+});
