@@ -37,3 +37,7 @@ Deze repository beheert uitsluitend generieke, gedeelde PWA-kernbestanden. De ac
 
 ## Scopegrenzen
 PWA-Core bevat alleen generieke modules en basis-CSS. App-schermen, configuratie, datamodellen, `app.js`, `config.js`, `index.html`, manifest, iconen en de volledige service worker blijven eigendom van iedere app. De service worker krijgt per app een eigen precache-update via de afzonderlijke distributie-PR.
+
+## Centrale governancenorm — 9 december 2026
+
+De opdrachtgever heeft de definitieve centrale governancenorm aangewezen op [exacte normreferentie 6deafef6ffb1c30d7128018c91231f1fd9d675b1](https://github.com/Gertjun/PWA-Core/tree/6deafef6ffb1c30d7128018c91231f1fd9d675b1/docs/governance), tree e088a617d583dc9827bd6c9fabbfe6715a0f07a3. Zie [normaanwijzing en actuele status](docs/governance-program/PROGRAMMA-STATUS.md#definitieve-normaanwijzing--9-december-2026), [normindex](docs/governance/INDEX.md), [workflow](docs/governance/WORKFLOW.md), [uitzonderingen](docs/governance/EXCEPTIONS.md) en [actueel ontwikkelregister](docs/governance/DEVELOPMENT-REGISTER.md). De lokale kopie van de aangewezen inhoud is een integratiekandidaat; de immutable normreferentie blijft leidend. Bestaande technische contracten, officiële Core-releases, lokale uitzonderingen en strengere eisen blijven gelden. Geen runtimewijziging, merge, release, publicatie of installatie door deze documentatievoorbereiding.
