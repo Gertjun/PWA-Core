@@ -204,12 +204,12 @@ async function copies({context,page}){
  }finally{await cdp.detach();}
 }
 // The other device of the user adds an item to the vault on GitHub.
-async function elsewhere(p){
- p.remote.text=await p.page.evaluate(async([text,password])=>{
+async function elsewhere(p,reorder=false){
+ p.remote.text=await p.page.evaluate(async([text,password,reorder])=>{
   const {createVault}=await import('/replace/js/core/vault-factory.js'),m=new Map([['x:vault',atob(text)]]);
   const v=createVault({storagePrefix:'x',kdfIterations:100000,storage:{get length(){return m.size;},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,x)=>m.set(k,x),removeItem:k=>m.delete(k)}});
-  await v.unlockWithPassword(password);const d=v.getData();d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
- },[p.remote.text,pw]);p.remote.sha='synthetic-other';
+  await v.unlockWithPassword(password);const d=v.getData();if(reorder)d.items.reverse();else d.items.push('elders');await v.setData(d);await v.flush();const out=btoa(JSON.stringify(v.getEnvelope()));await v.dispose();return out;
+ },[p.remote.text,pw,reorder]);p.remote.sha='synthetic-other';
 }
 const unfold=(page,action)=>page.locator('details[data-fold='+action+'] summary').click();
 const restoreForms={
@@ -458,6 +458,16 @@ const guards={
    assert.equal(await p.page.evaluate(()=>globalThis.ctx.screen),'edit');assert.deepEqual(await p.page.evaluate(()=>[...globalThis.ctx.data.items].sort()),['elders','hier','private item']);
   }finally{await p.context.close();}
  }])),
+ // Order can have a meaning for an app. The shell does not decide that it has not.
+ async 'alleen de volgorde gewijzigd op een ander apparaat: het scherm toont de nieuwe volgorde'(){
+  const p=await synced('automatisch');try{
+   await connect(p,false);await elsewhere(p,true);
+   await p.page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+40000;}); // long enough ago to sync without a local change
+   await hide(p,true);await away(p);await hide(p,false);
+   await has(p.page,'items:nieuw,private item');await editingAgain(p.page);
+   assert.deepEqual(await p.page.evaluate(()=>globalThis.ctx.data.items),['nieuw','private item']);
+  }finally{await p.context.close();}
+ },
  // The shell keeps a copy of the shown data during a sync. It must go with the view.
  ...Object.fromEntries(['vergrendelen','pagina verlaten','app-update','opslagfout'].map(kind=>['bewaarde gegevens en scherm verdwijnen bij '+kind+' tijdens de synchronisatie',async()=>{
   const p=await editing();try{

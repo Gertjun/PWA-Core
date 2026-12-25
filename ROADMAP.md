@@ -5,10 +5,10 @@
 
 Bijgewerkt op 25 december 2026 · v1.12.0 gepubliceerd, v1.12.1 kandidaat
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #32. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #34. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #25 **v1.12.1: scherm blijft bij een vensterwissel (D36)** — De eerste beoordeling gaf NO-GO; hersteld in [PR #95](https://github.com/Gertjun/PWA-Core/pull/95). Herbeoordeling door een andere sessie, daarna apart akkoord voor merge en uitgave, en de pin in [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2) bijwerken. Eerst nodig voordat een app de nieuwe opslag gebruikt.
+- #25 **v1.12.1: scherm blijft bij een vensterwissel (D36)** — De eerste beoordeling en de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8074419266) gaven NO-GO. Het laatste blokkerende punt is in herstelronde 2 (van maximaal 2) opgelost in [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2); de Core-code is daarbij gelijk gebleven. Nieuwe herbeoordeling door een andere sessie, daarna apart akkoord voor merge en uitgave, en de pin in [Films PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2) bijwerken. Eerst nodig voordat een app de nieuwe opslag gebruikt.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.
@@ -55,3 +55,8 @@ Alleen voor apps met `vaultStorageBackend: 'indexedDB'`.
 - #29 **Gekozen bestand en echt nieuwe gegevens** — Komen er bij terugkeer echt nieuwe gegevens binnen, dan vervalt een gekozen bestand zonder melding.
 - #30 **Leesactie die al liep** — `getDeviceSettings()` kan nog antwoorden, inclusief token, terwijl de app is afgedekt. In v1.12.0 werd dat geweigerd en het contract zegt "elke leesactie". Code of contract aanpassen.
 - #31 **Opslaan met vertraging** — Slaat een app bijvoorbeeld 500 ms na het typen op, dan wordt dat geweigerd als de gebruiker intussen van venster wisselt. De tekst blijft staan. Volgens contract, maar app-bouwers moeten het weten: opnemen in de uitleg voor apps.
+
+### Uit de [herbeoordeling van PR #95](https://github.com/Gertjun/PWA-Core/pull/95#issuecomment-8074419266), niet-blokkerend
+Alleen voor apps met `vaultStorageBackend: 'indexedDB'`.
+- #32 **`ctx.readSyncFile()` bouwt het scherm altijd opnieuw op** — Ook zonder nieuwe gegevens, zichtbaar en na een vensterwissel. Zo was het ook in v1.12.0. De contractregel over `render()` klopt hier dus niet. Oplossen vóórdat een app die deze functie gebruikt overgaat op deze opslag. Films gebruikt haar niet; voor Project Tracker is dit nog na te gaan.
+- #33 **Wisselen tijdens het lokaal opslaan van een synchronisatie** — Wisselt de gebruiker precies op dat moment van venster, dan volgt "Opslag is niet bevestigd" en is getypte tekst weg. Gemeten met een proefkluis van 2 MB: 15 van 40 bewust krap getimede wissels. Na "Opslag opnieuw proberen" zijn alle opgeslagen gegevens er nog.
