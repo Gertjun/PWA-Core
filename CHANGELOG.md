@@ -5,6 +5,9 @@
 - D34: opslag voor één kluis losgemaakt van H1 (PR #83).
 - D34 5a: `vault-factory.js` weigert met `VaultMovedError` elke schrijfactie zodra de kluis in de nieuwe opslag staat. Voor gewone kluizen verandert er niets.
 - D34 5b: nieuwe toestanden `marker-lost` en `database-lost`, met herstelschermen. Een verdwenen verwijzing komt alleen terug met het juiste wachtwoord. Een andere kluis op die plaats wordt eerst als kopie aangeboden. Is de database weg, dan kan de gebruiker koppelen, terughalen van GitHub of een back-up terugzetten; opnieuw beginnen vraagt een aparte bevestiging. GitHub en back-up zijn ook te kiezen bij een eerste start.
+- D34 5b, herstelronde 1: een gekozen back-upbestand en de ingevulde GitHub-gegevens blijven staan als de pagina de focus verliest. Voorheen verdween het formulier zodra het bestandsvenster opende, waardoor een back-up terugzetten, vervangen of samenvoegen op een computer niet lukte. Kluisgegevens blijven zonder focus afgeschermd; het wachtende formulier vervalt bij vergrendelen, bij het verlaten van de pagina en na tien minuten.
+- D34: het losse woord "null" is weg uit het back-upscherm.
+- **Actie voor elke app, ook met localStorage:** zet `js/core/shell-legacy.js` in de offline-cache (`PRECACHE`). `shell.js` laadt dit bestand; zonder deze regel start de app niet zonder netwerk.
 - D34 5c: een onderbroken overzetting blokkeert niet meer als een oude versie daarna nog iets wijzigde. In alle 33 onderzochte combinaties per oude versie bleven de gegevens bereikbaar.
 - D34: `shell.js` start de IndexedDB-schil als de app `vaultStorageBackend: 'indexedDB'` kiest. Zonder keuze blijft localStorage in gebruik; er is geen terugval tussen beide.
 - D33: experimentele read-copy-optimalisatie onderzocht en ingetrokken vóór vrijgave wegens gemeten stress-RSS-regressie; oorspronkelijke opslagvalidatie exact hersteld, aanvullende isolatie-/invalid-record-/schrijfgrensproeven en gecontroleerde benchmark behouden.

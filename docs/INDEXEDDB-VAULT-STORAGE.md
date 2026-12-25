@@ -16,7 +16,7 @@ Dit onderdeel gaat voor op oudere tekst hieronder, ook waar die zegt dat de publ
 
 **Regels bij een onderbroken overzetting.** Vlak vóór de verwijzing wordt geschreven, krijgt het record `marking:true`. Het telt daarna altijd als mogelijk enige exemplaar. Zonder `marking` vervangt de gewone kluis het record alleen als het dezelfde kluis is (zelfde wachtwoordverpakking) en niet ouder. `lostFrom` onthoudt de oude verwijzing na verlies van de database.
 
-**Bewijs.** `tests/moved-vault-barrier.test.js`, `tests/historical-vault-marker.mjs` en `tests/browser-indexeddb/recovery.mjs`. De laatste gebruikt de echte bestanden van 1.6.0 en 1.11.0 uit Git: een open oud tabblad, een vergeten tabblad op het beginscherm, de oude versie uit de cache, en 33 combinaties per versie van een onderbreking en een actie door de oude versie.
+**Bewijs.** `tests/moved-vault-barrier.test.js`, `tests/historical-vault-marker.mjs` en `tests/browser-indexeddb/recovery.mjs`. De laatste gebruikt de echte bestanden van 1.6.0 en 1.11.0 uit Git: een open oud tabblad, een vergeten tabblad op het beginscherm, de oude versie uit de cache, en 33 combinaties per versie van een onderbreking en een actie door de oude versie. `tests/browser-indexeddb/focus.mjs` controleert dat formulieren voor een back-up of GitHub een echt focusverlies doorstaan; met `FOCUS_CORE_COMMIT=<sha>` draait dezelfde proef op oudere Core-bestanden.
 
 **Grenzen.**
 - Oude versies zijn niet te wijzigen: 30 van de 108 onderzochte gevallen overschrijven de verwijzing nog. De kluis zelf raken zij niet; `marker-lost` herstelt dit.

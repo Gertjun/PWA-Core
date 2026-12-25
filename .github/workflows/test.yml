@@ -37,6 +37,7 @@ jobs:
           node --check tests/browser-indexeddb/offline.mjs
           node --check tests/browser-indexeddb/update.mjs
           node --check tests/browser-indexeddb/recovery.mjs
+          node --check tests/browser-indexeddb/focus.mjs
       - name: Controleer manifest en allowlist
         run: node tools/manifest.mjs verify
       - name: Valideer distributiegereed releasemanifest
@@ -70,3 +71,6 @@ jobs:
 
       - name: D34 herstel, oude versies en ongewijzigde standaardopslag
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/recovery.mjs
+
+      - name: D34 formulieren bij echt focusverlies (bestandsvenster, ander venster)
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-browser/node_modules/playwright-core/index.mjs" node tests/browser-indexeddb/focus.mjs

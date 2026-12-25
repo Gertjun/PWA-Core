@@ -16,5 +16,7 @@ Begin op beide apparaten met de testapp in de **oude** versie: maak een kluis, z
 | 8 | Wis de websitegegevens van de testapp in de browser en open de app opnieuw | De app wijst op terugzetten en begint niet vanzelf leeg | | |
 | 9 | Haal de kluis terug van GitHub | Alles wat gesynchroniseerd was, staat er | | |
 | 10 | Kies Lokale kluis wissen | Dit apparaat is leeg; het bestand op GitHub staat er nog | | |
+| 11 | Kies in het lege beginscherm Kluis terugzetten uit een back-up. Kies het bestand uit stap 7 via het bestandsvenster (iPhone: Bestanden, Windows: Downloads) en vul het wachtwoord van de back-up in | Na het kiezen staat de bestandsnaam nog in het formulier. Na het ontgrendelen staat alles uit de back-up er | | |
+| 12 | Wis de websitegegevens nog een keer, open de app en doe stap 11 opnieuw | Terugzetten lukt ook op een helemaal leeg apparaat | | |
 
 Vul per vakje in: goed, fout of niet gedaan. Noteer bij fout wat je zag. Noteer ook het toestel en de versie van iOS, Windows en de browser.

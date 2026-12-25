@@ -47,6 +47,8 @@ const recoveryErrorText=e=>e?.name==='GitHubError'?e.message:
   e?.message==='Geen kluisbestand gevonden.'?'Er staat geen kluisbestand op dit pad. Controleer de GitHub-gegevens.':
   e?.name==='SyntaxError'||/geldig(e)? kluisbestand|nieuwere versie|kluisbestand heeft/.test(e?.message??'')?'Dit is geen geldig kluisbestand voor deze appversie. Er is niets gewijzigd.':
   errorText(e);
+// How long a form may wait while the user is in a file dialog or another window.
+const holdLimitMs=10*60000;
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
 export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility,persistentStorage=false,passwordAccountName}={}){
@@ -149,6 +151,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
   let persistenceChecked=false;
   const passwordControls=new WeakMap();
+  const holdable=new WeakMap(); // offer -> its forms that may wait for the user
+  let hold=null;
   function cancelAutoSync(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
@@ -215,6 +219,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   // before making the decision; a second hide retires the captured offer.
   function resumeForeground(){
     const captured=resumeSyncOffer;
+    if(heldForms()){resumeSyncOffer=null;return;}
     if(!captured){void reveal();return;}
     captured.returned=true;
     if(captured.running||busy||!canShow()||!enforceIdle())return;
@@ -280,9 +285,45 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function replaceAuth(...children){
     // Retire actual DOM values as well as action identities. This is not a
     // claim that JavaScript strings or browser password managers are erased.
+    endHold();
     for(const input of auth.querySelectorAll('input,textarea'))clearField(input);
     for(const image of auth.querySelectorAll('[data-pair-qr]'))image.removeAttribute('src');
-    auth.replaceChildren(...children);
+    // An optional control may be absent; the DOM would print null as text.
+    auth.replaceChildren(...children.filter(child=>child!=null));
+  }
+  // A file dialog takes the focus away, and so does fetching a token from
+  // another window. Backup and GitHub forms wait for the user instead of being
+  // retired. They hold only the user's own input and the GitHub destination,
+  // never vault contents, and the privacy cover lies over them meanwhile.
+  // Nothing can be submitted without focus; pagehide, locking, a running
+  // operation and the time limit still retire them.
+  function heldForms(){
+    if(busy||closing||lockRequest||updateHandoff||updateRequired||externalUpdate)return null;
+    const current=session?settingsOffer:offer;
+    if(!current||session&&current.session!==session)return null;
+    // On the start screen only a route that the user has unfolded counts.
+    const forms=(holdable.get(current)??[]).filter(form=>auth.contains(form)&&(session||form.closest('details')?.open));
+    return forms.length?forms:null;
+  }
+  function endHold(){
+    if(hold)clearTimeout(hold.timer);
+    hold=null;
+  }
+  function beginHold(forms){
+    // Everything else on the screen, such as a pairing code, is still wiped.
+    for(const input of auth.querySelectorAll('input,textarea')){
+      if(forms.some(form=>form.contains(input)))passwordControls.get(input)?.();
+      else clearField(input);
+    }
+    cancelAutoPasskey();resumeSyncOffer=null;
+    if(!hold)hold={wall:Date.now(),monotonic:performance.now(),timer:setTimeout(()=>pauseStartup(false,true),holdLimitMs)};
+  }
+  function settleHold(){
+    if(!hold||!canShow())return;
+    // Timers may stand still in the background or during sleep.
+    const wall=Date.now()-hold.wall;
+    if(wall<0||Math.max(wall,performance.now()-hold.monotonic)>=holdLimitMs)pauseStartup(false,true);
+    else endHold();
   }
   function finishBusy(){
     busy=false;
@@ -560,6 +601,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }},file.element,password.element,
       h('label',{},confirmation,' Ik heb mijn herstelkopie gecontroleerd of kies bewust geen herstelkopie te bewaren. Ik wil mijn kluis vervangen.'),
       word.element,h('button',{type:'submit',class:'btn btn-primary'},'Vervangen bevestigen'));
+    holdable.set(captured,[form]);
     replaceAuth(h('p',{role:'alert'},'Deze herstelroute vervangt lokale gegevens. Niet-gesynchroniseerde gegevens kunnen verloren gaan. Bij de volgende synchronisatie kunnen ook externe gegevens wijzigen. Je gebruikt hierna het wachtwoord van de back-up. Bij een andere sleutel moet je de passkey opnieuw instellen, ook als het opslaan van de vervangende kluis daarna mislukt.'),
       button('Huidige versleutelde back-up bewaren','replace-recovery',async()=>{
         if(!valid())return;
@@ -627,6 +669,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(selected&&secret)void mergeBackup(captured,selected,secret);
     }},file.element,password.element,h('label',{},confirmation,' Ik wil deze back-up samenvoegen.'),
       h('button',{type:'submit',class:'btn btn-primary'},'Samenvoegen bevestigen'));
+    holdable.set(captured,[form]);
     replaceAuth(h('p',{},'Voeg deze back-up samen met je lokale kluis. Je huidige wachtwoord en passkey blijven behouden. Een latere synchronisatie kan meer wijzigingen toevoegen.'),
       form,button('Annuleren','cancel-merge-backup',()=>{if(settingsOffer===captured){hidePrivate();showSessionControls('Samenvoegen geannuleerd.');}}),
       button('Vergrendelen','lock',()=>void lock()));
@@ -673,6 +716,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       if(selected&&secret)void prepareRestorePreview(captured,selected,secret,cancel);
     }},file.element,password.element,h('button',{type:'submit',class:'btn'},'Voorbeeld bekijken'),
       button('Annuleren','cancel-restore-preview',cancel),button('Vergrendelen','lock',()=>void lock()));
+    holdable.set(captured,[form]);
     replaceAuth(form);
   }
   function restoreOfferIsCurrent(captured){
@@ -1016,7 +1060,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       form.append(h('label',{},publicOkay,' Ik accepteer een openbare repository (gegevens blijven versleuteld).'),
         h('button',{type:'submit',class:'btn btn-primary'},'Verbinding controleren en opslaan'));
       const captured=Object.freeze({session:current,revision});
-      settingsOffer=captured;
+      settingsOffer=captured;holdable.set(captured,[form]);
       form.addEventListener('submit',event=>{
         event.preventDefault();
         if(settingsOffer!==captured||busy||!canShow())return;
@@ -1220,6 +1264,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function setCovered(value){
     if(value){
+      // The private view is already gone while one of these forms is open.
+      if(covered&&heldForms())return;
       hidePrivate();
       if(session)showSessionControls(closing?'De kluis blijft afgeschermd.':'Kluis afgeschermd.');
       return;
@@ -1514,13 +1560,13 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     }catch(error){hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
   }
   async function reveal(){
-    if(!binding||resumeSyncOffer||closing||busy||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
+    if(!binding||resumeSyncOffer||heldForms()||closing||busy||updateRequired||policyUnconfirmed||!canShow()||!enforceIdle())return;
     try{await binding.reveal();}catch(error){fail(error);}
   }
   function attach(opened){
     session=opened;resumeSyncOffer=null;autoEnabled=false;syncConfigured=false;syncFailed=false;policyUnconfirmed=false;cancelAutoSync();
     binding=bindIndexedVaultShellLifecycle({session:opened,setCovered,
-      canReveal:()=>session===opened&&!resumeSyncOffer&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
+      canReveal:()=>session===opened&&!resumeSyncOffer&&!heldForms()&&!closing&&!busy&&!updateRequired&&!policyUnconfirmed&&canShow()&&enforceIdle(),
       onResume:syncLifecycle?resumeForeground:undefined,
       abortRequests:()=>retireContext(),onError:fail});
   }
@@ -1664,6 +1710,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           (current.found==='vault'?' De kopie is een gewone versleutelde back-up; die opent met het wachtwoord van die andere kluis.':'')),
         button(foreignKept===current.foreign?'Kopie opnieuw bewaren':'Kopie bewaren','export-foreign',()=>void execute(current,'exportForeign',{})));
     }
+    const waiting=[];
     for(const action of current.actions){
       if(action==='exportForeign'||action==='restoreRemote'&&!syncOptions||
         action==='restoreMarker'&&foreign&&foreignKept!==current.foreign)continue;
@@ -1730,10 +1777,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
         void execute(current,action,params);
       });
+      if(action==='restoreRemote'||action==='restoreBackup')waiting.push(form);
       auth.append(folded[action]?h('details',{dataset:{fold:action}},h('summary',{},folded[action]),form):form);
       if(action==='open'&&hasPasskey())auth.append(button('Ontgrendel met passkey','passkey',
         ()=>void execute(current,'open',{authentication:'passkey'})));
     }
+    holdable.set(current,waiting);
     auth.append(button('Status opnieuw controleren','inspect',()=>void refresh()));
   }
   function hasPasskey(){
@@ -1846,8 +1895,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const allowAuto=resumeMayAuto&&!resumeInterrupted;resumeAuth=false;resumeMayAuto=false;resumeInterrupted=false;
     void inspectLink(true,allowAuto);
   }
-  function pauseStartup(foregroundReturn=false){
+  function pauseStartup(foregroundReturn=false,retire=false){
     updatePrivacyCover();
+    const forms=retire?null:heldForms();
+    if(forms){beginHold(forms);return;}
     // A real background transition may allow one new automatic attempt.
     // A blur/focus (including OS authenticator UI) alone never does.
     if(passkeyPolicy&&entryStarted&&!session&&!updateHandoff){
@@ -1869,11 +1920,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(!entryStarted){pendingIncoming=null;idleMessage();return;}
     invalidate();hidePrivate();idleMessage('Kluis afgeschermd.');
   }
-  const pagehide=()=>{pageSuspended=true;pauseStartup(true);};
-  const pageshow=()=>{pageSuspended=false;updatePrivacyCover();enforceIdle();resumeLockedAuth();};
+  const pagehide=()=>{pageSuspended=true;pauseStartup(true,true);};
+  const pageshow=()=>{pageSuspended=false;updatePrivacyCover();enforceIdle();settleHold();resumeLockedAuth();};
   const blur=()=>{focusLost=true;pauseStartup();};
-  const focus=()=>{focusLost=false;updatePrivacyCover();enforceIdle();resumeLockedAuth();};
-  const visibility=()=>{if(document.hidden)pauseStartup(true);else{updatePrivacyCover();enforceIdle();resumeLockedAuth();}};
+  const focus=()=>{focusLost=false;updatePrivacyCover();enforceIdle();settleHold();resumeLockedAuth();};
+  const visibility=()=>{if(document.hidden)pauseStartup(true);else{updatePrivacyCover();enforceIdle();settleHold();resumeLockedAuth();}};
   function readIncomingLink(){
     // Remove URL credentials immediately, even while the worker gate is
     // waiting. No storage inspection or pairing is authorized by the link.
@@ -1917,7 +1968,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   return Object.freeze({start,lock,prepareUpdate,retireForExternalUpdate,async dispose(){
     if(busy)throw new Error('Er loopt een handeling.');
     invalidate();hidePrivate();if(session){await lock();if(session)throw new Error('Kluis blijft afgeschermd.');}
-    disposed=true;clearIdle();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
+    disposed=true;clearIdle();endHold();for(const [target,event,handler] of listeners)target.removeEventListener(event,handler);
     root.replaceChildren();
   }});
 }
