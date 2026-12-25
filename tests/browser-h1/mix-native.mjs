@@ -164,7 +164,11 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   return {page,handle,i};
  }
  async function lock(s){
-  await call(s.handle,'enter');s.locked=true;
+  // Only a proof keeps the gate busy, once, so that this owner is refused.
+  const busy=pressure?.busy;
+  if(busy){pressure.busy=false;await invoke(s.handle,'enter');}
+  try{await call(s.handle,'enter');s.locked=true;}
+  finally{if(busy)await invoke(s.handle,'leave');}
  }
  // The last answer of a step is reported as its end.
  async function unlock(s,last=false){
@@ -228,11 +232,18 @@ export async function controller(ctx,origin,recovery,overlap=false,trace=console
   assert(!halted&&!pending&&!busy&&sessions.has(i),'blocked');
   busy=true;
   const s=sessions.get(i);
+  let begun=false;
   try{
-   await lock(s);
+   await lock(s);begun=true;
    active={s,before:await preflight(s)};
    return await prepare();
-  }catch(error){halted=true;throw error;}finally{active=null;f.release(i);await unlock(s,true);busy=false;}
+  }catch(error){halted=true;throw error;}finally{
+   active=null;f.release(i);
+   // Without the gate there is no last answer: the page is gone, or the
+   // gate was refused to an owner that wanted to resume.
+   if(begun&&!s.locked||s.page.isClosed())witness?.push({over:i});
+   await unlock(s,true);busy=false;
+  }
  }
  async function commit({which,step,epoch,append,delta,local,target,image,registry,id,source}){
   if(sample){

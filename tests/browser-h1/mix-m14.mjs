@@ -460,6 +460,7 @@ function mutations(){
   ['B-6: vervangen boek verpakt in een archief',memory,[H,swap,'  archive.push(raw([0,closedBook(previous)]));\n'+swap]],
   ['B-6: wachtend boek bewaard bij inhalen',memory,[H,swap,'  if(debt)archive.push(bookSlot(previous));\n'+swap]],
   ['B-7: geen prijs na het laatste punt',[H,'??(({cost,vector})=>[cost.flight,vector[3]])(forecast.branches.find(x=>x.id===id).points[at])','??[0,0]']],
+  ['B-7: geweigerde eigenaar niet gemeld',[N,'if(begun&&!s.locked||s.page.isClosed())witness','if(s.page.isClosed())witness']],
   ['B-7: einde van een stap niet gemeten',[N,"key==='leave'&&h.frozen()","key==='leave'"]],
   ['R7: tweede scan weg uit meting en prognose (W-1)',[N,'current:raw(active?.current??null)',"current:'null'"],[H,'current={current:size(h0)}','current={}']]
  ];
@@ -1096,14 +1097,14 @@ try{
   const coverage=interleavings();
   assert(coverage.includes('stage/registry/stage-ack/stale'));
   emit({coverage});
-  for(const name of (process.env.D7?process.env.D7.split(','):['exact','released','refuse-source',...Object.keys(leases),'resume','unknown','conflict-complete','conflict-abort',
+  for(const name of (process.env.D7?process.env.D7.split(','):['exact','released','refuse-source',...Object.keys(leases),'resume','resume-refused','unknown','conflict-complete','conflict-abort',
    ...['exact','events','objects','bytes','all','record','readback'].map(x=>'late-'+x),'no-allocate','deny','timeout','revoke','debt','overtake','abort','ack','loss','recheck',
    ...['foreign','index'].flatMap(field=>['growth','quotes','shrink','replace'].map(op=>'scan-'+field+'-'+op)),'rows-exact','rows-over','mix-max',
    ...['live','idle','wait'].flatMap(at=>[at+'-large',at+'-small']),'live-held'])){
    const passing=/^(live|idle|wait)-/.test(name),reported=passing&&name!=='live-held';
    const witness=name==='released'?null:[],ctx=await context(witness),accounting=[],scans=[],pressure=name==='released'?{arrived:x=>scans.push(new WeakRef(x))}:{};
    try{
-    const native=await controller(ctx,origin,1,false,()=>{},null,accounting,pressure,witness),h=witness?watched(witness,native):native;
+    const native=await controller(ctx,origin,name==='resume-refused'?2:1,false,()=>{},null,accounting,pressure,witness),h=witness?watched(witness,native):native;
     const a=h.operation(1),b=h.operation(2);
     const snapshot=async()=>[...h.state().map(sha),sha(await h.image())];
     const start=await snapshot();
@@ -1157,6 +1158,15 @@ try{
       assert((await a.run('stage')).committed);
       const [window]=accounting.at(-3).windows.slice(-1),field=evidenceFields.indexOf('checks');
       result=['checks after a burned approval',window[0],Object.values(window[2])[field]];
+     }else if(name==='resume-refused'){
+      // The gate can still be busy when a waiting owner resumes after the
+      // other one was lost. It then stops without any further answer.
+      await b.run('stage');
+      h.between(async()=>{h.inject('loss');await assert.rejects(b.run('stage-ack'),/owner lost/);pressure.busy=true;});
+      await assert.rejects(a.run('stage'),/reentrant/);
+      assert.equal(pressure.busy,false);
+      result=await h.resolve();
+      assert.equal(result,'successor');
      }else if(name.startsWith('conflict-')){
       const abort=name==='conflict-abort',events=h.events().length;
       h.inject(abort?'revoke':'loss');

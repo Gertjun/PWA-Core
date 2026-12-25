@@ -246,7 +246,7 @@ export function reconstruct(timeline,final,check=()=>{}){
  const started=[],offers=[];
  let omitted=false,closing=false;
  const proposals=()=>raw([started.map(x=>x.row),offers]);
- const ending=Symbol('end');
+ const ending=Symbol('end'),stopped=Symbol('over');
  const script=controllerScript();
  script.next();
  const imageOf=(vs,db=live)=>Object.fromEntries([...[...vs].reverse().map(v=>[database(v),db[database(v)]]),['registry',db[registryName]]]);
@@ -495,6 +495,7 @@ export function reconstruct(timeline,final,check=()=>{}){
    if(ticket)assert.deepEqual(ticket,{subject:frozen,mode:'read-only',decision:'allow'});
    continue;
   }
+  if(entry.over!==undefined){turn({type:'over',who:entry.over});continue;}
   if(entry.omitted){omitted=true;continue;}
   if(entry.inspected){assert(inspected||omitted,'inspection without its end');continue;}
   if(entry.refused){assert(unbooked);unbooked=false;continue;}
@@ -813,6 +814,8 @@ export function reconstruct(timeline,final,check=()=>{}){
    const e=yield;
    // The end of a step may come anywhere when the step fails.
    if(e.type==='answer'&&e.key==='end'&&!last)throw ending;
+   // Or without any answer, when its owner no longer has the gate.
+   if(e.type==='over'&&!last)throw stopped;
    if(e.type!=='answer'||!fillers.has(e.key))return e;
    yield;
   }
@@ -865,11 +868,15 @@ export function reconstruct(timeline,final,check=()=>{}){
   function clear(){step_=nobody();offers.length=depth;hand.length=held;}
   try{open=yield* operate(i);}
   catch(reason){
-   if(reason!==ending)throw reason;
-   clear();yield* measured();return;
+   if(reason!==ending&&reason!==stopped)throw reason;
+   clear();if(reason===ending)yield* measured();return;
   }
   clear();
   if(open)yield* ended();
+  else{
+   const e=yield* happened(quiet,true);
+   assert(e.type==='over'&&e.who===i,'unexpected '+(e.key??e.type)+', expected a lost step');
+  }
  }
  function* ended(){
   const e=yield* happened(quiet,true);
