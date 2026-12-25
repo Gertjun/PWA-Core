@@ -521,7 +521,7 @@ async function mutate(){
    const ok=results.length>0&&(broken?code!==0&&failed.length>0:code===0&&!failed.length);
    if(!ok)bad++;
    emit({mutation:name,verdict:ok?broken?'ontdekt':'PASS':broken?'ONOPGEMERKT':'GEWEIGERD',proofs:results.length,
-    by:failed.map(x=>x.name),first:failed[0]?.failure.split('\n')[0].slice(0,200)});
+    by:failed.map(x=>x.name),first:failed[0]?.failure.replace(/\s+/g,' ').slice(0,400)});
    await rm(dir,{recursive:true});
   }
  }
@@ -1163,7 +1163,9 @@ try{
       // other one was lost. It then stops without any further answer.
       await b.run('stage');
       h.between(async()=>{h.inject('loss');await assert.rejects(b.run('stage-ack'),/owner lost/);pressure.busy=true;});
-      await assert.rejects(a.run('stage'),/reentrant/);
+      // A closed page can hold its lock for a few milliseconds more. Then
+      // the browser itself refuses with busy, before the proof has to.
+      await assert.rejects(a.run('stage'),/Error: (reentrant|busy)/);
       assert.equal(pressure.busy,false);
       result=await h.resolve();
       assert.equal(result,'successor');
