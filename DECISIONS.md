@@ -199,3 +199,23 @@ Oude besluiten blijven staan. Een nieuw besluit kan een eerder besluit expliciet
 Opdrachtgever accepteert PT-D14 op 4 december 2026. Project Tracker karakterisering CI 47338729661 bevestigt stale snapshot na sync en gegevensverlies bij onvoorwaardelijke setData. Centrale opt-in APP.revisionBoundUpdates en eenmalige begin/commit/cancel factory-API op officiële immutable v1.10.0 2134cc632d3e8c7f7ada8794d785607040f49c05. Appmutator niet automatisch herhalen; legacy en expliciete vertrouwde vervangingsroutes behouden. Onafhankelijke race- en regressietests, afzonderlijke branch/PR, geen merge of publicatie. [Contract](docs/REVISION-BOUND-UPDATES.md).
 
 - **Technische acceptatie D32:** opdrachtgever accepteert op 4 december 2026 exact `e297fdc95594d572e005e4bf913b085fd3b75386`, PR #82, [CI 47339811299](https://github.com/Gertjun/PWA-Core/actions/runs/47339811299), 245/245 Node, Chromium en 21 checksums, inclusief vastgelegde beperkingen. Uitsluitend definitieve releasevoorbereiding en eindvalidatie toegestaan; geen merge, tag of publicatie. Runtime en tests blijven identiek.
+
+### D34 – Opslag voor één kluis eerst (25 december 2026)
+D33 staat nog niet op `main`, maar op `feature/indexeddb-vault-storage` ([PR #83](https://github.com/Gertjun/PWA-Core/pull/83)). Bron: [besluit van de opdrachtgever](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-8063554463).
+
+Dit besluit vervangt van D33 (9 december 2026) alleen de bepaling "geen deelroute". Eén gedeelde schil voor alle apps blijft het doel.
+
+1. IndexedDB-opslag voor één kluis wordt een zelfstandige, optionele Core-release. Films is de eerste app, daarna Project Tracker.
+2. H1, inclusief punt D, staat stil. Er komt geen ronde R7-G. De NO-GO blijft staan, het werk blijft bewaard en komt niet in deze release.
+3. H1 laat de opslag voor één kluis later ongemoeid. Apps met één kluis hoeven hun gegevens niet nog eens te verhuizen.
+4. Er komen geen uitzonderingen per app in Core. De andere apps blijven op hun huidige opslag en mogen inhoudelijk worden doorontwikkeld. Bij Cryptotracker en Vaste Lasten blijven schil, login en sync ongewijzigd.
+5. Verplicht vóór uitgave:
+   - a. nieuwe code weigert de verwijzing naar de nieuwe opslag te overschrijven;
+   - b. er is een geteste herstelroute als de verwijzing of de database weg is;
+   - c. een oud tabblad dat openstaat tijdens het overzetten is getest;
+   - d. de bestaande localStorage-route werkt aantoonbaar ongewijzigd;
+   - e. een onafhankelijke eindbeoordeling is positief;
+   - f. proeven op iPhone en Windows-pc zijn geslaagd.
+6. Deze eisen liggen vooraf vast, met maximaal twee herstelronden. Daarna kiest Geert: accepteren, vereenvoudigen of stoppen. Bij schade voor gebruikers geldt geen maximum en blijft uitgave geblokkeerd. Schade telt als de beoordelaar een concreet, herhaalbaar scenario laat zien waarin een gebruiker gegevens of toegang verliest, of gegevens uitlekken.
+7. Alleen gevolgen voor gebruikers blokkeren, of een proef die zo'n fout aantoonbaar mist. Iemand anders dan de bouwer bepaalt het risico.
+8. Merge, release en ingebruikname vragen elk apart akkoord van Geert.
