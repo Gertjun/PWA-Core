@@ -23,8 +23,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 ## Stand
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
-- 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis`. De runtime is gelijk aan die in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83), waar H1 stilstaat. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
-- Nog open vóór uitgave: de eisen 5a t/m 5f uit D34, waaronder de aansluiting van de publieke start, de onafhankelijke eindbeoordeling en de proeven op iPhone en Windows-pc. De start met IndexedDB weigert nog bewust. Geen release of activering in een app.
+- 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis` ([PR #94](https://github.com/Gertjun/PWA-Core/pull/94)). De eisen 5a t/m 5d zijn gebouwd en getest, en de normale start is aangesloten. Een app kiest deze opslag zelf; zonder keuze blijft localStorage in gebruik. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
+- Nog open vóór uitgave: de onafhankelijke eindbeoordeling (5e) en de [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md) (5f). Geen release of activering in een app.
 
 ## Principes
 

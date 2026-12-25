@@ -8,7 +8,9 @@ import {describeSync,resolveMutationTimestamp} from './sync-factory.js';
 import {createClient} from './github.js';
 
 const descriptions={
-  empty:'Er is nog geen kluis. Maak een kluis aan of koppel een bestaand apparaat.',
+  empty:'Er is nog geen kluis op dit apparaat. Maak een kluis aan of koppel een bestaand apparaat. Had je hier eerder al een kluis? Zet die dan terug en maak geen nieuwe.',
+  'marker-lost':'Je bestaande kluis is teruggevonden op dit apparaat. Alleen de verwijzing ernaartoe was weg. Vul het wachtwoord van je kluis in om hem te herstellen. Bij een verkeerd wachtwoord verandert er niets.',
+  'database-lost':'Op dit apparaat stond een kluis, maar de gegevens zijn er niet meer. Meestal komt dat doordat de browser de opslag heeft gewist. Zet je kluis terug met een koppelcode, vanaf GitHub of met een back-up. Wijzigingen die nog niet naar GitHub waren verstuurd en ook niet in een back-up staan, kan de app niet terughalen.',
   legacy:'Er is een bestaande kluis. Migratie vereist je wachtwoord en een bewuste keuze.',
   staged:'Een eerdere handeling is onderbroken. Hervat uitsluitend de bestaande kandidaat.',
   'staged-marked':'Een eerdere omschakeling is onderbroken. Hervat uitsluitend de bestaande kandidaat.',
@@ -16,7 +18,16 @@ const descriptions={
   'reset-intent':'Een reset is nog niet definitief uitgevoerd. Annuleer deze om de bestaande kluis te behouden.',
   'reset-tombstone':'De vorige kluis is definitief gereset. Rond de opruiming af of begin bewust opnieuw.'
 };
-const labels={create:'Kluis aanmaken',migrate:'Kluis migreren',resume:'Hervatten',pair:'Koppelen',
+const foreignDescriptions={
+  vault:'Je bestaande kluis is teruggevonden op dit apparaat, maar er is een andere kluis voor in de plaats gezet. Waarschijnlijk deed een oude versie van de app dat.',
+  other:'Je bestaande kluis is teruggevonden op dit apparaat, maar op de plaats van de verwijzing staan onbekende gegevens.'
+};
+const recoveryActions=['restoreMarker','restoreRemote','restoreBackup','createNew'];
+// Routes that are not the usual choice stay folded, so nobody starts one by accident.
+const folded={restoreRemote:'Kluis terughalen van GitHub',restoreBackup:'Kluis terugzetten uit een back-up',
+  createNew:'Mijn oude gegevens opgeven en opnieuw beginnen'};
+const labels={restoreMarker:'Kluis herstellen',restoreRemote:'Terughalen van GitHub',restoreBackup:'Back-up terugzetten',
+  createNew:'Nieuwe lege kluis aanmaken',create:'Kluis aanmaken',migrate:'Kluis migreren',resume:'Hervatten',pair:'Koppelen',
   pairResume:'Koppeling hervatten',open:'Ontgrendelen',cancelReset:'Reset annuleren',cleanupReset:'Opruiming hervatten'};
 const errors={
   BUSY:'Er loopt al een handeling. Probeer opnieuw.',
@@ -30,6 +41,12 @@ const errorText=e=>e?.name==='WrongPasswordError'?'Het wachtwoord is onjuist.':
   e?.name==='StorageRevisionConflictError'?'De kluis is intussen gewijzigd. Controleer de status opnieuw.':
   e?.name==='SessionLockBusyError'?'De kluis is in een ander tabblad geopend.':
   errors[e?.code]??'De handeling is niet bevestigd. Controleer de kluisstatus opnieuw.';
+// Only fixed texts and the client's own messages; never bytes from a file.
+const recoveryErrorText=e=>e?.name==='GitHubError'?e.message:
+  e?.name==='PayloadValidationError'?'De inhoud past niet bij deze app of deze appversie. Er is niets gewijzigd.':
+  e?.message==='Geen kluisbestand gevonden.'?'Er staat geen kluisbestand op dit pad. Controleer de GitHub-gegevens.':
+  e?.name==='SyntaxError'||/geldig(e)? kluisbestand|nieuwere versie|kluisbestand heeft/.test(e?.message??'')?'Dit is geen geldig kluisbestand voor deze appversie. Er is niets gewijzigd.':
+  errorText(e);
 const button=(text,action,fn)=>h('button',{type:'button',class:'btn',dataset:{action},onClick:fn},text);
 
 export function createIndexedVaultShellHost({root,startup,initialData,minPasswordLength=12,defaultAutoLockMinutes=5,render,saveRecovery=saveFile,saveBackup=saveRecovery,sync,restorePreview=false,restoreMerge=false,restoreReplace=false,navigation,settings,localMigration,about,sharedLayout,passkey,initialIncoming,initialVisibility,persistentStorage=false,passwordAccountName}={}){
@@ -121,6 +138,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     privateRoot=h('section',{hidden:true,'aria-label':'Applicatie'}),notice=h('p',{role:'status','aria-live':'polite'});
   root.replaceChildren(auth,notice,privateRoot);
   let pageSuspended=initialVisibility?.suspended===true,focusLost=initialVisibility?.focusLost===true,disposed=false,busy=false,closing=false,epoch=0;
+  let foreignKept=null; // identifies other bytes of which a copy was offered
   let entryStarted=false,pendingIncoming=null,linkRemovalFailed=false;
   let autoPasskeyTimer=null,resumeAuth=false,resumeMayAuto=false,resumeInterrupted=false;
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
@@ -1639,33 +1657,69 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const pairAction=current.actions.find(action=>action==='pair'||action==='pairResume');
     if(incoming?.invalid)notice.textContent='Deze koppellink bevat geen geldige koppelcode.';
     else if(incoming?.code&&!pairAction)notice.textContent='Een koppellink kan de bestaande kluis niet vervangen.';
+    const foreign=current.state==='marker-lost'&&current.found!=='none';
+    if(foreign){
+      replaceAuth(h('p',{},foreignDescriptions[current.found]),
+        h('p',{},'Bewaar eerst een kopie van wat er nu staat. Daarna herstel je je bestaande kluis met het wachtwoord van die kluis.'+
+          (current.found==='vault'?' De kopie is een gewone versleutelde back-up; die opent met het wachtwoord van die andere kluis.':'')),
+        button(foreignKept===current.foreign?'Kopie opnieuw bewaren':'Kopie bewaren','export-foreign',()=>void execute(current,'exportForeign',{})));
+    }
     for(const action of current.actions){
+      if(action==='exportForeign'||action==='restoreRemote'&&!syncOptions||
+        action==='restoreMarker'&&foreign&&foreignKept!==current.foreign)continue;
       const form=h('form',{class:'stack',dataset:{action}});
       const fields=[];
+      let confirmation=null;
       if(action==='pair'||action==='pairResume'){
         fields.push(field('Koppelcode','input','textarea',{required:true,autocomplete:'off',spellcheck:'false'}),
           field('Pincode (bij oudere koppelcode)','pin','text',{autocomplete:'off'}),
           field('Wachtwoord (bij oudere koppelcode)','password','password',{autocomplete:'current-password'}));
         if(action===pairAction&&incoming?.code)fields[0].input.value=incoming.code;
-      }else if(['create','migrate','resume','open'].includes(action)){
-        fields.push(field('Wachtwoord','password','password',{required:true,autocomplete:action==='create'?'new-password':'current-password'},action==='create'));
-        if(action==='create')fields.push(field('Herhaal wachtwoord','confirm','password',{required:true,autocomplete:'new-password'}));
+      }else if(action==='restoreRemote'){
+        const destination=[['Eigenaar','owner'],['Repository','repo'],['Branch','branch'],['Bestandspad','path']];
+        fields.push(...destination.map(([label,name])=>field(label,name,'text',{required:true,autocomplete:'off',value:syncDefaults[name]??''})),
+          field('Toegangstoken','token','password',{required:true,autocomplete:'off'}),
+          field('Wachtwoord van je kluis','password','password',{required:true,autocomplete:'current-password'}));
+      }else if(action==='restoreBackup'){
+        fields.push(field('Versleutelde back-up','restoreFile','file',{accept:'.json,application/json',required:true}),
+          field('Wachtwoord van de back-up','password','password',{required:true,autocomplete:'off'}));
+      }else if(['create','createNew','migrate','resume','open','restoreMarker'].includes(action)){
+        const fresh=action==='create'||action==='createNew';
+        fields.push(field(action==='restoreMarker'?'Wachtwoord van je bestaande kluis':'Wachtwoord','password','password',{required:true,autocomplete:fresh?'new-password':'current-password'},fresh));
+        if(fresh)fields.push(field('Herhaal wachtwoord','confirm','password',{required:true,autocomplete:'new-password'}));
       }
       if(action==='open'){
         const hint=passwordAccountHint();if(hint)form.append(hint);
       }
       for(const entry of fields)form.append(entry.element);
+      if(action==='createNew'||action==='restoreMarker'&&foreign){
+        confirmation=h('input',{type:'checkbox',name:'confirmRecovery',required:true});
+        form.append(h('label',{},confirmation,action==='createNew'?
+          ' Ik begrijp dat mijn oude gegevens hiermee niet terugkomen.':' Ik heb gecontroleerd dat de kopie is opgeslagen.'));
+      }
       form.append(h('button',{type:'submit',class:'btn btn-primary'},labels[action]));
       form.addEventListener('submit',event=>{
         event.preventDefault();
-        if(busy||offer!==current||!canShow())return;
-        const values=Object.fromEntries(fields.map(({input})=>[input.name,input.value]));
+        if(busy||offer!==current||!canShow()||confirmation&&!confirmation.checked)return;
+        const values=Object.fromEntries(fields.map(({input})=>[input.name,input.type==='file'?input.files[0]:input.value]));
         for(const {input} of fields)clearField(input);
-        if(action==='create'&&(values.password.length<minPasswordLength||values.password!==values.confirm)){
+        if((action==='create'||action==='createNew')&&(values.password.length<minPasswordLength||values.password!==values.confirm)){
           notice.textContent='Gebruik minimaal '+minPasswordLength+' tekens en herhaal hetzelfde wachtwoord.';return;
         }
         const params={};
-        if(['create','migrate','resume','open'].includes(action))params.password=values.password;
+        if(['create','createNew','migrate','resume','open',...recoveryActions].includes(action))params.password=values.password;
+        if(action==='createNew')params.confirmedLoss=true;
+        if(action==='restoreMarker'&&foreign)params.foreignKept=current.foreign;
+        if(action==='restoreBackup'){
+          if(!values.restoreFile||!values.password)return;
+          params.file=values.restoreFile;
+        }
+        if(action==='restoreRemote'){
+          const github=Object.fromEntries(['owner','repo','branch','path','token'].map(name=>[name,values[name].trim()]));
+          github.path=github.path.replace(/^\/+/, '');
+          if(!Object.values(github).every(Boolean)||!values.password){notice.textContent='Vul alle GitHub-gegevens en je wachtwoord in.';return;}
+          params.github=github;
+        }
         if(action==='pair'||action==='pairResume'){
           const code=extractPairCode(values.input);
           if(!code||(!isFullPairCode(code)&&(!values.pin||!values.password))){
@@ -1676,7 +1730,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         }
         void execute(current,action,params);
       });
-      auth.append(form);
+      auth.append(folded[action]?h('details',{dataset:{fold:action}},h('summary',{},folded[action]),form):form);
       if(action==='open'&&hasPasskey())auth.append(button('Ontgrendel met passkey','passkey',
         ()=>void execute(current,'open',{authentication:'passkey'})));
     }
@@ -1713,10 +1767,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     if(!entryStarted||linkRemovalFailed||updateHandoff||busy||session||!canShow()||offer!==current)return;
     cancelAutoPasskey();offer=null;const started=++epoch,controller=new AbortController();attempt=controller;busy=true;
     replaceAuth(h('p',{},'Handeling wordt uitgevoerd…'));notice.textContent='';
-    let inspectAgain=false,passkeyFailure=false;
+    let inspectAgain=false,passkeyFailure=false,recoveryMessage='';
     try{
-      const input={...params,signal:controller.signal};
-      if(action==='create')input.initialData=initialData();
+      const {file,...values}=params,input={...values,signal:controller.signal};
+      if(file)input.envelope=JSON.parse(await file.text());
+      if(action==='create'||action==='createNew')input.initialData=initialData();
       const result=await startup.execute(current,action,input);
       if(action==='recoverInvalid'){
         if(started===epoch&&!controller.signal.aborted&&canShow()){
@@ -1726,6 +1781,10 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
             notice.textContent='Versleutelde herstelkopie aangeboden. Controleer zelf of je die hebt opgeslagen. De oorspronkelijke kluis blijft ongewijzigd.';
           }
         }
+      }else if(action==='exportForeign'){
+        await saveRecovery('andere-kluis-kopie.json',result.text);
+        foreignKept=result.foreign;
+        inspectAgain=true;recoveryMessage='Kopie aangeboden. Controleer zelf of die is opgeslagen. Er is nog niets gewijzigd.';
       }else if(action==='open'){
         // Retain a late session until close succeeds; never reveal it.
         attach(result);
@@ -1754,6 +1813,8 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           preferExistingPasskey=true;onboardingDismissed=false;
         }
         inspectAgain=true;
+        if(action==='restoreMarker')recoveryMessage='Je kluis is hersteld. Ontgrendel hem met je wachtwoord.';
+        else if(['restoreRemote','restoreBackup'].includes(action))recoveryMessage='Je kluis is teruggezet. Ontgrendel hem met je wachtwoord.';
       }
     }catch(error){
       if(started===epoch&&!controller.signal.aborted&&canShow()){
@@ -1764,6 +1825,9 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           // fresh offer once for password/manual fallback; never retry the
           // authenticator automatically.
           inspectAgain=true;passkeyFailure=true;idleMessage();
+        }else if(recoveryActions.includes(action)){
+          // Nothing was replaced; show the same choices again with the reason.
+          inspectAgain=true;recoveryMessage=recoveryErrorText(error);idleMessage();
         }else{idleMessage();fail(error);}
       }
     }
@@ -1773,6 +1837,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
       else await reveal();
     }else if(inspectAgain&&started===epoch&&!controller.signal.aborted&&canShow()){
       await refresh();
+      if(recoveryMessage&&offer&&canShow())notice.textContent=recoveryMessage;
       if(passkeyFailure&&offer?.state==='active'&&canShow())notice.textContent='Passkey niet bevestigd. Ontgrendel met je wachtwoord of probeer bewust opnieuw.';
     }
   }

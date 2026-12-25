@@ -302,7 +302,8 @@ if(process.argv.includes('--serve')){
    }finally{await context.close();}
   }
   // Actual template markup and entry adapter, worker admission before
-  // app import or any vault inspection. Public shell.js remains blocked.
+  // app import or any vault inspection. 'selector' runs the same complete
+  // route through the public start in shell.js, without the legacy shell.
   const markupFailures=['invalid','malformed','static','grouped','duplicate'];
   for(const scenario of [...markupFailures,'selector','missing-renderer','custom-settings','mismatch','delayed','persist-retired','verified']){
    version=scenario==='mismatch'?'2.0.0':'1.0.0';
@@ -332,9 +333,6 @@ if(process.argv.includes('--serve')){
     if(markupFailures.includes(scenario)){
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
       {outcome:'TypeError',app:false,effects:[],legacy:true,candidate:false});
-    }else if(scenario==='selector'){
-     assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root')})),
-      {outcome:'De IndexedDB-schil is nog niet beschikbaar.',app:false,effects:[],legacy:true,candidate:false});
     }else if(scenario==='missing-renderer'||scenario==='custom-settings'){
      assert.deepEqual(await page.evaluate(()=>({outcome:globalThis.entryOutcome,app:!!globalThis.syntheticAppImported,effects:globalThis.entryEffects,
       legacy:!!document.querySelector('#screen-app'),candidate:!!document.querySelector('#indexeddb-shell-root'),context:!!globalThis.entryContext,
@@ -356,6 +354,7 @@ if(process.argv.includes('--serve')){
       {outcome:false,app:false,effects:[],form:false,warning:true});
     }else{
      assert.equal(await page.evaluate(()=>globalThis.entryOutcome),true);
+     if(scenario==='selector')assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').some(e=>e.name.endsWith('/shell-legacy.js'))),false);
      assert.equal(await page.evaluate(()=>location.hash),'');
      const accountName=scenario==='persist-retired'?'Synthetic D33 alternate':'Synthetic D33 entry';
      const checkAccount=async(form)=>{

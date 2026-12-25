@@ -239,7 +239,8 @@ try{
   await rejects(freshBackend.stageFresh({...options,hasSession:()=>false,snapshot:prepared,verify:verifyFresh}),'IndexedVaultStorageError','SESSION_REQUIRED');
   localStorage.setItem(fresh+':device-id',crypto.randomUUID());
   await rejects(freshBackend.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
-  await rejects(freshBackend.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+  // D34 5b: leftovers without a vault are explained, never seen as empty.
+  check((await freshBackend.inspect(options)).state==='database-lost','leftovers not recognised');
   localStorage.removeItem(fresh+':device-id');
   await rejects(freshBackend.stageFresh({...options,snapshot:prepared,verify:()=>false}),'IndexedVaultStorageError','INVALID_SOURCE');
   check(await freshBackend.read()===null,'failed validation installed record');
@@ -452,7 +453,7 @@ try{
   // Simulate isolated test-origin database loss after a confirmed create.
   await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('pwa-core-vault:'+fresh);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('test database deletion blocked'));});
   const missing=await openIndexedVaultStorage({storagePrefix:fresh});
-  await rejects(missing.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+  check((await missing.inspect(options)).state==='database-lost','lost database not recognised');
   await rejects(missing.stageFresh({...options,snapshot:prepared,verify:verifyFresh}),'StorageRevisionConflictError');
   await rejects(missing.commit(null,prepared,options),'IndexedVaultStorageError','MIGRATION_STAGE');
   check(localStorage.getItem(fresh+':vault')===freshMarker&&await missing.read()===null,'missing DB triggered fallback');
@@ -494,7 +495,7 @@ try{
     const opts={storagePrefix:'d33-startup-offer',kdfIterations:100000,validatePayload:appOptions.validatePayload};
     const startup=createIndexedVaultStartup(opts),otherStartup=createIndexedVaultStartup(opts);
     const empty=await startup.inspect(),foreign=await otherStartup.inspect();
-    check(Object.isFrozen(empty)&&Object.isFrozen(empty.actions)&&empty.state==='empty'&&empty.actions.join(',')==='create,pair','empty startup offer mismatch');
+    check(Object.isFrozen(empty)&&Object.isFrozen(empty.actions)&&empty.state==='empty'&&empty.actions.join(',')==='create,pair,restoreRemote,restoreBackup','empty startup offer mismatch');
     await rejects(startup.execute(foreign,'create',{password:pw,initialData:{schema:1,text:'Foreign'}}),'StorageRevisionConflictError');
     const invalid=await startup.inspect();
     await rejects(startup.execute(invalid,'open',{password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
@@ -2116,7 +2117,7 @@ try{
       await rejects(backend.beginResetIntent({...options,confirmed:true}),'IndexedVaultStorageError','MIGRATION_MARKER');
       await rejects(backend.cancelResetIntent({...options,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
       localStorage.removeItem(key);
-      await rejects(backend.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
+      check((await backend.inspect(options)).state==='marker-lost','lost reference not recognised');
       await rejects(backend.cancelResetIntent({...options,resetId:intent.resetId}),'StorageRevisionConflictError');
       localStorage.setItem(key,blockedMarker);
       await backend.cancelResetIntent({...options,resetId:intent.resetId});
@@ -2187,6 +2188,9 @@ try{
       try{
         check((await observer.inspect(options)).state==='reset-tombstone','durable tombstone not recognized');
         localStorage.removeItem(key);
+        // Nothing left to lose after a confirmed reset: the state stays known.
+        check((await observer.inspect(options)).state==='reset-tombstone','tombstone without reference not recognized');
+        localStorage.setItem(key,'unknown bytes');
         await rejects(observer.inspect(options),'IndexedVaultStorageError','MIGRATION_MARKER');
         localStorage.setItem(key,marker);
       }finally{observer.close();}
@@ -2200,7 +2204,7 @@ try{
       for(const fixtureKey of keys)localStorage.setItem(fixtureKey,'remove');
       await rejects(backend.cleanupResetTombstone({...args,expectedRevision:crypto.randomUUID()}),'StorageRevisionConflictError');
       await rejects(backend.cleanupResetTombstone({...args,resetId:crypto.randomUUID()}),'StorageRevisionConflictError');
-      localStorage.removeItem(key);
+      localStorage.setItem(key,'unknown bytes');
       await rejects(backend.cleanupResetTombstone(args),'IndexedVaultStorageError','MIGRATION_MARKER');
       check(keys.every(k=>localStorage.getItem(k)==='remove'),'invalid reset removed metadata');
       localStorage.setItem(key,marker);
@@ -2279,8 +2283,8 @@ try{
     await rejects(initializeIndexedVault({...opts,mode:'create',password:pw,initialData:nextData,storage:interrupted}),'IndexedVaultStorageError','QUOTA');
     check(localStorage.getItem(key)===resetMarker,'failed cutover erased reset marker');
     await rejects(openIndexedVaultSession({...opts,password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
-    localStorage.removeItem(key);
-    await rejects(initializeIndexedVault({...opts,mode:'resume',password:pw}),'StorageRevisionConflictError');
+    localStorage.setItem(key,'unknown bytes');
+    await rejects(initializeIndexedVault({...opts,mode:'resume',password:pw}),'IndexedVaultStorageError','MIGRATION_STAGE');
     localStorage.setItem(key,resetMarker);
     const startup=createIndexedVaultStartup(opts),offer=await startup.inspect();
     check(offer.state==='staged'&&offer.actions.includes('resume')&&!offer.actions.includes('create'),'interrupted new-generation route mismatch');
@@ -2963,8 +2967,8 @@ if(process.platform!=='linux'){
  const storagePath='/js/core/indexeddb-vault-storage.js';
  const baselineSource=await readFile('.'+storagePath,'utf8');
  const digest=source=>createHash('sha256').update(source,'utf8').digest('hex');
- const oldHash='952e7756290119233fcc6329dd174dc8076a0e884047b299e0f441ee053c47b5';
- const newHash='afea6e8408393a5d7aa08bfdcf36fb788af21e1ca73eb4cbf685297ae3112601';
+ const oldHash='c2adb624b89c512e3db496c0b5cd9d4bec35daf852311cd41e775fdc106c71f3';
+ const newHash='6a020dbe7a6459edca31f1d8e89917b8a395c36a7edf8136e9ca48505d85988f';
  assert.equal(digest(baselineSource),oldHash,'memory baseline source drift');
  let candidateSource=baselineSource;
  function experimentOnce(before,after){

@@ -2,6 +2,30 @@
 
 > **25 december 2026, [D34](../DECISIONS.md):** dit deel wordt los van H1 uitgebracht. De tekst hieronder is de historische stand van 9 december 2026. Waar zij afwijkt, gaat D34 voor. Latere aantekeningen over H1 staan in [PR #83](https://github.com/Gertjun/PWA-Core/pull/83).
 
+## Stand D34, 25 december 2026: eisen 5a t/m 5d
+
+Dit onderdeel gaat voor op oudere tekst hieronder, ook waar die zegt dat de publieke start geblokkeerd is of dat een ontbrekende verwijzing of database een foutmelding geeft.
+
+**Waar staat wat.** De versleutelde kluis staat in database `pwa-core-vault:<prefix>`. Onder `<prefix>:vault` in localStorage staat een verwijzing zonder gegevens.
+
+| Toestand | Wanneer | Wat de gebruiker kan |
+|---|---|---|
+| `marker-lost` | De kluis staat in de database, de verwijzing is weg of vervangen (`found`: `none`, `vault` of `other`) | Herstellen met het wachtwoord van de bestaande kluis. Bij `vault` en `other` eerst een kopie van wat er nu staat |
+| `database-lost` | Er is een verwijzing of een restant, maar geen kluis in de database | Koppelcode, GitHub, back-up, of na bevestiging opnieuw beginnen |
+| `legacy` | Er staat een gewone kluis die nieuwer is dan een niet-afgemaakte overzetting, of die na een reset is gemaakt | Overzetten; het verouderde record wordt in één transactie vervangen |
+
+**Regels bij een onderbroken overzetting.** Vlak vóór de verwijzing wordt geschreven, krijgt het record `marking:true`. Het telt daarna altijd als mogelijk enige exemplaar. Zonder `marking` vervangt de gewone kluis het record alleen als het dezelfde kluis is (zelfde wachtwoordverpakking) en niet ouder. `lostFrom` onthoudt de oude verwijzing na verlies van de database.
+
+**Bewijs.** `tests/moved-vault-barrier.test.js`, `tests/historical-vault-marker.mjs` en `tests/browser-indexeddb/recovery.mjs`. De laatste gebruikt de echte bestanden van 1.6.0 en 1.11.0 uit Git: een open oud tabblad, een vergeten tabblad op het beginscherm, de oude versie uit de cache, en 33 combinaties per versie van een onderbreking en een actie door de oude versie.
+
+**Grenzen.**
+- Oude versies zijn niet te wijzigen: 30 van de 108 onderzochte gevallen overschrijven de verwijzing nog. De kluis zelf raken zij niet; `marker-lost` herstelt dit.
+- Wist de browser alles, dan kan de app dat niet zien. Het beginscherm wijst daarom op terugzetten.
+- Wijzigingen die niet op GitHub en niet in een back-up staan, zijn na verlies van de database weg.
+- Een beschadigd record of onbekende gegevens zonder kluis in de database blijven geblokkeerd met een melding.
+- Een tabblad van een oude versie dat vóór de start van de overzetting zelf zijn gewone kluis overschrijft, doet dat ook zonder deze opslag. Dat gedrag is niet nieuw.
+- NIET UITGEVOERD: iPhone, Windows-pc, echte passkeys, echt GitHub en echte opslagwissing door een browser. Zie [apparaatproef](D34-APPARAATPROEF.md).
+
 ## Basis en inventarisatie
 Officiële immutable v1.11.0 373d9587cb36ff03c7bde0dd0182d989de860904. Project Tracker capaciteit CI 47348716805/47349135747: 4.197.132 plaintext bytes, 5.596.504 envelope bytes, localStorage quota; vorige durable bytes intact, pending/recovery only. Geen acceptatie op karakterisering. 
 | Pad | Huidige afhankelijkheid | D33 taak |

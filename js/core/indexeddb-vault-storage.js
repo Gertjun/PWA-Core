@@ -46,6 +46,19 @@ function checkedRecord(value){
       Object.values(from).every(v=>typeof v==='string'&&uuid.test(v)));
     fields.push('resetFrom');
   }
+  // D34: 'marking' says the reference may already have been written, so this
+  // stage can be the only copy. 'lostFrom' replaces the reference to a
+  // database that no longer exists.
+  if(value?.marking!==undefined){
+    requireValue(value.state==='staged'&&value.marking===true);
+    fields.push('marking');
+  }
+  if(value?.lostFrom!==undefined){
+    const from=value.lostFrom;
+    requireValue(value.state==='staged'&&value.sourceKind==='fresh'&&value.resetFrom===undefined&&exact(from,['envelope'])&&
+      (from.envelope===null||isReference(from.envelope)));
+    fields.push('lostFrom');
+  }
   requireValue(exact(value,fields)&&value.version===1&&
     typeof value.revision==='string'&&uuid.test(value.revision)&&['active','staged'].includes(value.state)&&
     (value.migrationId===null||typeof value.migrationId==='string'&&uuid.test(value.migrationId))&&
@@ -55,6 +68,15 @@ function checkedRecord(value){
   checkedSnapshot(value.snapshot);
   return value;
 }
+function isReference(raw){
+  if(typeof raw!=='string')return false;
+  let value;try{value=JSON.parse(raw);}catch{return false;}
+  return value?.format==='pwa-vault'&&value.version===2&&['indexeddb','indexeddb-reset'].includes(value.backend);
+}
+const isSnapshot=value=>{try{checkedSnapshot(value);return true;}catch{return false;}};
+const isVault=envelope=>typeof envelope==='string'&&isSnapshot({envelope,sync:null,device:null,deviceId:null});
+const digest=async raw=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const samePending=(a,b)=>['resetFrom','lostFrom','marking'].every(key=>JSON.stringify(a[key])===JSON.stringify(b[key]));
 const sameSnapshot=(a,b)=>a.envelope===b.envelope&&a.sync===b.sync&&a.device===b.device&&a.deviceId===b.deviceId;
 export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThis.indexedDB,allowIsolated=false}={}){
   if(typeof storagePrefix!=='string'||!prefixPattern.test(storagePrefix))throw new TypeError('Ongeldige opslagprefix.');
@@ -159,19 +181,36 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     const raw=captureLegacy(storage),m=marker(record.migrationId);
     if(record.resetFrom){
       const from=record.resetFrom;
-      const validMarker=raw.envelope===resetMarker(from,from.resetId)||allowMarker&&raw.envelope===m;
+      // A missing reset reference hides nothing: that vault was wiped on purpose.
+      const validMarker=raw.envelope===null||raw.envelope===resetMarker(from,from.resetId)||allowMarker&&raw.envelope===m;
       if(!validMarker||!cleanupComplete(storage))throw new StorageRevisionConflictError();
+      return;
+    }
+    if(record.lostFrom){
+      // Leftovers of the lost vault are never used; only the reference counts.
+      if(raw.envelope!==record.lostFrom.envelope&&!(allowMarker&&raw.envelope===m))throw new StorageRevisionConflictError();
       return;
     }
     if(allowMarker&&raw.envelope===m)raw.envelope=record.sourceKind==='legacy'?record.snapshot.envelope:null;
     const ok=record.sourceKind==='fresh'?emptySource(raw):sameSnapshot(raw,record.snapshot);
     if(!ok)throw new StorageRevisionConflictError();
   }
-  async function stage(sourceKind,{storage,verify,hasSession,signal,snapshot}={}){
+  // May the vault now in normal storage replace this unfinished record? Yes
+  // for a wiped generation, a new vault that was never opened, and an older
+  // copy of the SAME vault (same password wrapping, not a later moment). Never when the reference
+  // was possibly written, or when a different vault stands there now.
+  const isObsolete=(record,envelope)=>{
+    if(record.state==='reset-tombstone')return true;
+    if(record.state!=='staged'||record.marking)return false;
+    if(record.sourceKind==='fresh')return true;
+    const [a,b]=[record.snapshot.envelope,envelope].map(parse);
+    return b.updatedAt>=a.updatedAt&&['kdf','wrappedKey'].every(key=>JSON.stringify(a[key])===JSON.stringify(b[key]));
+  };
+  async function stage(sourceKind,{storage,verify,hasSession,signal,snapshot,lost=false}={}){
     assertSession(hasSession,signal);
     if(typeof verify!=='function')throw new TypeError('Migratie vereist verificatie.');
     const captured=captureLegacy(storage);
-    if(sourceKind==='fresh'&&!emptySource(captured))throw new StorageRevisionConflictError();
+    if(sourceKind==='fresh'&&(lost?captured.envelope!==null&&!isReference(captured.envelope):!emptySource(captured)))throw new StorageRevisionConflictError();
     const source=checkedSnapshot(sourceKind==='legacy'?captured:snapshot);
     if(await verify(structuredClone(source))!==true)throw new IndexedVaultStorageError('INVALID_SOURCE');
     assertSession(hasSession,signal);
@@ -179,10 +218,27 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     const previous=await read();
     assertSession(hasSession,signal);
     let staged;
-    if(previous){
-      if(previous.state!=='staged'||previous.sourceKind!==sourceKind||!sameSnapshot(previous.snapshot,source))throw new StorageRevisionConflictError();
-      staged=previous;
-    }else staged=await write(null,source,'staged',{signal,storage,hasSession,sourceKind});
+    if(previous?.state==='staged'&&previous.sourceKind===sourceKind&&sameSnapshot(previous.snapshot,source))staged=previous;
+    else if(previous&&sourceKind==='legacy'&&isObsolete(previous,source.envelope)){
+      // The normal vault kept changing after an unfinished move, or was made
+      // after a reset. It is the current one; replace the outdated record.
+      staged=await transaction('readwrite',(current,store)=>{
+        assertSession(hasSession,signal);
+        if(current?.revision!==previous.revision||current.state!==previous.state||!isObsolete(current,source.envelope)||
+          !sameSnapshot(captured,captureLegacy(storage)))throw new StorageRevisionConflictError();
+        const revision=crypto.randomUUID();
+        const record={version:1,revision,state:'staged',snapshot:source,migrationId:revision,sourceKind};
+        store.put(record,KEY);return record;
+      },signal);
+    }else if(previous)throw new StorageRevisionConflictError();
+    else if(lost)staged=await transaction('readwrite',(current,store)=>{
+      assertSession(hasSession,signal);
+      if(current||!sameSnapshot(captured,captureLegacy(storage)))throw new StorageRevisionConflictError();
+      const revision=crypto.randomUUID();
+      const record={version:1,revision,state:'staged',snapshot:source,migrationId:revision,sourceKind,lostFrom:{envelope:captured.envelope}};
+      store.put(record,KEY);return record;
+    },signal);
+    else staged=await write(null,source,'staged',{signal,storage,hasSession,sourceKind});
     const confirmed=await read();
     assertSession(hasSession,signal);
     if(!confirmed||confirmed.revision!==staged.revision||confirmed.state!=='staged'||confirmed.sourceKind!==sourceKind||
@@ -209,8 +265,15 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
       return staged;
     },signal);
   }
+  // The vault is in this database but localStorage no longer points to it.
+  // 'found' tells what stands in its place; 'foreign' identifies those bytes.
+  async function markerLost(record,raw){
+    const own=raw===null||raw===marker(record.migrationId);
+    return {state:'marker-lost',revision:record.revision,sourceKind:record.sourceKind,
+      found:own?'none':isVault(raw)?'vault':'other',...(own?{}:{foreign:await digest(raw)})};
+  }
   // Inspection returns only lifecycle metadata. A missing record with an
-  // existing marker is a blocked recovery state, not permission to create.
+  // existing marker is a recovery state, not permission to create.
   async function inspect({storage,hasSession,signal}={}){
     assertSession(hasSession,signal);
     const record=await read();
@@ -218,22 +281,40 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     const raw=captureLegacy(storage);
     if(!record){
       if(emptySource(raw))return {state:'empty'};
-      try{checkedSnapshot(raw);return {state:'legacy'};}catch{throw new IndexedVaultStorageError('MIGRATION_MARKER');}
+      if(isSnapshot(raw))return {state:'legacy'};
+      if(raw.envelope===null||isReference(raw.envelope))return {state:'database-lost'};
+      throw new IndexedVaultStorageError('MIGRATION_MARKER');
     }
     if(record.state==='reset-tombstone'){
-      if(raw.envelope!==resetMarker(record,record.resetId))throw new IndexedVaultStorageError('MIGRATION_MARKER');
+      if(isSnapshot(raw))return {state:'legacy'};
+      if(raw.envelope!==null&&raw.envelope!==resetMarker(record,record.resetId))throw new IndexedVaultStorageError('MIGRATION_MARKER');
       return {state:'reset-tombstone',revision:record.revision,resetId:record.resetId};
     }
     if(record.sourceKind==='isolated')throw new IndexedVaultStorageError('MIGRATION_STAGE');
     if(record.state==='active'){
       const resetId=resetIntent(raw.envelope,record);
       if(resetId)return {state:'reset-intent',revision:record.revision,sourceKind:record.sourceKind,resetId};
-      assertMarker(storage,record.migrationId,hasSession,signal);
+      if(raw.envelope!==marker(record.migrationId))return markerLost(record,raw.envelope);
       return {state:'active',revision:record.revision,sourceKind:record.sourceKind};
     }
-    assertSource(storage,record,hasSession,signal,true);
+    try{assertSource(storage,record,hasSession,signal,true);}
+    catch(error){
+      if(!(error instanceof StorageRevisionConflictError))throw error;
+      return isSnapshot(raw)&&isObsolete(record,raw.envelope)?{state:'legacy'}:markerLost(record,raw.envelope);
+    }
     return {state:raw.envelope===marker(record.migrationId)?'staged-marked':'staged',revision:record.revision,sourceKind:record.sourceKind};
   }
+  function promote(record,store){
+    const active={...record,state:'active',revision:crypto.randomUUID()};
+    for(const key of ['resetFrom','lostFrom','marking'])delete active[key];
+    store.put(active,KEY);return active;
+  }
+  const setMarking=(staged,on,signal)=>transaction('readwrite',(observed,store)=>{
+    if(observed?.revision!==staged.revision||observed.state!=='staged'||!sameSnapshot(observed.snapshot,staged.snapshot))throw new StorageRevisionConflictError();
+    const next={...observed};
+    if(on)next.marking=true;else delete next.marking;
+    store.put(next,KEY);return next;
+  },signal);
   // Explicit cutover of an already staged, verified legacy source. The
   // two stores do not share a transaction: the marker is the fail-closed
   // barrier, and an interrupted promotion can only resume the exact stage.
@@ -257,20 +338,26 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     // using one synchronous storage write. No deletion of other keys.
     const rechecked=await read();
     if(rechecked?.revision!==current.revision||rechecked.state!=='staged'||!sameSnapshot(rechecked.snapshot,source)||
-      JSON.stringify(rechecked.resetFrom)!==JSON.stringify(current.resetFrom))throw new StorageRevisionConflictError();
+      !samePending(rechecked,current))throw new StorageRevisionConflictError();
     checkSource();
     if(storage.getItem(legacyKey)!==m){
-      try{storage.setItem(legacyKey,m);}catch(e){throw storageError(e,'MIGRATION_MARKER');}
+      await setMarking(current,true,signal);
+      try{
+        checkSource();
+        try{storage.setItem(legacyKey,m);}catch(e){throw storageError(e,'MIGRATION_MARKER');}
+      }catch(error){
+        // The reference was not written: the normal vault stays the current one.
+        if(storage.getItem(legacyKey)!==m)await setMarking(current,false).catch(()=>{});
+        throw error;
+      }
     }
     assertMarker(storage,current.migrationId,hasSession,signal);
     const next=await transaction('readwrite',(observed,store)=>{
       assertMarker(storage,current.migrationId,hasSession,signal);
       checkSource();
       if(observed?.revision!==current.revision||observed.state!=='staged'||!sameSnapshot(observed.snapshot,source)||
-        JSON.stringify(observed.resetFrom)!==JSON.stringify(current.resetFrom))throw new StorageRevisionConflictError();
-      const active={...observed,state:'active',revision:crypto.randomUUID()};
-      delete active.resetFrom;
-      store.put(active,KEY);return active;
+        !samePending({...observed,marking:undefined},{...current,marking:undefined}))throw new StorageRevisionConflictError();
+      return promote(observed,store);
     },signal);
     // If the marker is lost/tampered with after commit, report a barrier,
     // never fall back to legacy or pretend the record is absent.
@@ -279,6 +366,42 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
   }
   const activateLegacy=options=>activate('legacy',options);
   const activateFresh=options=>activate('fresh',options);
+  // Return exactly what stands in place of the lost reference, for a copy.
+  async function readForeign({expectedRevision,foreign,storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    const record=await read(),raw=storage.getItem(legacyKey);
+    if(!record||record.revision!==expectedRevision||raw===null||await digest(raw)!==foreign||
+      storage.getItem(legacyKey)!==raw)throw new StorageRevisionConflictError();
+    assertSession(hasSession,signal);
+    return raw;
+  }
+  // Point localStorage back to the existing vault, only after the caller has
+  // authenticated its exact bytes. Other bytes in that place are replaced
+  // only when the caller names them ('foreign'), after offering a copy.
+  async function restoreMarker({expectedRevision,foreign,verify,storage,hasSession,signal}={}){
+    assertSession(hasSession,signal);
+    if(typeof verify!=='function')throw new TypeError('Herstel vereist verificatie.');
+    const current=await read(),raw=storage.getItem(legacyKey);
+    if(!current?.migrationId||!['active','staged'].includes(current.state)||current.revision!==expectedRevision||
+      resetIntent(raw,current))throw new StorageRevisionConflictError();
+    const m=marker(current.migrationId);
+    if(raw!==null&&raw!==m&&await digest(raw)!==foreign)throw new StorageRevisionConflictError();
+    if(await verify(structuredClone(current.snapshot))!==true)throw new IndexedVaultStorageError('INVALID_SOURCE');
+    const again=current.state==='staged'?await setMarking(current,true,signal):await read();
+    assertSession(hasSession,signal);
+    if(again?.revision!==current.revision||again.state!==current.state||!sameSnapshot(again.snapshot,current.snapshot)||
+      storage.getItem(legacyKey)!==raw)throw new StorageRevisionConflictError();
+    try{storage.setItem(legacyKey,m);}catch(error){throw storageError(error,'MIGRATION_MARKER');}
+    assertMarker(storage,current.migrationId,hasSession,signal);
+    if(current.state==='active')return current;
+    const next=await transaction('readwrite',(observed,store)=>{
+      assertMarker(storage,current.migrationId,hasSession,signal);
+      if(observed?.revision!==current.revision||observed.state!=='staged'||!sameSnapshot(observed.snapshot,current.snapshot))throw new StorageRevisionConflictError();
+      return promote(observed,store);
+    },signal);
+    assertMarker(storage,next.migrationId,hasSession);
+    return next;
+  }
   async function readMigrated({storage,hasSession,signal}={}){
     assertSession(hasSession,signal);
     const record=await read();
@@ -349,7 +472,8 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
       assertSession(hasSession,signal);
       if(current?.state!=='reset-tombstone'||current.revision!==expectedRevision||current.resetId!==resetId)
         throw new StorageRevisionConflictError();
-      if(storage.getItem(legacyKey)!==resetMarker(current,resetId))
+      const raw=storage.getItem(legacyKey);
+      if(raw!==null&&raw!==resetMarker(current,resetId))
         throw new IndexedVaultStorageError('MIGRATION_MARKER');
     }
     // Hold the object store's writer slot while making the idempotent
@@ -368,6 +492,6 @@ export async function openIndexedVaultStorage({storagePrefix,indexedDB=globalThi
     assertSession(hasSession,signal);
     return Object.freeze({state:'reset-tombstone',revision:expectedRevision,resetId});
   }
-  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,stageAfterReset,activateLegacy,activateFresh,readMigrated,
+  return Object.freeze({read,commit,inspect,stageLegacy,stageFresh,stageAfterReset,activateLegacy,activateFresh,readMigrated,restoreMarker,readForeign,
     beginResetIntent,cancelResetIntent,commitResetTombstone,cleanupResetTombstone,close});
 }

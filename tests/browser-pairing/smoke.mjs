@@ -515,7 +515,7 @@ try {
   stage='D33 startup boundary before legacy import';
   // Run the real public shell entry with an explicit unsupported/invalid selection.
   // The legacy module and app module must never even be requested.
-  for(const [selection,expected] of [['indexedDB','De IndexedDB-schil is nog niet beschikbaar.'],['invalid','Ongeldige kluisopslagconfiguratie.'],[null,'Ongeldige kluisopslagconfiguratie.']]){
+  for(const [selection,expected] of [['invalid','Ongeldige kluisopslagconfiguratie.'],[null,'Ongeldige kluisopslagconfiguratie.']]){
     const ctx=await browser.newContext({serviceWorkers:'block'}),requests=[];
     try{
       await ctx.addInitScript(()=>{
@@ -539,7 +539,7 @@ try {
       assert.deepEqual(requests.filter(p=>p.startsWith('/js/')).sort(),['/js/config.js','/js/core/shell.js','/js/main.js']);
     }finally{await ctx.close();}
   }
-  console.log('PASS: D33 startup rejects unavailable/invalid route before legacy import, storage or lock; no fallback');
+  console.log('PASS: D33 startup rejects invalid route before legacy import, storage or lock; no fallback');
   stage='grafische standaard en toegankelijkheid';
   await checkVisualStandard(await makePage());
   assert.equal(errors.length,0,'unexpected browser error');

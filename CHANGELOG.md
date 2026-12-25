@@ -2,7 +2,11 @@
 
 ## 1.12.0 – D33 ontwikkelkandidaat (niet gepubliceerd)
 
-- D34: opslag voor één kluis losgemaakt van H1. Geen gewijzigde runtime ten opzichte van PR #83.
+- D34: opslag voor één kluis losgemaakt van H1 (PR #83).
+- D34 5a: `vault-factory.js` weigert met `VaultMovedError` elke schrijfactie zodra de kluis in de nieuwe opslag staat. Voor gewone kluizen verandert er niets.
+- D34 5b: nieuwe toestanden `marker-lost` en `database-lost`, met herstelschermen. Een verdwenen verwijzing komt alleen terug met het juiste wachtwoord. Een andere kluis op die plaats wordt eerst als kopie aangeboden. Is de database weg, dan kan de gebruiker koppelen, terughalen van GitHub of een back-up terugzetten; opnieuw beginnen vraagt een aparte bevestiging. GitHub en back-up zijn ook te kiezen bij een eerste start.
+- D34 5c: een onderbroken overzetting blokkeert niet meer als een oude versie daarna nog iets wijzigde. In alle 33 onderzochte combinaties per oude versie bleven de gegevens bereikbaar.
+- D34: `shell.js` start de IndexedDB-schil als de app `vaultStorageBackend: 'indexedDB'` kiest. Zonder keuze blijft localStorage in gebruik; er is geen terugval tussen beide.
 - D33: experimentele read-copy-optimalisatie onderzocht en ingetrokken vóór vrijgave wegens gemeten stress-RSS-regressie; oorspronkelijke opslagvalidatie exact hersteld, aanvullende isolatie-/invalid-record-/schrijfgrensproeven en gecontroleerde benchmark behouden.
 - D33: page-template behoudt app-eigen instellingenclasses, data-title en relatieve menuvolgorde; afzonderlijke apparaatinstellingen blijven vooraan. Onondersteunde markup blijft expliciet geweigerd.
 - D33: herstel bestaande appnaam-hint voor wachtwoordmanagers in normale unlock- en wachtwoordwijzigingsformulieren; uitsluitend presentatie, geen authenticatieparameter of nieuw herstelcontract.

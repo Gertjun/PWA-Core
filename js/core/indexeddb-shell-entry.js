@@ -1,6 +1,5 @@
-// D33 M3f normal-entry candidate. This module is intentionally not yet
-// selected by shell.js. Exercise the actual template with synthetic apps
-// before enabling the public opt-in at the separate release gate.
+// Normal entry for apps with vaultStorageBackend:'indexedDB', selected by
+// shell.js. Every other configuration keeps the localStorage shell.
 import {h} from './dom.js';
 import {takeIncomingPairCode} from './pairing-ui.js';
 import {createIndexedVaultStartup} from './indexeddb-vault-session.js';

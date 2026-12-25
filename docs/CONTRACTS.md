@@ -393,3 +393,10 @@ Zie [APP-DEVICE-SETTINGS](APP-DEVICE-SETTINGS.md). Optioneel `ctx.getAppDeviceSe
 
 
 **D33 (opt-in IndexedDB, ontwikkelkandidaat) lifecycle-sync:** Opdrachtgever accepteert op 9 december 2026 expliciet het [D33 lifecycle-syncvoorstel](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7557404472). Uitsluitend voor de optionele IndexedDB-route: geen nieuw netwerkverkeer na achtergrond-/lockintentie; lopende requests en context intrekken, duurzame dirty wijzigingen behouden, geen onzekere acknowledgement. Bij volgende geauthenticeerde zichtbare online sessie gewone start/reconnect-sync; bij werkelijke achtergrondterugkeer van nog actieve sessie één nieuwe gecontroleerde foreground-sync als dirty, bevestiging onbekend of ouder dan 30 seconden (negatieve leeftijd geldt als onzeker). Geen hergebruik van retired timer/context/request, geen automatische mutatorretry, pending/blocked uitsluitend herstel. Alleen blur/focus is geen sync-aanleiding. Standaard localStorage-contract blijft ongewijzigd. Geen appopt-in, release of activering door dit akkoord.
+
+## Opslagkeuze voor één kluis (D34, nog niet uitgebracht)
+
+- `APP.vaultStorageBackend` is `'localStorage'` (ook als het veld ontbreekt) of `'indexedDB'`. Een andere waarde weigert de start. `start()` in `shell.js` laadt alleen de gekozen schil en valt nooit terug op de andere.
+- `'indexedDB'` vraagt om de paginasjabloon met `data-mode="page"`, een `validatePayload`, een service worker die `GET_VERSION` beantwoordt en een `APP.version` die daarmee gelijk is. Afwijkende opmaak weigert vóór er opslag wordt gelezen.
+- Overzetten gebeurt alleen na een bewuste keuze met wachtwoord. Terug naar localStorage kan via een back-up; een oudere appversie kan de overgezette kluis niet openen.
+- `createVault()` werpt `VaultMovedError` bij schrijven, aanmaken, importeren of resetten zodra onder `<prefix>:vault` een verwijzing met `backend` staat. Er wordt dan niets gewijzigd.

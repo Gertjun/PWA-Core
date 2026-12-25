@@ -1,5 +1,7 @@
 // H1-R01: characterise actual historical release modules, never production
 // storage. Successful execution does not mean historical writes are safe.
+// D34 5a: the current code ('candidate') must refuse every action and keep all
+// bytes. Releases that were already published cannot be changed (30 cases).
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
@@ -32,7 +34,7 @@ const marker=JSON.stringify({format:'pwa-vault',version:2,kdf:{},wrappedKey:{},p
 const resetMarker=JSON.stringify({format:'pwa-vault',version:2,kdf:{},wrappedKey:{},payload:{},backend:'indexeddb-reset',migrationId,revision:'22222222-2222-4222-8222-222222222222',resetId:'33333333-3333-4333-8333-333333333333'});
 const validatePayload=d=>d?.schema===1&&Array.isArray(d.history);
 const rows=[];
-async function runVersion(version,createVault,supportsReconcile){
+async function runVersion(version,createVault,supportsReconcile,mustRefuse=false){
  const seedStore=memory(),seed=createVault({storagePrefix:prefix,kdfIterations:100000,storage:seedStore,validatePayload});
  let env,dek;
  try{
@@ -67,7 +69,7 @@ async function runVersion(version,createVault,supportsReconcile){
     const changed=storage.getItem(vaultKey)!==value;
     const preserved=JSON.stringify(final)===JSON.stringify(initial);
     outcomes[name]={refused,markerPreserved:!changed,allBytesPreserved:preserved};
-    if(['unlockPassword','unlockKey','importKey'].includes(name)||mode==='reconcile'&&['create','importPassword'].includes(name)){
+    if(mustRefuse||['unlockPassword','unlockKey','importKey'].includes(name)||mode==='reconcile'&&['create','importPassword'].includes(name)){
      assert.ok(refused&&preserved,version+' '+mode+' '+markerKind+' '+name+' unexpectedly modified marker/source');
     }else{
      // Reproduce the known risk, not a safety assertion. If a release
@@ -93,10 +95,12 @@ try{
   await runVersion(version,createVault,reconcile);
  }
  const {createVault}=await import('../js/core/vault-factory.js');
- await runVersion('candidate',createVault,true);
+ await runVersion('candidate',createVault,true,true);
  const count=rows.reduce((n,r)=>n+Object.keys(r.outcomes).length,0);
  assert.equal(rows.length,18);
  assert.equal(count,108);
  const destructive=rows.reduce((n,r)=>n+Object.values(r.outcomes).filter(v=>!v.markerPreserved).length,0);
- console.log('D33_HISTORICAL_MARKER_RISK '+JSON.stringify({status:'characterised-not-safe',cases:count,markerChanges:destructive,rows}));
+ assert.equal(destructive,30);
+ assert.ok(rows.filter(r=>r.version==='candidate').every(r=>Object.values(r.outcomes).every(o=>o.refused&&o.allBytesPreserved)));
+ console.log('D33_HISTORICAL_MARKER_RISK '+JSON.stringify({status:'published-releases-characterised-not-safe',cases:count,markerChanges:destructive,candidateChanges:0,rows}));
 }finally{await rm(dir,{recursive:true,force:true});}

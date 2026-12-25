@@ -14,6 +14,21 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
+// The vault of this app lives in another storage. localStorage then holds only
+// a reference; overwriting it would hide the real vault from the app.
+export class VaultMovedError extends Error {
+  constructor() { super('De kluis van deze app staat in de nieuwe opslag. Er is niets gewijzigd. Sluit dit tabblad en open de bijgewerkte app opnieuw.'); this.name = 'VaultMovedError'; }
+}
+// An encrypted envelope never has a "backend" field. The quick text check keeps
+// large envelopes out of the parser on every write.
+function isMovedVaultReference(raw) {
+  if (typeof raw !== 'string' || !raw.includes('"backend"')) return false;
+  try {
+    const value = JSON.parse(raw);
+    return value?.format === 'pwa-vault' && Object.hasOwn(value, 'backend');
+  } catch { return false; }
+}
+
 export function assertJsonValue(value, ancestors = new Set()) {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
       (typeof value === 'number' && Number.isFinite(value))) return;
@@ -143,8 +158,13 @@ function load(key) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
+function assertNotMoved() {
+  if (isMovedVaultReference(storage.getItem(KEYS.vault))) throw new VaultMovedError();
+}
+
 function save(key, value) {
   assertActive();
+  assertNotMoved();
   try {
     storage.setItem(key, JSON.stringify(value));
   } catch (err) {
@@ -332,6 +352,8 @@ function installEnvelope(env, key, plain, { persisted = true } = {}) {
 // ---------- Aanmaken / openen / sluiten ----------
 
 async function create(password, initialData) {
+  assertActive();
+  assertNotMoved();
   if (reconcilePayload && (isUnlocked() || storage.getItem(KEYS.vault) !== null)) throw new Error('Gebruik herstel voor een bestaande kluis.');
   initialData = checkedPayload(initialData);
   const kdf = newKdf();
@@ -343,8 +365,14 @@ async function create(password, initialData) {
     wrappedKey: await c.wrapDataKey(dataKey, kek), payload: null, updatedAt: 0,
   };
   revision++;
-  setSyncMeta({ sha: null, dirty: true });
-  await persist({ reencrypt: true });
+  try {
+    setSyncMeta({ sha: null, dirty: true });
+    await persist({ reencrypt: true });
+  } catch (error) {
+    // Never leave a usable session that can only write over a moved vault.
+    if (error instanceof VaultMovedError) lock();
+    throw error;
+  }
 }
 
 // An explicit lock cancels pending unlocks; a newer operation or local edit
@@ -380,6 +408,8 @@ async function unlockWithKey(key) {
 
 /** Bestaande kluis (bijv. van GitHub) op dit apparaat installeren. */
 async function importEnvelope(env, password) {
+  assertActive();
+  assertNotMoved();
   const epoch = sessionEpoch, rev = revision;
   const previous = storage.getItem(KEYS.vault);
   if (reconcilePayload && (previous !== null || isUnlocked())) throw new Error('Gebruik herstel voor een bestaande kluis.');
@@ -592,8 +622,11 @@ function lock() {
 
 /** Wist alles van deze app op dit apparaat (niet op GitHub). */
 async function reset() {
+  assertActive();
+  assertNotMoved();
   deviceGeneration++;
   await flush();
+  assertNotMoved(); // may have moved while the last write was confirmed
   const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((key) => key?.startsWith(`${P}:`));
   for (const key of keys) storage.removeItem(key);
   lock();
@@ -722,7 +755,7 @@ const updateSyncMeta = (patch) => save(KEYS.sync, { ...getSyncMeta(), ...patch }
 const DEVICE_ID_KEY = `${P}:device-id`;
 function getDeviceId() {
   let id = storage.getItem(DEVICE_ID_KEY);
-  if (!id) { id = crypto.randomUUID(); storage.setItem(DEVICE_ID_KEY, id); }
+  if (!id) { assertNotMoved(); id = crypto.randomUUID(); storage.setItem(DEVICE_ID_KEY, id); }
   return id;
 }
 async function captureDeletionHistory() {
@@ -808,7 +841,7 @@ async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
   }
   // No await between revision check and installation. The existing write
   // queue retains its retry/error semantics for actual storage failures.
-  if (!plan.existingId) storage.setItem(DEVICE_ID_KEY, plan.id);
+  if (!plan.existingId) { assertNotMoved(); storage.setItem(DEVICE_ID_KEY, plan.id); }
   if (remoteEnvelope && ['merged','downloaded'].includes(plan.outcome)) {
     await installRemote(remoteEnvelope, next, remoteSha, { keepLocal: true });
   } else {
@@ -950,5 +983,5 @@ async function updateDeviceSettings(mutator, options) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, StaleDataUpdateError, beginDataUpdate, commitDataUpdate, cancelDataUpdate, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, StaleDataUpdateError, VaultMovedError, beginDataUpdate, commitDataUpdate, cancelDataUpdate, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
 }

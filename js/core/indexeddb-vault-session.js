@@ -31,7 +31,7 @@ async function withIndexedVaultLifecycle({storagePrefix,storage=globalThis.local
 
 function assertExpectedLifecycle(expected,actual){
   if(expected===undefined)return;
-  if(!expected||['state','revision','sourceKind','resetId'].some(key=>expected[key]!==actual[key]))
+  if(!expected||['state','revision','sourceKind','resetId','found','foreign'].some(key=>expected[key]!==actual[key]))
     throw new StorageRevisionConflictError();
 }
 
@@ -71,6 +71,38 @@ export async function exportInvalidIndexedVaultEnvelope({storagePrefix,kdfIterat
   });
 }
 
+// D34 5b: localStorage no longer points to the vault in this database. Only
+// the password of that vault brings the reference back; nothing else changes.
+export async function restoreIndexedVaultReference({storagePrefix,kdfIterations,password,expectedLifecycle,foreignKept,
+  storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  const expected=expectedLifecycle&&Object.freeze({...expectedLifecycle});
+  if(typeof password!=='string'||expected?.state!=='marker-lost')throw new TypeError('Herstel vereist een gevonden kluis en wachtwoord.');
+  // Other bytes in that place are replaced only after a copy was offered.
+  if(expected.found!=='none'&&(typeof foreignKept!=='string'||foreignKept!==expected.foreign))throw new IndexedVaultStorageError('FOREIGN_COPY');
+  return withIndexedVaultLifecycle({storagePrefix,storage,indexedDB,signal},async(backend,context)=>{
+    assertExpectedLifecycle(expected,await backend.inspect(context));
+    const saved=await backend.restoreMarker({...context,expectedRevision:expected.revision,foreign:expected.foreign,
+      verify:async snapshot=>{
+        // Authentication only. App validation stays with the normal open
+        // route, so an app-invalid vault still reaches its recovery copy.
+        const memory=memoryStorage();memory.setItem(storagePrefix+':vault',snapshot.envelope);
+        const vault=createVault({storagePrefix,kdfIterations,storage:memory});
+        try{await vault.unlockWithPassword(password);return true;}
+        finally{try{await vault.dispose();}finally{memory.clear();}}
+      }});
+    return Object.freeze({state:'active',revision:saved.revision,sourceKind:saved.sourceKind});
+  });
+}
+export function exportForeignIndexedVaultBytes({expectedLifecycle,...options}={}){
+  const expected=expectedLifecycle&&Object.freeze({...expectedLifecycle});
+  if(expected?.state!=='marker-lost'||expected.found==='none')throw new TypeError('Er is geen andere kluis gevonden.');
+  return withIndexedVaultLifecycle(options,async(backend,context)=>{
+    assertExpectedLifecycle(expected,await backend.inspect(context));
+    const text=await backend.readForeign({...context,expectedRevision:expected.revision,foreign:expected.foreign});
+    return Object.freeze({foreign:expected.foreign,text});
+  });
+}
+
 export function cancelIndexedVaultResetIntent({expectedRevision,resetId,...options}={}){
   return withIndexedVaultLifecycle(options,(backend,context)=>
     backend.cancelResetIntent({...context,expectedRevision,resetId}));
@@ -84,13 +116,19 @@ export function resumeIndexedVaultResetCleanup({expectedRevision,resetId,...opti
 // Explicit startup operation. No automatic migration or fallback; a staged
 // candidate can only be resumed by its own authenticated recovery route.
 export async function initializeIndexedVault({storagePrefix,kdfIterations,password,validatePayload,
-  mode,initialData,expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
+  mode,initialData,envelope,github,confirmedLoss,expectedLifecycle,storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,signal}={}){
   const expected=expectedLifecycle===undefined?undefined:Object.freeze({...expectedLifecycle});
-  if(typeof validatePayload!=='function'||typeof password!=='string'||!['create','migrate','resume'].includes(mode))
+  if(typeof validatePayload!=='function'||typeof password!=='string'||!['create','migrate','resume','restoreBackup','restoreRemote'].includes(mode))
     throw new TypeError('Expliciete kluisoperatie, wachtwoord en app-validatie vereist.');
   if(mode==='create')assertJsonValue(initialData);
   else if(initialData!==undefined)throw new TypeError('Alleen een nieuwe kluis accepteert initiële gegevens.');
   const seed=mode==='create'?cloneJson(initialData):undefined;
+  // Bring an existing encrypted vault back: from a backup file, or from the
+  // app's own GitHub destination. Neither route writes to the remote.
+  const restoring=mode==='restoreBackup'||mode==='restoreRemote';
+  const incoming=mode==='restoreBackup'?cloneJson(envelope):undefined;
+  const target=mode==='restoreRemote'?Object.freeze(Object.fromEntries(['owner','repo','branch','path','token'].map(key=>[key,github?.[key]]))):undefined;
+  if(target&&Object.values(target).some(value=>typeof value!=='string'||!value))throw new TypeError('Onvolledige GitHub-gegevens.');
   const session=createSessionLock({storagePrefix}),lock=await session.acquireSessionLock();
   if(!lock)throw new session.SessionLockBusyError();
   const options={storage,hasSession:session.hasSessionLock,signal};
@@ -114,20 +152,32 @@ export async function initializeIndexedVault({storagePrefix,kdfIterations,passwo
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
     assertExpectedLifecycle(expected,status);
-    if(mode==='create'&&['empty','reset-tombstone'].includes(status.state)){
+    if((mode==='create'||restoring)&&['empty','reset-tombstone','database-lost'].includes(status.state)){
+      const lost=status.state==='database-lost';
+      if(lost&&mode==='create'&&confirmedLoss!==true)throw new IndexedVaultStorageError('LOSS_CONFIRMATION');
+      const remote=target?await createClient({...target,signal}).getFile():null;
+      if(target&&(!remote||typeof remote.sha!=='string'||!remote.sha))throw new Error('Geen kluisbestand gevonden.');
       const snapshot=await withPrivateVault(null,async(vault,memory)=>{
-        await vault.create(password,seed);vault.getDeviceId();await vault.flush();
+        if(mode==='create')await vault.create(password,seed);
+        else{
+          await vault.importEnvelope(remote?remote.envelope:incoming,password);
+          vault.setSyncMeta(remote?{sha:remote.sha,dirty:false,lastSyncAt:Date.now()}:{sha:null,dirty:true});
+          if(target)await vault.setDeviceSettings({github:{...target},autoSync:true});
+        }
+        vault.getDeviceId();await vault.flush();
         return Object.fromEntries(Object.entries(fields).map(([field,suffix])=>[field,memory.getItem(storagePrefix+':'+suffix)]));
       });
       if(status.state==='reset-tombstone'){
         await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
-      }else await backend.stageFresh({...options,snapshot,verify});
+      }else await backend.stageFresh({...options,snapshot,verify,lost});
+      // A new vault has a new key; the passkey of the lost one cannot open it.
+      if(lost&&mode==='create')storage.removeItem(storagePrefix+':biometric');
     }else if(mode==='migrate'&&status.state==='legacy'){
       await backend.stageLegacy({...options,verify});
     }else if(mode==='resume'&&['staged','staged-marked'].includes(status.state)){
       // The exact staged bytes, not a new caller-supplied payload.
     }else throw new IndexedVaultStorageError('MIGRATION_STAGE');
-    const kind=mode==='resume'?status.sourceKind:mode==='create'?'fresh':'legacy';
+    const kind=mode==='resume'?status.sourceKind:mode==='migrate'?'legacy':'fresh';
     const active=await (kind==='fresh'?backend.activateFresh:backend.activateLegacy)({...options,verify});
     return Object.freeze({state:'active',revision:active.revision,sourceKind:active.sourceKind});
   }finally{backend?.close();await lock.release();}
@@ -156,9 +206,10 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
     backend=await openIndexedVaultStorage({storagePrefix,indexedDB});
     const status=await backend.inspect(options);
     assertExpectedLifecycle(expected,status);
-    if(mode==='import'?!['empty','reset-tombstone'].includes(status.state):!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
+    if(mode==='import'?!['empty','reset-tombstone','database-lost'].includes(status.state):!['staged','staged-marked'].includes(status.state)||status.sourceKind!=='fresh')
       throw new IndexedVaultStorageError('MIGRATION_STAGE');
-    if(storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
+    const lost=status.state==='database-lost';
+    if(!lost&&mode==='import'&&storage.getItem(storagePrefix+':biometric')!==null)throw new IndexedVaultStorageError('MIGRATION_STAGE');
     const opened=full?await openFullPairingCode({payload:code,context:storagePrefix}):await openPairingCode({payload:code,pin,context:storagePrefix});
     const github=opened.syncConfig,storageKey=pairingUsedKey(storagePrefix);
     const assertLive=()=>{
@@ -196,7 +247,7 @@ export async function pairIndexedVault({storagePrefix,kdfIterations,validatePayl
         // consume the code, but cannot leave an unreserved pairing stage.
         markPairingUsed(storage,opened.pairingId,{storageKey});
         await backend.stageAfterReset({...options,snapshot,verify,expectedRevision:status.revision,resetId:status.resetId});
-      }else await backend.stageFresh({...options,snapshot,verify});
+      }else await backend.stageFresh({...options,snapshot,verify,lost});
     }else{
       const staged=await backend.read();
       if(staged?.revision!==status.revision||staged.state!=='staged')throw new StorageRevisionConflictError();
@@ -747,7 +798,7 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
 // hold a second Web Lock. Each selected operation rechecks under its own lock.
 // Legacy has no durable revision yet: authentication and source-byte checks
 // in the migration primitive remain authoritative.
-const actions=Object.freeze({"empty":["create","pair"],"legacy":["migrate"],"staged":["resume","pairResume"],"staged-marked":["resume","pairResume"],"active":["open"],"reset-intent":["cancelReset"],"reset-tombstone":["cleanupReset","create","pair"]});
+const actions=Object.freeze({"empty":["create","pair","restoreRemote","restoreBackup"],"marker-lost":["exportForeign","restoreMarker"],"database-lost":["pair","restoreRemote","restoreBackup","createNew"],"legacy":["migrate"],"staged":["resume","pairResume"],"staged-marked":["resume","pairResume"],"active":["open"],"reset-intent":["cancelReset"],"reset-tombstone":["cleanupReset","create","pair","restoreRemote","restoreBackup"]});
 function createStartupCoordinator(operations){
   let observation=null,failedOpen=null,busy=false,inspectionEpoch=0;
   async function exclusive(operation){
@@ -762,7 +813,7 @@ function createStartupCoordinator(operations){
       const status=await operations.inspect(signal);
       if(epoch!==inspectionEpoch||signal?.aborted)throw new IndexedVaultStorageError('ABORTED');
       if(!Object.hasOwn(actions,status.state))throw new IndexedVaultStorageError('MIGRATION_STAGE');
-      const available=actions[status.state].filter(action=>action!=='pairResume'||status.sourceKind==='fresh');
+      const available=actions[status.state].filter(action=>(action!=='pairResume'||status.sourceKind==='fresh')&&(action!=='exportForeign'||status.found!=='none'));
       const offer=Object.freeze({...status,actions:Object.freeze(available)});
       observation=offer;
       return offer;
@@ -800,11 +851,16 @@ export function createIndexedVaultStartup({storagePrefix,kdfIterations,validateP
     restoreMode,summarizeRestore,appName,storage,indexedDB});
   return createStartupCoordinator({
     inspect:signal=>inspectIndexedVaultLifecycle({...options,signal}),
-    execute(action,{password,authentication,initialData,input,pin,signal},expectedLifecycle){
+    execute(action,{password,authentication,initialData,input,pin,envelope,github,confirmedLoss,foreignKept,signal},expectedLifecycle){
       const base={...options,signal,expectedLifecycle};
       if(action==='open')return openIndexedVaultSession({...base,password,authentication});
       if(action==='recoverInvalid')return exportInvalidIndexedVaultEnvelope({...base,password});
       if(action==='create')return initializeIndexedVault({...base,password,initialData,mode:'create'});
+      if(action==='createNew')return initializeIndexedVault({...base,password,initialData,confirmedLoss,mode:'create'});
+      if(action==='restoreBackup')return initializeIndexedVault({...base,password,envelope,mode:action});
+      if(action==='restoreRemote')return initializeIndexedVault({...base,password,github,mode:action});
+      if(action==='restoreMarker')return restoreIndexedVaultReference({...base,password,foreignKept});
+      if(action==='exportForeign')return exportForeignIndexedVaultBytes(base);
       if(action==='migrate'||action==='resume')return initializeIndexedVault({...base,password,mode:action});
       if(action==='pair'||action==='pairResume')return pairIndexedVault({...base,password,input,pin,mode:action==='pair'?'import':'resume'});
       const reset={...base,expectedRevision:expectedLifecycle.revision,resetId:expectedLifecycle.resetId};

@@ -1,5 +1,6 @@
 // D33 M3f.8b: choose the shell before loading any vault-owning module.
-// This development candidate does not yet expose an operational IndexedDB shell.
+// The app chooses explicitly; without a choice localStorage stays in use.
+// There is no fallback from one storage to the other.
 import { APP } from '../config.js';
 
 function selectBackend(value){
@@ -24,5 +25,8 @@ function createEntry({readBackend,loadLegacy,loadIndexed}){
 export const start=createEntry({
   readBackend:()=>APP.vaultStorageBackend,
   loadLegacy:()=>import('./shell-legacy.js'),
-  loadIndexed:async()=>{throw new Error('De IndexedDB-schil is nog niet beschikbaar.');}
+  loadIndexed:async()=>{
+    const {startIndexedTemplateEntry}=await import('./indexeddb-shell-entry.js');
+    return {start:()=>startIndexedTemplateEntry({config:APP})};
+  }
 });
