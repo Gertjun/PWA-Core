@@ -44,6 +44,7 @@ export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'ov
 const main="import {start} from './core/shell.js';start().then(()=>globalThis.started=true,e=>globalThis.started=String(e));";
 const worker=`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data?.type==='GET_VERSION')(e.ports[0]??e.source).postMessage(e.ports[0]?'1.0.0':{type:'VERSION',version:'1.0.0'});});`;
+let variant='';
 let workerSerial=0;
 const server=createServer(async(req,res)=>{
  try{
@@ -56,7 +57,11 @@ const server=createServer(async(req,res)=>{
   else if(path==='js/config.js')body=config(mode);
   else if(path==='js/app.js')body=app;
   else if(path==='js/main.js')body=main;
-  else if(/^(js\/core\/[a-z0-9-]+\.js|css\/base\.css)$/.test(path)){if(path.endsWith('css'))type='text/css';body=await source(path);}
+  else if(/^(js\/core\/[a-z0-9-]+\.js|css\/base\.css)$/.test(path)){if(path.endsWith('css'))type='text/css';body=await source(path);
+   if(path==='js/core/indexeddb-shell-host.js'){
+    if(variant==='park')body=body.replace('autoSync:autoTimer!==null,','autoSync:autoTimer!==null||autoDeferred,');
+    if(variant==='path')body=body.replace('value!==autoDestination[i]',"destinationKeys[i]==='path'&&value!==autoDestination[i]");
+   }}
   else return res.writeHead(404).end();
   res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
  }catch{res.writeHead(404).end();}
@@ -613,10 +618,10 @@ async function autoSyncProbe(kind,expected){
     IDBObjectStore.prototype.put=()=>{throw new DOMException('synthetic','QuotaExceededError');};
     await reject(change());
    }
-   if(kind==='disabled'||kind==='moved'){
+   if(kind==='disabled'||kind.startsWith('moved ')){
     const settings=await ctx.getDeviceSettings();
     if(kind==='disabled')settings.autoSync=false;
-    else settings.github.path='other.json';
+    else settings.github[kind.slice(6)]='other';
     await ctx.setDeviceSettings(settings);
    }
   },kind);
@@ -635,6 +640,43 @@ async function autoSyncProbe(kind,expected){
  }finally{await p.context.close();}
 }
 
+async function queuedFocus(kind,expected){
+ const p=await editing('quick'),{page,remote}=p;
+ try{
+  await connect(p,true);
+  await page.evaluate(async kind=>{
+   const settings=await ctx.getDeviceSettings();
+   const change=ctx.update(d=>{d.items.push('pending');});
+   if(kind==='planned')await change;
+   const slow=ctx.update(async()=>{
+    await new Promise(resolve=>{globalThis.releaseSlow=resolve;});
+    throw Error('slow refusal');
+   });
+   const writes=[change,slow];
+   if(kind==='moved'||kind==='disabled'){
+    if(kind==='moved')settings.github.path='other.json';
+    else settings.autoSync=false;
+    writes.push(ctx.setDeviceSettings(settings));
+   }
+   if(kind==='unconfirmed')writes.push(ctx.updateAppDeviceSettings(()=>{throw Error('unconfirmed');}));
+   globalThis.results=Promise.allSettled(writes).then(rows=>rows.map(r=>r.reason?.message??r.status));
+  },kind);
+  await page.waitForFunction(()=>!!globalThis.releaseSlow);
+  await leave(p);
+  await page.waitForTimeout(1300);
+  assert.deepEqual([remote.gets,remote.puts],[0,0]);
+  const results=await page.evaluate(()=>{releaseSlow();return globalThis.results;});
+  const tail=kind==='unconfirmed'?['unconfirmed']:expected?[]:['fulfilled'];
+  assert.deepEqual(results,['fulfilled','slow refusal',...tail]);
+  await back(p);
+  if(kind!=='unconfirmed')await visible(page);
+  if(expected)await until(p,()=>remote.puts>0,'upload after focus');
+  await page.waitForTimeout(1500);
+  assert.equal(remote.puts,expected);
+  if(!expected)assert.equal(remote.gets,0);
+ }finally{await p.context.close();}
+}
+
 let failed=0;
 const only=process.env.FOCUS_ONLY; // run only the probes with this text in their name
 const run=async(name,probe)=>{
@@ -642,10 +684,18 @@ const run=async(name,probe)=>{
  try{await probe();console.log('PASS: '+name);}catch(error){failed++;console.log('FAIL: '+name+' | '+String(error.message).split('\n')[0].slice(0,300));}
 };
 try{
- for(const kind of ['control','invalid','throw','settings','queue','no timer','storage','lock','unconfirmed','disabled','moved']){
+ for(const kind of ['queued','planned','moved','disabled','unconfirmed']){
+  await run('focus #96: '+kind,()=>queuedFocus(kind,['queued','planned'].includes(kind)?1:0));
+ }
+ for(const kind of ['control','invalid','throw','settings','queue','no timer','storage','lock','unconfirmed','disabled','moved owner','moved repo','moved branch','moved path']){
   const expected=['control','invalid','throw','settings','queue'].includes(kind)?1:0;
   await run('autosync #96: '+kind,()=>autoSyncProbe(kind,expected));
  }
+ variant='park';
+ await run('negative park only',()=>queuedFocus('moved',0));
+ variant='path';
+ for(const key of ['owner','repo','branch'])await run('negative path only '+key,()=>autoSyncProbe('moved '+key,0));
+ variant='';
  for(const [name,probe] of Object.entries(routes)){
   if(probe.length)for(const order of ['before','after'])await run('route: '+name+' (keuze '+(order==='before'?'vóór':'ná')+' focus)',()=>probe(order));
   else await run('route: '+name,probe);
