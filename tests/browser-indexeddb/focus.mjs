@@ -585,6 +585,94 @@ const guards={
  }
 };
 
+// #96. Start with dirty data but no timer (created before connecting).
+// Count reads too: a cancelled upload alone would hide a premature sync.
+async function autoSyncProbe(kind,expected){
+ const p=await editing('quick'),{page,remote}=p;
+ try{
+  await connect(p,true);
+  await page.evaluate(async kind=>{
+   const reject=async promise=>{await promise.then(()=>{throw Error('Missing rejection');},()=>{});};
+   const change=()=>ctx.update(d=>{d.items.push('pending');});
+   const refused=()=>reject(ctx.update(()=>{throw Error('synthetic');}));
+   const setting=()=>ctx.updateAppDeviceSettings(()=>({option:true}));
+   if(kind==='no timer'){await refused();await setting();return;}
+   if(kind==='queue'){
+    const writes=[change(),refused(),setting(),reject(ctx.update(async()=>{
+     await new Promise(resolve=>{globalThis.finishMutation=resolve;});
+     throw Error('synthetic');
+    }))];
+    globalThis.finished=Promise.all(writes);return;
+   }
+   await change();
+   if(kind==='invalid')await reject(ctx.update(d=>{d.schema=0;}));
+   if(kind==='throw')await refused();
+   if(kind==='settings')await setting();
+   if(kind==='unconfirmed')await reject(ctx.updateAppDeviceSettings(()=>{throw Error('synthetic');}));
+   if(kind==='storage'){
+    IDBObjectStore.prototype.put=()=>{throw new DOMException('synthetic','QuotaExceededError');};
+    await reject(change());
+   }
+   if(kind==='disabled'||kind.startsWith('moved ')){
+    const settings=await ctx.getDeviceSettings();
+    if(kind==='disabled')settings.autoSync=false;
+    else settings.github[kind.slice(6)]='other';
+    await ctx.setDeviceSettings(settings);
+   }
+  },kind);
+  if(kind==='lock')await page.locator('#btn-lock').click();
+  if(kind==='queue'){
+   await page.waitForFunction(()=>!!globalThis.finishMutation);
+   await page.waitForTimeout(1400);
+   assert.deepEqual([remote.gets,remote.puts],[0,0]);
+   await page.evaluate(async()=>{finishMutation();await finished;});
+  }
+  if(expected)await has(page,'Synchronisatie bevestigd.');
+  await page.waitForTimeout(1500);
+  assert.equal(remote.puts,expected);
+  if(!expected)assert.equal(remote.gets,0);
+  if(expected||kind==='no timer')assert.equal(await page.locator('#btn-sync').getAttribute('data-state'),expected?'ok':'pending');
+ }finally{await p.context.close();}
+}
+
+async function queuedFocus(kind,expected,earlyReturn=false){
+ const p=await editing('quick'),{page,remote}=p;
+ try{
+  await connect(p,true);
+  await page.evaluate(async kind=>{
+   const settings=await ctx.getDeviceSettings();
+   const change=ctx.update(d=>{d.items.push('pending');});
+   if(kind==='planned')await change;
+   const slow=ctx.update(async()=>{
+    await new Promise(resolve=>{globalThis.releaseSlow=resolve;});
+    throw Error('slow refusal');
+   });
+   const writes=[change,slow];
+   if(kind==='moved'||kind==='disabled'){
+    if(kind==='moved')settings.github.path='other.json';
+    else settings.autoSync=false;
+    writes.push(ctx.setDeviceSettings(settings));
+   }
+   if(kind==='unconfirmed')writes.push(ctx.updateAppDeviceSettings(()=>{throw Error('unconfirmed');}));
+   globalThis.results=Promise.allSettled(writes).then(rows=>rows.map(r=>r.reason?.message??r.status));
+  },kind);
+  await page.waitForFunction(()=>!!globalThis.releaseSlow);
+  await leave(p);
+  if(earlyReturn)await back(p);
+  await page.waitForTimeout(1300);
+  assert.deepEqual([remote.gets,remote.puts],[0,0]);
+  const results=await page.evaluate(()=>{releaseSlow();return globalThis.results;});
+  const tail=kind==='unconfirmed'?['unconfirmed']:expected?[]:['fulfilled'];
+  assert.deepEqual(results,['fulfilled','slow refusal',...tail]);
+  if(!earlyReturn)await back(p);
+  if(kind!=='unconfirmed')await visible(page);
+  if(expected)await until(p,()=>remote.puts>0,'upload after focus');
+  await page.waitForTimeout(1500);
+  assert.equal(remote.puts,expected,`GET=${remote.gets} PUT=${remote.puts}`);
+  if(!expected)assert.equal(remote.gets,0);
+ }finally{await p.context.close();}
+}
+
 let failed=0;
 const only=process.env.FOCUS_ONLY; // run only the probes with this text in their name
 const run=async(name,probe)=>{
@@ -592,6 +680,14 @@ const run=async(name,probe)=>{
  try{await probe();console.log('PASS: '+name);}catch(error){failed++;console.log('FAIL: '+name+' | '+String(error.message).split('\n')[0].slice(0,300));}
 };
 try{
+ for(const kind of ['queued','planned','moved','disabled','unconfirmed']){
+  await run('focus #96: '+kind,()=>queuedFocus(kind,['queued','planned'].includes(kind)?1:0));
+  if(kind!=='planned')await run('focus #96: early '+kind,()=>queuedFocus(kind,kind==='queued'?1:0,true));
+ }
+ for(const kind of ['control','invalid','throw','settings','queue','no timer','storage','lock','unconfirmed','disabled','moved owner','moved repo','moved branch','moved path']){
+  const expected=['control','invalid','throw','settings','queue'].includes(kind)?1:0;
+  await run('autosync #96: '+kind,()=>autoSyncProbe(kind,expected));
+ }
  for(const [name,probe] of Object.entries(routes)){
   if(probe.length)for(const order of ['before','after'])await run('route: '+name+' (keuze '+(order==='before'?'vóór':'ná')+' focus)',()=>probe(order));
   else await run('route: '+name,probe);
