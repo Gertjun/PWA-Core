@@ -1,5 +1,9 @@
 # Changelog – PWA-Core
 
+## 1.12.3 – niet uitgegeven
+
+- Hersteld: het opschonen van verwijderde records in een geneste lijst wijzigde de gegevens in het geheugen al vóór de controle. Bij een geweigerde wijziging, bijvoorbeeld bij het afmelden van een apparaat, waren die records dan toch weg. Ook werd een geslaagde opschoning soms niet opgeslagen. Kluisformaat en publieke functies blijven gelijk.
+
 ## 1.12.2 – 28 december 2026
 
 - [#96](https://github.com/Gertjun/PWA-Core/issues/96) — In de IndexedDB-schil wacht een geplande automatische synchronisatie tot de laatste bewerking klaar is. De planning blijft behouden na een geweigerde gegevenswijziging, ook als je tijdens het wachten van venster wisselt. Ook een bevestigde instelling via de app behoudt de planning als de opslag gezond is, automatische synchronisatie aan blijft en de bestemming gelijk blijft. Zonder eerdere planning start er geen synchronisatie.

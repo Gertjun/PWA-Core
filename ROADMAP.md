@@ -5,9 +5,10 @@
 
 Bijgewerkt op 28 december 2026 · laatste tag v1.12.2
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #36. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #38. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
+- #37 **Opschonen van verwijderde records wijzigt het geheugen te vroeg** — De reparatie staat klaar als kandidaat v1.12.3. Nog te doen: onafhankelijke beoordeling, daarna merge en uitgave, elk met apart akkoord. Moet klaar zijn vóór de bouw van minder herhaalde controles ([ontwerp, PR #104](https://github.com/Gertjun/PWA-Core/pull/104)).
 - #35 **Automatische synchronisatie in IndexedDB** — v1.12.2 is uitgegeven en beoordeeld ([D40](DECISIONS.md)). Nog te doen: de open platformproeven en overname per app met apart akkoord. Houd de beperking bij [#96](https://github.com/Gertjun/PWA-Core/issues/96) zichtbaar. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Volgens de eindbeoordeling gebeurt dat al bij openen en annuleren.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
