@@ -278,3 +278,28 @@ Dit besluit vervangt de twee aanvullingen op D33 van 9 december 2026: "uniforme 
 5. Een generieke tekortkoming wordt in Core opgelost. Er komen geen uitzonderingen per app in Core en geen lokale Core-forks.
 6. H1 blijft stilstaan en het werk blijft bewaard. Hervatten vraagt een nieuw besluit met een eigen doel.
 7. Grenzen tussen kluizen, privacy, bestaande gegevens, compatibiliteit en eerdere acceptaties veranderen niet. Dit besluit geeft geen toestemming voor codewijzigingen, merges of releases.
+
+### D40 – Akkoord op v1.12.2, eindbeoordeling achteraf (28 december 2026)
+Bron: Geert, in het gesprek van 28 december 2026, na de uitgave, en zijn keuze over de platformproeven op dezelfde dag.
+
+1. Geert bevestigt dat er akkoord is gegeven op v1.12.2. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is op 28 december gemerged en [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2) is dezelfde dag uitgegeven vanaf `a042ccbef1d56e5b052be510b8bfed921a999d33`.
+2. De onafhankelijke eindbeoordeling die D38 openliet, was bij de uitgave nog niet gedaan. Geert heeft die daarna alsnog opgedragen, alleen-lezen. Uitkomst van het [rapport](https://claude.ai/artifact/K4p3fPyZSXFxHXHRn5YeSC), zonder technische blokkades:
+   - merge van PR #98: GO;
+   - publicatie: VOORWAARDELIJK GO. De voorwaarde is vervuld zodra dit besluit op `main` staat;
+   - distributiebasis voor de apps: VOORWAARDELIJK GO. Elke app heeft een eigen PR, eigen acceptatie en apart akkoord nodig.
+3. Niet getest op iPhone, iPad en Windows, met echte passkeys of met echt GitHub. Geert aanvaardt voor de uitgave van v1.12.2 het risico dat deze proeven niet zijn uitgevoerd. D35 blijft gelden voor gebruik in een app.
+4. Gebruik in een app valt hier niet onder en vraagt per app apart akkoord, in de volgorde van D35.
+
+### D41 – Ontwikkelregister op main is de bron (28 december 2026)
+Bron: Geert, akkoord in het gesprek van 28 december 2026.
+
+1. [`docs/governance/DEVELOPMENT-REGISTER.md`](docs/governance/DEVELOPMENT-REGISTER.md) op `main` is de bron voor reserveringen en lopend werk. De branches `governance/development-coordination*` zijn historisch en blijven bewaard.
+2. Het register wordt bijgewerkt via een PR. Dat wijzigt de norm van 9 december 2026 niet.
+
+### D42 – Verduidelijking van D35: volgorde Films en Project Tracker (28 december 2026)
+Bron: Geert, akkoord in het gesprek van 28 december 2026.
+
+1. De volgorde in D35 punt 2 geldt voor de ingebruikname van Project Tracker, niet voor merges naar de ontwikkelbranch. Zo'n merge vraagt wel een positieve beoordeling en apart akkoord van Geert.
+2. "Films goed loopt" betekent: een geslaagde proef op iPhone, iPad en Windows. Die omvat back-up en herstel, offline herstart en synchronisatie met een testomgeving.
+
+De overige punten van D35 blijven gelden.

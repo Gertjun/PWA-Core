@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** Laatste tag [v1.12.1](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.1). De uitgave van v1.12.2 is in voorbereiding ([D38](DECISIONS.md)).
+**Status:** Laatste release [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2). De onafhankelijke eindbeoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D40](DECISIONS.md)).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 28 december 2026 — [PR #97](https://github.com/Gertjun/PWA-Core/pull/97) staat op main. De [Core-controles](https://github.com/Gertjun/PWA-Core/actions/runs/52320019246) zijn geslaagd. Bij IndexedDB blijft een geplande synchronisatie behouden na een geweigerde wijziging of onder de [beschreven voorwaarden](CHANGELOG.md) na een bevestigde instelling via de app. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. De Chromium-proeven gebruiken nagebootst GitHub. Review van de releasevoorbereiding, merge en publicatie staan nog open.
+- 28 december 2026 — [PR #97](https://github.com/Gertjun/PWA-Core/pull/97) staat op main. De [Core-controles](https://github.com/Gertjun/PWA-Core/actions/runs/52320019246) zijn geslaagd. Bij IndexedDB blijft een geplande synchronisatie behouden na een geweigerde wijziging of onder de [beschreven voorwaarden](CHANGELOG.md) na een bevestigde instelling via de app. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. De Chromium-proeven gebruiken nagebootst GitHub. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is gemerged en v1.12.2 is uitgegeven met akkoord van Geert ([D40](DECISIONS.md)); de [main-CI](https://github.com/Gertjun/PWA-Core/actions/runs/52326789553) en de [releaseworkflow](https://github.com/Gertjun/PWA-Core/actions/runs/52338178865) zijn geslaagd. De onafhankelijke eindbeoordeling is na de uitgave gedaan en vond geen technische blokkades. Geert aanvaardt voor deze uitgave het risico dat er geen proeven op iPhone, iPad en Windows zijn gedaan. Lopend werk per repo staat in het [ontwikkelregister](docs/governance/DEVELOPMENT-REGISTER.md).
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
 - 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis` ([PR #94](https://github.com/Gertjun/PWA-Core/pull/94)). De eisen 5a t/m 5d zijn gebouwd en getest, en de normale start is aangesloten. De [eerste eindbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8064888977) gaf NO-GO: een back-up kiezen lukte niet op een computer. Dat is hersteld in herstelronde 1; de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) gaf GO. Tests: 264/264 Node, 28 checksums, oude versies en zes browserproeven. Een app kiest deze opslag zelf; zonder keuze blijft localStorage in gebruik. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
