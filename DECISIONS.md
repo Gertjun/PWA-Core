@@ -264,3 +264,17 @@ Geert gaf opdracht de patch voor [#96](https://github.com/Gertjun/PWA-Core/issue
 1. De correctie betreft bestaande automatische synchronisatie bij IndexedDB. De publieke API en de standaardopslag blijven gelijk.
 2. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Dit valt buiten de correctie in v1.12.2.
 3. De manifeststatus `released` dient voor de releasevalidatie. De opdracht omvat uitsluitend de voorbereiding. Review, platformproeven en afzonderlijke besluiten over merge, tag, publicatie en gebruik per app blijven open.
+
+### D39 – PWA-Template is een startbasis, geen blijvende norm voor bestaande apps (28 december 2026)
+
+Bron: Geert, 28 december 2026: "Template wordt vooral gebruikt als blueprint als we een nieuwe app gaan bouwen, zie het als een losstaande lege app".
+
+Dit besluit vervangt de twee aanvullingen op D33 van 9 december 2026: "uniforme Template-architectuur" en "integrale harmonisatie, geen deelroute". De opslagbesluiten in D33 en de overige punten van D34 blijven gelden.
+
+1. PWA-Template is een losstaande lege app waarmee een nieuwe app begint. Daarna hoeft een app niet gelijk te blijven aan Template. Een wijziging in Template verplicht geen bestaande app tot iets.
+2. De verplichte ombouw van alle acht apps naar dezelfde Template-structuur vervalt, ook voor Cryptotracker en Vaste Lasten.
+3. Gemeenschappelijk blijft wat uit PWA-Core komt, waaronder de kopbalk en navigatie (D23) en de koppelflow (D24 en D25). "Eén gedeelde schil voor alle apps" in D34 betekent: deze schil uit Core.
+4. Apps nemen officiële Core-releases rechtstreeks over, elk met een eigen distributie-PR. Template is geen tussenstap.
+5. Een generieke tekortkoming wordt in Core opgelost. Er komen geen uitzonderingen per app in Core en geen lokale Core-forks.
+6. H1 blijft stilstaan en het werk blijft bewaard. Hervatten vraagt een nieuw besluit met een eigen doel.
+7. Grenzen tussen kluizen, privacy, bestaande gegevens, compatibiliteit en eerdere acceptaties veranderen niet. Dit besluit geeft geen toestemming voor codewijzigingen, merges of releases.
