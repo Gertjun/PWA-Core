@@ -5,7 +5,7 @@
   "source": {
     "repository": "Gertjun/PWA-Core",
     "ref": "main",
-    "commit": "fde9242638f60779585b7bd16a94a4d5ba7ca1c8"
+    "commit": "e2e1af3cfd6b8b4c2c7ff98c43e9024f89512828"
   },
   "allowlist": [
     "css/base.css",
