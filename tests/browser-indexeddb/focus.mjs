@@ -44,7 +44,6 @@ export const app={schemaVersion:1,screens:[{id:'main',label:'Overzicht',icon:'ov
 const main="import {start} from './core/shell.js';start().then(()=>globalThis.started=true,e=>globalThis.started=String(e));";
 const worker=`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{if(e.data?.type==='GET_VERSION')(e.ports[0]??e.source).postMessage(e.ports[0]?'1.0.0':{type:'VERSION',version:'1.0.0'});});`;
-let variant='';
 let workerSerial=0;
 const server=createServer(async(req,res)=>{
  try{
@@ -57,11 +56,7 @@ const server=createServer(async(req,res)=>{
   else if(path==='js/config.js')body=config(mode);
   else if(path==='js/app.js')body=app;
   else if(path==='js/main.js')body=main;
-  else if(/^(js\/core\/[a-z0-9-]+\.js|css\/base\.css)$/.test(path)){if(path.endsWith('css'))type='text/css';body=await source(path);
-   if(path==='js/core/indexeddb-shell-host.js'){
-    if(variant==='park')body=body.replace('autoSync:autoTimer!==null,','autoSync:autoTimer!==null||autoDeferred,');
-    if(variant==='path')body=body.replace('value!==autoDestination[i]',"destinationKeys[i]==='path'&&value!==autoDestination[i]");
-   }}
+  else if(/^(js\/core\/[a-z0-9-]+\.js|css\/base\.css)$/.test(path)){if(path.endsWith('css'))type='text/css';body=await source(path);}
   else return res.writeHead(404).end();
   res.writeHead(200,{'content-type':type,'cache-control':'no-store'}).end(body);
  }catch{res.writeHead(404).end();}
@@ -691,11 +686,6 @@ try{
   const expected=['control','invalid','throw','settings','queue'].includes(kind)?1:0;
   await run('autosync #96: '+kind,()=>autoSyncProbe(kind,expected));
  }
- variant='park';
- await run('negative park only',()=>queuedFocus('moved',0));
- variant='path';
- for(const key of ['owner','repo','branch'])await run('negative path only '+key,()=>autoSyncProbe('moved '+key,0));
- variant='';
  for(const [name,probe] of Object.entries(routes)){
   if(probe.length)for(const order of ['before','after'])await run('route: '+name+' (keuze '+(order==='before'?'vóór':'ná')+' focus)',()=>probe(order));
   else await run('route: '+name,probe);

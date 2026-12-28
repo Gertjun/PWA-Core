@@ -203,7 +203,11 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     syncConfigured=!!settings?.github?.token;
     autoEnabled=settings?.autoSync===true&&syncConfigured;
     const destination=destinationKeys.map(key=>settings?.github?.[key]);
-    if(!autoEnabled||destination.some((value,i)=>value!==autoDestination[i]))autoDeferred=false;
+    if(!autoEnabled||destination.some((value,i)=>value!==autoDestination[i])){
+      autoDeferred=false;
+      // A settings write queued before blur can finish while the view is parked.
+      if(parked)parked.autoSync=false;
+    }
     autoDestination=destination;
   }
   function scheduleAutoSync(current){
@@ -390,7 +394,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     const focused=privateRoot.contains(document.activeElement)?document.activeElement:null;
     let selection=null;
     try{if(typeof focused?.selectionStart==='number')selection=[focused.selectionStart,focused.selectionEnd,focused.selectionDirection];}catch{/* Not a text control. */}
-    parked={...view,revision:shownRevision,shown:null,events:[],focused,selection,autoSync:autoTimer!==null,
+    parked={...view,revision:shownRevision,shown:null,events:[],focused,selection,autoSync:autoTimer!==null||autoDeferred,
       page:[window.scrollX,window.scrollY],
       scrolled:[...privateRoot.querySelectorAll('*')].filter(node=>node.scrollTop||node.scrollLeft).map(node=>[node,node.scrollLeft,node.scrollTop]),
       dialogs:[...privateRoot.querySelectorAll('dialog[open]')].filter(dialog=>dialog.matches(':modal'))};

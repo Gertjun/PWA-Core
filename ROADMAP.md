@@ -8,7 +8,7 @@ Bijgewerkt op 28 december 2026 · v1.12.0 gepubliceerd, v1.12.1 vrijgegeven voor
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #36. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #35 **Automatische synchronisatie in IndexedDB** — [#96](https://github.com/Gertjun/PWA-Core/issues/96). Controleer de wachtrij, de gevallen waarin de planning moet vervallen en de bestaande browserproeven. Onafhankelijke beoordeling vóór een apart besluit over merge, uitgave en daarna overname per app.
+- #35 **Automatische synchronisatie in IndexedDB** — [#96](https://github.com/Gertjun/PWA-Core/issues/96). Herbeoordeel na het eerste NO-GO de vensterwissel tijdens wachtrijwerk, de gevallen waarin de planning moet vervallen en de bestaande browserproeven. Onafhankelijke beoordeling vóór een apart besluit over merge, uitgave en daarna overname per app.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.

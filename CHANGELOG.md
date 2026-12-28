@@ -2,7 +2,7 @@
 
 ## Nog niet uitgegeven — voorstel 1.12.2
 
-- [#96](https://github.com/Gertjun/PWA-Core/issues/96) — Alleen IndexedDB. Een geplande automatische synchronisatie wacht tot de laatste bewerking klaar is. Een geweigerde gegevenswijziging of een opgeslagen instelling wist de planning niet meer. De opslag moet gezond zijn, automatisch synchroniseren moet aan blijven en de bestemming moet gelijk blijven. Zonder eerdere planning starten deze handelingen geen synchronisatie.
+- [#96](https://github.com/Gertjun/PWA-Core/issues/96) — Alleen IndexedDB. Een geplande automatische synchronisatie wacht tot de laatste bewerking klaar is. Een geweigerde gegevenswijziging of een opgeslagen instelling wist de planning niet meer. Ook bij een vensterwissel tijdens een trage weigering blijft de planning bewaard. Een instelling die tijdens de vensterwissel wordt opgeslagen kan de planning alsnog annuleren. De opslag moet gezond zijn, automatisch synchroniseren moet aan blijven en de bestemming moet gelijk blijven. Zonder eerdere planning starten deze handelingen geen synchronisatie.
 
 ## 1.12.1 – 25 december 2026
 
