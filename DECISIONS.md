@@ -265,12 +265,29 @@ Geert gaf opdracht de patch voor [#96](https://github.com/Gertjun/PWA-Core/issue
 2. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Dit valt buiten de correctie in v1.12.2.
 3. De manifeststatus `released` dient voor de releasevalidatie. De opdracht omvat uitsluitend de voorbereiding. Review, platformproeven en afzonderlijke besluiten over merge, tag, publicatie en gebruik per app blijven open.
 
-### D40 – Akkoord op v1.12.2, eindbeoordeling volgt (28 december 2026)
-Bron: Geert, in het gesprek van 28 december 2026, na de uitgave.
+### D39 – PWA-Template is een startbasis, geen blijvende norm voor bestaande apps (28 december 2026)
+
+Bron: Geert, 28 december 2026: "Template wordt vooral gebruikt als blueprint als we een nieuwe app gaan bouwen, zie het als een losstaande lege app".
+
+Dit besluit vervangt de twee aanvullingen op D33 van 9 december 2026: "uniforme Template-architectuur" en "integrale harmonisatie, geen deelroute". De opslagbesluiten in D33 en de overige punten van D34 blijven gelden.
+
+1. PWA-Template is een losstaande lege app waarmee een nieuwe app begint. Daarna hoeft een app niet gelijk te blijven aan Template. Een wijziging in Template verplicht geen bestaande app tot iets.
+2. De verplichte ombouw van alle acht apps naar dezelfde Template-structuur vervalt, ook voor Cryptotracker en Vaste Lasten.
+3. Gemeenschappelijk blijft wat uit PWA-Core komt, waaronder de kopbalk en navigatie (D23) en de koppelflow (D24 en D25). "Eén gedeelde schil voor alle apps" in D34 betekent: deze schil uit Core.
+4. Apps nemen officiële Core-releases rechtstreeks over, elk met een eigen distributie-PR. Template is geen tussenstap.
+5. Een generieke tekortkoming wordt in Core opgelost. Er komen geen uitzonderingen per app in Core en geen lokale Core-forks.
+6. H1 blijft stilstaan en het werk blijft bewaard. Hervatten vraagt een nieuw besluit met een eigen doel.
+7. Grenzen tussen kluizen, privacy, bestaande gegevens, compatibiliteit en eerdere acceptaties veranderen niet. Dit besluit geeft geen toestemming voor codewijzigingen, merges of releases.
+
+### D40 – Akkoord op v1.12.2, eindbeoordeling achteraf (28 december 2026)
+Bron: Geert, in het gesprek van 28 december 2026, na de uitgave, en zijn keuze over de platformproeven op dezelfde dag.
 
 1. Geert bevestigt dat er akkoord is gegeven op v1.12.2. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is op 28 december gemerged en [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2) is dezelfde dag uitgegeven vanaf `a042ccbef1d56e5b052be510b8bfed921a999d33`.
-2. De onafhankelijke eindbeoordeling die D38 openliet, was bij de uitgave nog niet gedaan. Geert heeft die daarna alsnog opgedragen, alleen-lezen. De uitkomst wordt apart vastgelegd.
-3. Niet getest op iPhone, iPad en Windows, met echte passkeys of met echt GitHub.
+2. De onafhankelijke eindbeoordeling die D38 openliet, was bij de uitgave nog niet gedaan. Geert heeft die daarna alsnog opgedragen, alleen-lezen. Uitkomst van het [rapport](https://claude.ai/artifact/K4p3fPyZSXFxHXHRn5YeSC), zonder technische blokkades:
+   - merge van PR #98: GO;
+   - publicatie: VOORWAARDELIJK GO. De voorwaarde is vervuld zodra dit besluit op `main` staat;
+   - distributiebasis voor de apps: VOORWAARDELIJK GO. Elke app heeft een eigen PR, eigen acceptatie en apart akkoord nodig.
+3. Niet getest op iPhone, iPad en Windows, met echte passkeys of met echt GitHub. Geert aanvaardt voor de uitgave van v1.12.2 het risico dat deze proeven niet zijn uitgevoerd. D35 blijft gelden voor gebruik in een app.
 4. Gebruik in een app valt hier niet onder en vraagt per app apart akkoord, in de volgorde van D35.
 
 ### D41 – Ontwikkelregister op main is de bron (28 december 2026)
