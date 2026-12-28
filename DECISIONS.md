@@ -320,3 +320,11 @@ Bron: Geert, akkoord in het gesprek van 28 december 2026, op het voorstel uit [P
 2. Een project dat geen bericht kan sturen, volstaat met het issue.
 3. In de set voor Chemical-Engineering-Toolbox zijn alleen herhalingen geschrapt om onder 8000 tekens te blijven.
 4. Voor deze wijziging geldt hetzelfde als in D43: de rest van de norm van 9 december 2026 blijft ongewijzigd, en Geert vervangt de teksten zelf.
+
+### D46 – Onderhoudsuitgaven v1.6.1 en v1.8.1 (28 december 2026)
+Bron: Geert koos op 28 december 2026 om de wachtwoordreparatie uit [PR #107](https://github.com/Gertjun/PWA-Core/pull/107) ook voor oudere Core-versies voor te bereiden.
+
+1. De branches `release/1.6` en `release/1.8` beginnen bij de tags v1.6.0 en v1.8.0. Ze zijn alleen voor reparaties. Nieuwe functies komen uitsluitend op `main`.
+2. v1.6.1 en v1.8.1 bevatten alleen de wachtwoordreparatie. De werkwijze staat in [RELEASING](docs/RELEASING.md#onderhoudsuitgaven-voor-oudere-versies).
+3. **Reden:** apps op `main` gebruiken nog v1.6.0, en Chemical-Engineering-Toolbox v1.8.0. Zo krijgen ze de reparatie zonder de grotere stap naar v1.12.x. De keerzijde is dat Core twee extra versielijnen onderhoudt.
+4. Dit is geen akkoord op merge, instellingen, uitgave of overname. Elk daarvan vraagt apart akkoord, overname per app.

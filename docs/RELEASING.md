@@ -41,6 +41,23 @@ Na merge naar `main`:
 
 De workflow weigert een niet-`main`-ref, een unreleased of afwijkend manifest, onvolledige checksums en een al bestaande tag. De workflow wordt niet automatisch gestart door een push en maakt geen release tijdens PR-controles. De actieve tag-ruleset `Protect published PWA-Core versions` beschermt gepubliceerde versie-tags tegen wijziging en verwijdering; de configuratie staat hieronder. Controleer daarnaast vóór iedere publicatie dat GitHub immutable releases voor deze repository heeft ingeschakeld.
 
+## Onderhoudsuitgaven voor oudere versies
+
+Een ernstige fout kan voor een oudere versielijn als PATCH worden hersteld, zonder dat apps eerst naar de nieuwste versie hoeven ([D46](../DECISIONS.md)). Dit geldt alleen voor deze exact genoemde branches:
+
+| Branch | Begint bij | Geeft uit |
+|---|---|---|
+| `release/1.6` | tag `v1.6.0` | alleen 1.6.x |
+| `release/1.8` | tag `v1.8.0` | alleen 1.8.x |
+
+- De regels hierboven gelden ook hier. Neem alleen de reparatie over, via een eigen PR naar de onderhoudsbranch, met eigen changelog, manifest en onafhankelijke beoordeling.
+- `test.yml` en `release.yml` staan op elke onderhoudsbranch in een eigen versie. GitHub gebruikt bij een handmatige start de workflow van de gekozen branch. De workflow op `main` geeft alleen vanaf `main` uit en is niet aangepast.
+- De ruleset van `main` moet vóór de eerste merge ook voor de onderhoudsbranch gelden: PR verplicht, controle `test` verplicht, geen verwijdering of force-push. Neem de exacte branchnamen op, geen patroon zoals `release/*`; dat raakt ook gewone voorbereidingsbranches.
+- Voeg samen met een mergecommit, niet met squash of rebase. Het manifest verwijst naar de commit met de reparatie.
+- Uitgeven: kies bij **Run workflow** de onderhoudsbranch in plaats van `main` en vul de versie in. Merge niets naar die branch tot de workflow klaar is; de uitgave moet op de laatste commit van de branch staan.
+- De uitgave krijgt geen label "Latest". Controleer na afloop dat de nieuwste release dat label nog heeft, dat de tag naar de releasecommit wijst en dat GitHub `immutable: true` meldt.
+- Voeg een onderhoudsbranch niet samen met `main`. De reparatie moet daar al apart in zitten.
+
 ## Actieve tag ruleset
 
 De repository-ruleset is ingericht en gecontroleerd:
