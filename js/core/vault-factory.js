@@ -131,6 +131,11 @@ const FORMAT_VERSION = 1;
 let dataKey = null;
 let data = null;
 let envelope = null;
+// Counts envelopes installed outside the write queue (create, open, password
+// change, remote). A queued write that started earlier must not put its older
+// envelope, and thereby an older password, back in memory.
+let envelopeGeneration = 0;
+const setEnvelope = (next) => { envelope = next; envelopeGeneration++; };
 let sessionEpoch = 0;
 let revision = 0;          // telt lokale wijzigingen
 let restoreRevision = 0;   // koppelt een herstel aan de upload die het mag bevestigen
@@ -243,16 +248,20 @@ async function retryFlush() {
 
 /** Schrijft een volledige, geïsoleerde snapshot weg via de seriële wachtrij. */
 function persist({ reencrypt }) {
-  const snapData = structuredClone(checkedPayload(data));
+  // With a validator, checkedPayload already returns a private copy that nobody
+  // else holds. Without one it returns the live data, which must be copied.
+  const checked = checkedPayload(data);
+  const snapData = validatePayload ? checked : structuredClone(checked);
   const snapKey = dataKey;
   const snapEnvelope = structuredClone(envelope);
   const snapRev = revision;
+  const snapGeneration = envelopeGeneration;
   return enqueue(async () => {
     const nextEnvelope = reencrypt
       ? { ...snapEnvelope, payload: await c.encryptJSON(snapData, snapKey), updatedAt: Date.now() }
       : snapEnvelope;
     save(KEYS.vault, nextEnvelope);
-    envelope = nextEnvelope;
+    if (envelopeGeneration === snapGeneration) envelope = nextEnvelope;
     persistedRevision = Math.max(persistedRevision, snapRev);
     for (const rev of writeErrors.keys()) if (rev <= persistedRevision) writeErrors.delete(rev);
     if (!writeErrors.size) lastWriteError = null;
@@ -340,7 +349,7 @@ async function openEnvelope(env, password) {
 }
 
 function installEnvelope(env, key, plain, { persisted = true } = {}) {
-  envelope = env; dataKey = key; data = plain;
+  setEnvelope(env); dataKey = key; data = plain;
   revision++;
   if (persisted) {
     persistedRevision = revision;
@@ -360,10 +369,10 @@ async function create(password, initialData) {
   const kek = await c.passwordKey(password, c.b64ToBytes(kdf.salt), kdf.iterations);
   dataKey = await c.generateDataKey();
   data = initialData;
-  envelope = {
+  setEnvelope({
     format: FORMAT, version: FORMAT_VERSION, kdf,
     wrappedKey: await c.wrapDataKey(dataKey, kek), payload: null, updatedAt: 0,
-  };
+  });
   revision++;
   try {
     setSyncMeta({ sha: null, dirty: true });
@@ -688,14 +697,20 @@ async function installData(candidate) {
 async function changePassword(current, next) {
   requireUnlocked();
   invalidateRestorePreview();
+  const epoch = sessionEpoch, key = dataKey;
   await openEnvelope(envelope, current); // controleert huidig wachtwoord
   const kdf = newKdf();
   const kek = await c.passwordKey(next, c.b64ToBytes(kdf.salt), kdf.iterations);
-  const wrappedKey = await c.wrapDataKey(dataKey, kek);
+  const wrappedKey = await c.wrapDataKey(key, kek);
+  // Locking or a restore may have replaced the session or data key meanwhile.
+  if (sessionEpoch !== epoch || dataKey !== key) throw new Error('De kluissessie is intussen gewijzigd.');
+  // The envelope only holds the last stored payload. With a pending or failed
+  // write that is older than the data in memory, so encrypt the current data.
+  const reencrypt = persistedRevision < revision;
   updateSyncMeta({ dirty: true, keyDirty: true });
-  envelope = { ...envelope, kdf, wrappedKey, updatedAt: Date.now() };
+  setEnvelope({ ...envelope, kdf, wrappedKey, updatedAt: Date.now() });
   revision++;
-  await persist({ reencrypt: false });
+  await persist({ reencrypt });
 }
 
 // ---------- Sync-ondersteuning ----------
@@ -730,7 +745,7 @@ async function installRemote(env, nextData, sha, { keepLocal }) {
     ? { ...env, kdf: envelope.kdf, wrappedKey: envelope.wrappedKey } // lokale wachtwoordwijziging wint
     : { ...env };
   updateSyncMeta({ sha, dirty: keepLocal });
-  envelope = candidate;
+  setEnvelope(candidate);
   data = nextData;
   revision++;
   await persist({ reencrypt: keepLocal });

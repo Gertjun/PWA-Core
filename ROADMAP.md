@@ -5,9 +5,11 @@
 
 Bijgewerkt op 28 december 2026 · laatste tag v1.12.2
 
-Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #38. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
+Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #39. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
+- #38 **Gegevensverlies bij een wachtwoordwijziging tijdens het opslaan** — De reparatie staat klaar als kandidaat v1.12.3. Nog te doen: onafhankelijke beoordeling, daarna merge, uitgave en overname per app, elk met apart akkoord. Alle apps hebben een Core-versie met deze fout. Tot die tijd: wijzig het wachtwoord alleen als alles is opgeslagen en gesynchroniseerd.
+- #36 **Snellere synchronisatie van grote kluizen (C-PERF)** — [Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6). Verbetering 1 en 2 staan klaar als kandidaat v1.12.3. Nog te doen: onafhankelijke beoordeling, daarna merge, uitgave en overname in Films, elk met apart akkoord. Het doel van 60 seconden vraagt ook verbetering 3 (minder herhaalde controles); die krijgt eerst een ontwerp en een onafhankelijke veiligheidsbeoordeling.
 - #37 **Opschonen van verwijderde records wijzigt het geheugen te vroeg** — De reparatie staat klaar als kandidaat v1.12.3. Nog te doen: onafhankelijke beoordeling, daarna merge en uitgave, elk met apart akkoord. Moet klaar zijn vóór de bouw van minder herhaalde controles ([ontwerp, PR #104](https://github.com/Gertjun/PWA-Core/pull/104)).
 - #35 **Automatische synchronisatie in IndexedDB** — v1.12.2 is uitgegeven en beoordeeld ([D40](DECISIONS.md)). Nog te doen: de open platformproeven en overname per app met apart akkoord. Houd de beperking bij [#96](https://github.com/Gertjun/PWA-Core/issues/96) zichtbaar. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Volgens de eindbeoordeling gebeurt dat al bij openen en annuleren.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
