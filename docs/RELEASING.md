@@ -52,9 +52,10 @@ Een ernstige fout kan voor een oudere versielijn als PATCH worden hersteld, zond
 
 - De regels hierboven gelden ook hier. Neem alleen de reparatie over, via een eigen PR naar de onderhoudsbranch, met eigen changelog, manifest en onafhankelijke beoordeling.
 - `test.yml` en `release.yml` staan op elke onderhoudsbranch in een eigen versie. GitHub gebruikt bij een handmatige start de workflow van de gekozen branch. De workflow op `main` geeft alleen vanaf `main` uit en is niet aangepast.
-- De ruleset van `main` moet vóór de eerste merge ook voor de onderhoudsbranch gelden: PR verplicht, controle `test` verplicht, geen verwijdering of force-push. Neem de exacte branchnamen op, geen patroon zoals `release/*`; dat raakt ook gewone voorbereidingsbranches.
+- De ruleset `Protect main branch` geldt ook voor beide onderhoudsbranches. Voeg een nieuwe onderhoudsbranch vóór de eerste merge toe: PR verplicht, controle `test` verplicht, geen verwijdering of force-push. Neem de exacte branchnamen op, geen patroon zoals `release/*`; dat raakt ook gewone voorbereidingsbranches.
 - Voeg samen met een mergecommit, niet met squash of rebase. Het manifest verwijst naar de commit met de reparatie.
 - Uitgeven: kies bij **Run workflow** de onderhoudsbranch in plaats van `main` en vul de versie in. Merge niets naar die branch tot de workflow klaar is; de uitgave moet op de laatste commit van de branch staan.
+- Weigert GitHub de publicatie, stop dan. Publiceer een achtergebleven concept-release niet met de hand en maak zelf geen tag; zoek eerst de oorzaak.
 - De uitgave krijgt geen label "Latest". Controleer na afloop dat de nieuwste release dat label nog heeft, dat de tag naar de releasecommit wijst en dat GitHub `immutable: true` meldt.
 - Voeg een onderhoudsbranch niet samen met `main`. De reparatie moet daar al apart in zitten.
 
@@ -158,7 +159,7 @@ Officiële stabiele releases accepteren uitsluitend SemVer `X.Y.Z`; prerelease- 
 Het ZIP-checksum-bestand bevat alleen de archiefbestandsnaam, zodat `sha256sum -c pwa-core-vX.Y.Z.zip.sha256` werkt wanneer beide release-assets in dezelfde map staan.
 ## Actieve main-branch ruleset
 
-De repository-ruleset `Protect main branch` is actief en target uitsluitend `refs/heads/main`:
+De repository-ruleset `Protect main branch` is actief en target `refs/heads/main`, `refs/heads/release/1.6` en `refs/heads/release/1.8`:
 
 - Pull request vereist vóór samenvoegen.
 - Vereiste statuscheck: `test`; branches moeten up-to-date zijn (`strict_required_status_checks_policy: true`).
@@ -170,5 +171,5 @@ Deze configuratie dwingt feature branches, PR's en groene CI af, maar biedt geen
 
 ## Huidige GitHub-beveiligingsstatus
 
-Beide repository-rulesets zijn actief: `Protect main branch` voor `main` en `Protect published PWA-Core versions` voor `v*`. Zie de exacte configuraties hierboven. De rulesets bevatten geen bypass-actors.
+Beide repository-rulesets zijn actief: `Protect main branch` voor `main`, `release/1.6` en `release/1.8`, en `Protect published PWA-Core versions` voor `v*`. Zie de exacte configuraties hierboven. De rulesets bevatten geen bypass-actors.
 

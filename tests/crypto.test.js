@@ -10,6 +10,28 @@ test('base64 round-trip behoudt bytes inclusief nul en hoge waarden', () => {
   assert.deepEqual(b64ToBytes(bytesToB64(input)), input);
 });
 
+test('base64 in blokken is teken voor teken gelijk aan standaard base64', () => {
+  const chunk = 3 * 2730;
+  const lengths = new Set([0, 1, 2, 3, 4, 5, 6, 0x7fff, 0x8000, 0x8001, 1_000_003]);
+  for (const blocks of [1, 2, 3]) for (let d = -4; d <= 4; d++) lengths.add(blocks * chunk + d);
+  for (const length of lengths) {
+    const input = new Uint8Array(length);
+    for (let i = 0; i < length; i++) input[i] = (i * 151 + (i >>> 8) * 7) & 0xff;
+    const expected = Buffer.from(input).toString('base64');
+    const actual = bytesToB64(input);
+    // Do not let assert print megabytes when this fails.
+    assert.ok(actual === expected, `afwijking bij ${length} bytes`);
+    assert.ok(bytesToB64(input.buffer) === expected, `afwijking bij ArrayBuffer van ${length} bytes`);
+    assert.ok(Buffer.from(b64ToBytes(actual)).equals(Buffer.from(input)), `geen round-trip bij ${length} bytes`);
+  }
+});
+
+test('base64 van een deelweergave gebruikt alleen de bytes van die weergave', () => {
+  const whole = new Uint8Array(20_000).map((_, i) => i & 0xff);
+  const view = whole.subarray(5, 5 + 8191);
+  assert.equal(bytesToB64(view), Buffer.from(view).toString('base64'));
+});
+
 test('randomBytes levert gevraagde lengte en willekeurige waarden', () => {
   const a = randomBytes(32), b = randomBytes(32);
   assert.equal(a.length, 32);
