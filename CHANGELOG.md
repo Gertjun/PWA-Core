@@ -2,6 +2,14 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
+## 1.8.1 – releasekandidaat (niet uitgegeven)
+
+Onderhoudsuitgave voor apps op v1.8.0. Bevat alleen deze reparatie, dezelfde als in [PR #107](https://github.com/Gertjun/PWA-Core/pull/107) voor v1.12.3.
+
+- **Gegevensverlies hersteld (sinds v1.1.0).** Een wachtwoordwijziging tijdens een lopende opslag, of na een mislukte opslag, kon nieuwe gegevens met oude overschrijven en toch als opgeslagen gelden. Core slaat nu altijd de nieuwste gegevens op.
+- Hersteld: een opslag die tijdens de wachtwoordwijziging begon, kon het oude wachtwoord terugzetten.
+- Vergrendelen of een back-up herstellen tijdens een wachtwoordwijziging breekt die wijziging nu af met een melding. Kluisformaat en publieke functies blijven gelijk.
+
 ## 1.8.0 – releasekandidaat (niet gepubliceerd)
 
 - Optionele merge-herstelmodus met behoud actuele sleutel, wachtwoord en device settings; correcte shellbevestiging. Vereist bestaande validatie/reconciliatie. Default restore blijft behouden.
