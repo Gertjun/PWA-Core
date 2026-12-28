@@ -146,6 +146,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   let attempt=null,offer=null,session=null,binding=null,owner=null,covered=true,settingsOffer=null;
   const draining=new Set();
   let lockRequest=null,idleTimer=null,idlePolicy=null,idleEpoch=0;
+  let autoDeferred=false,autoDestination=[];
   let autoTimer=null,autoEpoch=0,autoEnabled=false,syncConfigured=false,policyUnconfirmed=false;
   let reconnectOffer=null,syncAttempt=null,syncFailed=false,refreshVisibleSync=null,resumeSyncOffer=null;
   let pairTimer=null,resetPrepared=null,restorePrepared=null,conflictPrepared=null;
@@ -163,12 +164,22 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
     return names.length===keys(right).length&&names.every(key=>Object.hasOwn(right,key)&&sameAppData(left[key],right[key],false));
   }
   const quietClose=new WeakSet(); // dialogs that the shell closed for a while
+  // Only the mutation queue may preserve a pending timer. Session and
+  // lifecycle cancellations discard the deferred request as well.
+  function deferAutoSync(){
+    autoDeferred ||= autoTimer!==null;
+    clearAutoTimer();
+  }
   function cancelAutoSync(){
+    autoDeferred=false;
+    clearAutoTimer();
+  }
+  function clearAutoTimer(){
     autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   }
   function beginPolicyWrite(current){
     if(session!==current||closing)throw new Error('Geen actuele sessie.');
-    policyUnconfirmed=true;reconnectOffer=null;cancelAutoSync();
+    policyUnconfirmed=true;reconnectOffer=null;clearAutoTimer();
     return current.getStorageStatus().durableRevision;
   }
   function confirmPolicyWrite(current,settings){
@@ -177,6 +188,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function unconfirmedPolicyWrite(current,revision,active){
     if(session!==current||closing)return;
+    cancelAutoSync();
     const status=current.getStorageStatus();
     // An ordinary rejected mutation with unchanged healthy revision in the
     // same active scope did not replace policy. Otherwise require fresh auth.
@@ -187,7 +199,12 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   }
   function applySyncSettings(current,settings){
     if(session!==current||closing)return;
-    reconnectOffer=null;cancelAutoSync();syncConfigured=!!settings?.github?.token;autoEnabled=settings?.autoSync===true&&syncConfigured;
+    reconnectOffer=null;clearAutoTimer();
+    syncConfigured=!!settings?.github?.token;
+    autoEnabled=settings?.autoSync===true&&syncConfigured;
+    const destination=destinationKeys.map(key=>settings?.github?.[key]);
+    if(!autoEnabled||destination.some((value,i)=>value!==autoDestination[i]))autoDeferred=false;
+    autoDestination=destination;
   }
   function scheduleAutoSync(current){
     cancelAutoSync();
@@ -1434,7 +1451,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
         try{renderCurrent();}catch(error){binding?.hide();hidePrivate();showSessionControls('Kluis afgeschermd.');throw error;}
       },
       onStorageFault:error=>storageFault(error,current),
-      onMutation:()=>{if(session===current&&!covered){cancelAutoSync();mutationEpoch++;notice.textContent='';}},
+      onMutation:()=>{if(session===current&&!covered){deferAutoSync();mutationEpoch++;notice.textContent='';}},
       onDataCommitted:()=>{
         // A confirmed local mutation is visible without depending on sync.
         if(!active())return;
@@ -1443,12 +1460,20 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
           storageFault(new Error('Opslag niet bevestigd.'),current);return;
         }
         renderCurrent();
-        if(active())scheduleAutoSync(current);
+        if(active())autoDeferred=autoEnabled;
       },
       onSettingsStarted:()=>beginPolicyWrite(current),
       onSettingsCommitted:settings=>confirmPolicyWrite(current,settings),
       onSettingsFailed:(revision,active)=>unconfirmedPolicyWrite(current,revision,active),
-      onQueueChanged:()=>{if(active())refreshHeaderStatus();}});
+      onQueueChanged:()=>{
+        if(!active())return;
+        if(autoDeferred&&owner.isIdle()){
+          autoDeferred=false;
+          const status=current.getStorageStatus();
+          if(!status.closed&&!status.busy&&!status.pending&&!status.blocked)scheduleAutoSync(current);
+        }
+        refreshHeaderStatus();
+      }});
     const context=owner.ctx;
     let headerSync=null,syncDialog=null;
     const closeSyncDetails=()=>{

@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 28 december 2026 — [#96](https://github.com/Gertjun/PWA-Core/issues/96), voorstel v1.12.2. In de IndexedDB-schil blijft een geplande synchronisatie behouden na een geweigerde gegevenswijziging of een bevestigde instelling met dezelfde bestemming en automatische synchronisatie aan. De elf gerichte Chromium-proeven met nagebootst GitHub slagen. Volledige controle, onafhankelijke beoordeling en toestemming voor merge en uitgave staan nog open.
+
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.
 - 25 december 2026: opslag voor één kluis (D33) is volgens [D34](DECISIONS.md) losgemaakt van H1, op branch `feature/indexeddb-een-kluis` ([PR #94](https://github.com/Gertjun/PWA-Core/pull/94)). De eisen 5a t/m 5d zijn gebouwd en getest, en de normale start is aangesloten. De [eerste eindbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8064888977) gaf NO-GO: een back-up kiezen lukte niet op een computer. Dat is hersteld in herstelronde 1; de [herbeoordeling](https://github.com/Gertjun/PWA-Core/pull/94#issuecomment-8066917679) gaf GO. Tests: 264/264 Node, 28 checksums, oude versies en zes browserproeven. Een app kiest deze opslag zelf; zonder keuze blijft localStorage in gebruik. [Dossier](docs/INDEXEDDB-VAULT-STORAGE.md).
 - v1.12.0 is uitgegeven zonder [proeven op iPhone en Windows-pc](docs/D34-APPARAATPROEF.md) ([D35](DECISIONS.md)). Neem deze versie niet in gebruik in een app, maar v1.12.1: bij elke vensterwissel gaan het open scherm en ongeslagen invoer verloren.
