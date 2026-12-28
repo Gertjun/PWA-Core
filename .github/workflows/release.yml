@@ -19,14 +19,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Require main branch
+      - name: Require maintenance branch and version line
         env:
           REF: ${{ github.ref }}
+          VERSION: ${{ inputs.version }}
         run: |
-          if [ "$REF" != "refs/heads/main" ]; then
-            echo "Releases may only be created from main."
+          if [ "$REF" != "refs/heads/release/1.6" ]; then
+            echo "This workflow only releases 1.6.x from release/1.6."
             exit 1
           fi
+          case "$VERSION" in
+            1.6.*) ;;
+            *) echo "release/1.6 only publishes 1.6.x versions."; exit 1 ;;
+          esac
 
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -90,7 +95,11 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${VERSION}"
+          # A maintenance release must never replace the newest release as "Latest".
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v1.6.*')"
           gh release create "$TAG" "$ARCHIVE" "$CHECKSUM" \
             --title "PWA-Core $TAG" \
+            --latest=false \
             --generate-notes \
+            --notes-start-tag "$PREVIOUS_TAG" \
             --target "$GITHUB_SHA"

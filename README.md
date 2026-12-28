@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 28 december 2026 — Dit is de onderhoudsbranch `release/1.6`, alleen voor reparaties aan v1.6.x. Nieuwe ontwikkeling en de actuele stand staan op [`main`](https://github.com/Gertjun/PWA-Core). Kandidaat v1.6.1 herstelt gegevensverlies bij een wachtwoordwijziging tijdens het opslaan ([changelog](CHANGELOG.md)). Niet uitgegeven; niet getest op iPhone, iPad, Safari of Windows. De tekst hieronder is die van v1.6.0.
+
 Bijgewerkt op 2 december 2026.
 
 - De gepubliceerde v1.5.0 verwijst naar `25706c975e82766f9e91d6627a750aca8a125cde`. Die bevat EA-06 voor optionele payloadvalidatie en versleuteld herstel. Zie [releasebewijs](https://github.com/Gertjun/PWA-Core/actions/runs/46315832310) en [EA-06-contract en tests](docs/APP-PAYLOAD-VALIDATION.md).
