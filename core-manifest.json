@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.12.2",
-  "releaseStatus": "released",
+  "coreVersion": "1.12.3",
+  "releaseStatus": "unreleased",
   "source": {
     "repository": "Gertjun/PWA-Core",
     "ref": "main",
-    "commit": "e2e1af3cfd6b8b4c2c7ff98c43e9024f89512828"
+    "commit": "f6e2969d2182490f846e484e3f7793233b368b7d"
   },
   "allowlist": [
     "css/base.css",
@@ -41,7 +41,7 @@
     "css/base.css": "8d891b72b07652a55ba4b97f655f34e2e975a20ab2e69c5181de493b36c557d4",
     "js/core/biometric-factory.js": "37bb12303c302684a9321293d2755676a02066fcf569828586cbe1ae9a3eea3d",
     "js/core/biometric.js": "e6198102ac261cfb1455124d8782ad33fd0ca7de047b1ed9ee5af077ad0623a4",
-    "js/core/crypto.js": "b919c15e021232ce20b0710b1818c87664d6acc794b9d95baf4f14664b7e636f",
+    "js/core/crypto.js": "afa313220e64d14855a54cebe3c429dd4f1d61ca7e2d1c5dcf12093c2e8cadd1",
     "js/core/deletions.js": "de8837db085ffb548fdfeadc7f0f192b14e362744fb7ce8cec4effc2193b08be",
     "js/core/device-pairing.js": "d3484a2b54b939133a6b8a84dc5492fc8a172dd1b9da9ca458c243b3b18aa199",
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
