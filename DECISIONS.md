@@ -264,3 +264,17 @@ Geert gaf opdracht de patch voor [#96](https://github.com/Gertjun/PWA-Core/issue
 1. De correctie betreft bestaande automatische synchronisatie bij IndexedDB. De publieke API en de standaardopslag blijven gelijk.
 2. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Dit valt buiten de correctie in v1.12.2.
 3. De manifeststatus `released` dient voor de releasevalidatie. De opdracht omvat uitsluitend de voorbereiding. Review, platformproeven en afzonderlijke besluiten over merge, tag, publicatie en gebruik per app blijven open.
+
+### D39 – Akkoord op v1.12.2, eindbeoordeling volgt (28 december 2026)
+Bron: Geert, in het gesprek van 28 december 2026, na de uitgave.
+
+1. Geert bevestigt dat er akkoord is gegeven op v1.12.2. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is op 28 december gemerged en [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2) is dezelfde dag uitgegeven vanaf `a042ccbef1d56e5b052be510b8bfed921a999d33`.
+2. De onafhankelijke eindbeoordeling die D38 openliet, was bij de uitgave nog niet gedaan. Geert heeft die daarna alsnog opgedragen, alleen-lezen. De uitkomst wordt apart vastgelegd.
+3. Niet getest op iPhone, iPad en Windows, met echte passkeys of met echt GitHub.
+4. Gebruik in een app valt hier niet onder en vraagt per app apart akkoord, in de volgorde van D35.
+
+### D40 – Ontwikkelregister op main is de bron (28 december 2026)
+Bron: Geert, akkoord in het gesprek van 28 december 2026.
+
+1. [`docs/governance/DEVELOPMENT-REGISTER.md`](docs/governance/DEVELOPMENT-REGISTER.md) op `main` is de bron voor reserveringen en lopend werk. De branches `governance/development-coordination*` zijn historisch en blijven bewaard.
+2. Het register wordt bijgewerkt via een PR. Dat wijzigt de norm van 9 december 2026 niet.
