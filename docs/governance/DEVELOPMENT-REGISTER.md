@@ -6,7 +6,7 @@ Het register is een coördinatie-index, geen tweede takenlijst en geen vrijgave.
 
 ## Actuele stand — 28 december 2026
 
-Gepeild op GitHub op 28 december 2026, rond 18:35 (Nederlandse tijd), voor PWA-Core, PWA-Template, Project-Tracker en Films-Series-Backlog. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Deze sectie gaat vóór alle oudere peilingen hieronder.
+Gepeild op GitHub op 28 december 2026, rond 19:00 (Nederlandse tijd), voor PWA-Core, PWA-Template, Project-Tracker en Films-Series-Backlog. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Deze sectie gaat vóór alle oudere peilingen hieronder.
 
 ### Officiële Core
 
@@ -16,23 +16,26 @@ Geert heeft bevestigd dat er akkoord op v1.12.2 is gegeven ([D40](../../DECISION
 
 | Repo | Pin op `main` | Pin op de ontwikkelbranch | Kandidaat |
 |---|---|---|---|
-| PWA-Template | v1.6.0 | geen aparte ontwikkelbranch | v1.12.2 in [PR #8](https://github.com/Gertjun/PWA-Template/pull/8) |
-| Films-Series-Backlog | v1.6.0 | v1.12.1 (`feature/phase-0-design`) | v1.12.2 in [PR #4](https://github.com/Gertjun/Films-Series-Backlog/pull/4) |
+| PWA-Template | v1.12.2 | geen aparte ontwikkelbranch | geen |
+| Films-Series-Backlog | v1.6.0 | v1.12.2 (`feature/phase-0-design`) | geen |
 | Project-Tracker | v1.6.0 | v1.12.1 (`feature/phase-0-design`) | v1.12.2 in [PR #10](https://github.com/Gertjun/Project-Tracker/pull/10) |
+
+PWA-Template [v1.7.0](https://github.com/Gertjun/PWA-Template/releases/tag/v1.7.0) is de eerste officiële Template-release: commit `f8a71eb5018b5c062096821578195690b2109c4d`, gelijk aan `main`, door GitHub als immutable gemeld. Nieuwe apps starten hiermee op Core v1.12.2.
 
 ### Reserveringen en lopend werk
 
 | ID | Branch en PR | Schrijver en gereserveerd gebied | Status | Volgende poort |
 |---|---|---|---|---|
-| G-COORD | PWA-Core `claude/project-thread-o4nssu` | REGIE-REGISTER-20261228-01: dit register, DECISIONS (D40 tot en met D42), README (stand) en ROADMAP (#35) | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
-| T | PWA-Template `claude/project-thread-jsf8tc`, [PR #8](https://github.com/Gertjun/PWA-Template/pull/8), head `aa79541ee8eec9c6541475c809d6f44741002c37` | Regie, taak "Template naar Core v1.12.2" (Template 1.7.0): Core-bestanden, manifest, pin, `js/config.js`, `sw.js`, tests en documentatie. Geert gaf op 28 december akkoord op deze PR, met daarna een eerste Template-release | BEVESTIGD, [CI](https://github.com/Gertjun/PWA-Template/actions/runs/52348505136) geslaagd | onafhankelijke beoordeling, daarna apart akkoord op de merge en op de release |
-| A-FILMS | `feature/films-core-1.12.2`, [PR #4](https://github.com/Gertjun/Films-Series-Backlog/pull/4), head `b325692de856f75ecb90da2687681ca371bd270c` | [FILMS-IDB-20261228-122](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-8157611780): distributie v1.12.2, pin, `js/config.js`, `sw.js`, tests en documentatie | BEVESTIGD; [gewone tests](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52347756309) geslaagd, prestatiejob liep nog; op de vorige head was die [rood](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52342040331) | prestatiejob beoordelen (was al rood op de basis, zie C-PERF) en onafhankelijke beoordeling |
-| A-PT, pin | `chore/core-1.12.2`, [PR #10](https://github.com/Gertjun/Project-Tracker/pull/10), head `ca36c7b980dd22be68a67224eb6dfe4cc7e876bb` | [PT-WORK-20261228-PIN122](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-8157665209): pin, manifest, Core-bestanden, `js/config.js`, `sw.js`, CI-distributiecontrole, proeven, README en CHANGELOG | BEVESTIGD, [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52342252375) geslaagd | eerste onafhankelijke beoordeling, daarna akkoord van Geert; hoeft niet op Films te wachten ([D42](../../DECISIONS.md)) |
-| A-PT, WP2.2 stap 2 | `feat/wp2.2-context`, [PR #9](https://github.com/Gertjun/Project-Tracker/pull/9), head `a63b0ac501e28122da81103e91787f12e55587f7` | [PT-WORK-20261228-S2-R1](https://github.com/Gertjun/Project-Tracker/pull/9#issuecomment-8157634672): `js/domain/workspace-context.js`, twee testbestanden, fase-2-documentatie, README en CHANGELOG | BEVESTIGD, [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52342192259) geslaagd | herbeoordeling na de [NO-GO](https://github.com/Gertjun/Project-Tracker/pull/9#issuecomment-8157184885) op `057a1e8b` |
+| G-COORD | PWA-Core `claude/project-thread-o4nssu` | REGIE-REGISTER-20261228-02: dit register, DECISIONS (D43), de elf instructiesets met hun README en PROGRAMMA-STATUS (verwijzing) | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
+| T | PWA-Template, [PR #8](https://github.com/Gertjun/PWA-Template/pull/8) | Regie, taak "Template naar Core v1.12.2" | VRIJGEGEVEN: gemerged en uitgegeven als v1.7.0 | geen |
+| A-FILMS | [PR #4](https://github.com/Gertjun/Films-Series-Backlog/pull/4), gemerged naar `feature/phase-0-design` als `7eab22d5e1546eec7412e712c25724cfaa6faba9` | [FILMS-IDB-20261228-122](https://github.com/Gertjun/Films-Series-Backlog/pull/1#issuecomment-8157611780): distributie v1.12.2 (0.41.2) | Distributie afgerond. [Technisch GO](https://github.com/Gertjun/Films-Series-Backlog/pull/4#issuecomment-8158365495) op `9fbf89e`; gewone tests geslaagd, [prestatiejob rood](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52347756309/job/161907349537) (zie C-PERF) | geen voor deze PR |
+| A-FILMS, testlijst | `claude/project-thread-ci3qdl`, [PR #5](https://github.com/Gertjun/Films-Series-Backlog/pull/5), head `b8ef88b537663bc84de7abb3eec3f3c949c41e05` | Project Films: alleen `docs/phase-8/device-test-checklist.md`, de testlijst voor iPhone, iPad en Windows | Concept-PR, alleen documentatie | proef op de apparaten door Geert ([D42](../../DECISIONS.md)) |
+| A-PT, pin | `chore/core-1.12.2`, [PR #10](https://github.com/Gertjun/Project-Tracker/pull/10), head `ca36c7b980dd22be68a67224eb6dfe4cc7e876bb` | [PT-WORK-20261228-PIN122](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-8157665209): pin, manifest, Core-bestanden, `js/config.js`, `sw.js`, CI-distributiecontrole, proeven, README en CHANGELOG | BEVESTIGD, [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52342252375) geslaagd | [GO](https://github.com/Gertjun/Project-Tracker/pull/10#issuecomment-8158442134) op deze head; wacht op akkoord van Geert op de merge; hoeft niet op Films te wachten ([D42](../../DECISIONS.md)) |
+| A-PT, WP2.2 stap 2 | `feat/wp2.2-context`, [PR #9](https://github.com/Gertjun/Project-Tracker/pull/9), head `a63b0ac501e28122da81103e91787f12e55587f7` | [PT-WORK-20261228-S2-R1](https://github.com/Gertjun/Project-Tracker/pull/9#issuecomment-8157634672): `js/domain/workspace-context.js`, twee testbestanden, fase-2-documentatie, README en CHANGELOG | BEVESTIGD, [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52342192259) geslaagd | [GO](https://github.com/Gertjun/Project-Tracker/pull/9#issuecomment-8158441551) op deze head, na een eerdere NO-GO; wacht op akkoord van Geert op de merge |
 
 PR #9 en #10 van Project-Tracker raken allebei README en CHANGELOG. Wie als tweede samenvoegt, controleert die bestanden opnieuw.
 
-Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`cbd53c2ae3ea9f5b6660d50670d3a5606c9d30c6`) en in Project-Tracker (`883aafa6de4ef27c4de7b28d03eb2520d6d4e762`) geen actuele schrijver aangetroffen. Wie daar wil schrijven, reserveert eerst.
+Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`b997ccb5ee0e6d337fa02fa6d2910a4006015cee`) en in Project-Tracker (`883aafa6de4ef27c4de7b28d03eb2520d6d4e762`) geen actuele schrijver aangetroffen. Wie daar wil schrijven, reserveert eerst.
 
 ### Stilstaand of open, zonder actieve schrijver
 
@@ -43,7 +46,7 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`cbd53c2ae3ea9f5b6
 | C-MULTI | [PR #84](https://github.com/Gertjun/PWA-Core/pull/84), head `b62cbcbe373ecfbe3557ddf85d62d7d5bf975a65` | Alleen ontwerp, head ongewijzigd sinds 9 december. F01/AC4 FAIL, F02–F04 open |
 | C-AUTH | [issue #88](https://github.com/Gertjun/PWA-Core/issues/88), [PR #89](https://github.com/Gertjun/PWA-Core/pull/89), head `27cb214ac4b8874f54e471e055e966c1835155cc` | Alleen ontwerp, [laatst gemelde schrijver](https://github.com/Gertjun/PWA-Core/pull/89#issuecomment-7562378962) PT-AUTH-20261209-EVENING-01, geen commits sinds 9 december. De PR voegt ook een sectie aan dit register toe; herpeil die vóór een merge |
 | HARM | [issue #90](https://github.com/Gertjun/PWA-Core/issues/90) | Gesloten als niet gepland. D39 ([PR #100](https://github.com/Gertjun/PWA-Core/pull/100), gemerged) vervangt de verplichte ombouw: Template is alleen de startbasis voor nieuwe apps. De schil en koppelflow uit Core blijven gelden (D23–D25) |
-| G-INSTR | [instructiesets](project-instructions/README.md) | Nieuwe zinnen volgens [Project-Tracker issue #11](https://github.com/Gertjun/Project-Tracker/issues/11) worden aan Geert voorgelegd. Invoeren vraagt een nieuwe normaanwijzing |
+| G-INSTR | [instructiesets](project-instructions/README.md) | Nieuwe zinnen door Geert aangewezen ([D43](../../DECISIONS.md)) en in de sets verwerkt. Geert vervangt de teksten zelf in de ChatGPT-projecten. Open: de sets verwijzen voor het register nog naar de historische branch in plaats van `main` ([D41](../../DECISIONS.md)); dat aanpassen vraagt een aparte aanwijzing |
 | C-CLOUD | [issue #91](https://github.com/Gertjun/PWA-Core/issues/91) | Voorstel voor andere clouddiensten. Geen reservering en geen autorisatie |
 | C-HIST, C-SET | [PR #78](https://github.com/Gertjun/PWA-Core/pull/78), [PR #80](https://github.com/Gertjun/PWA-Core/pull/80) | Oude concepten; de functies zijn al uitgegeven via #77 en #81. Sluiten vraagt akkoord van Geert |
 | C-AUDIT | [issue #68](https://github.com/Gertjun/PWA-Core/issues/68) | Open |
@@ -55,7 +58,7 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`cbd53c2ae3ea9f5b6
 | Veld | Inhoud |
 |---|---|
 | Probleem | Eén synchronisatie van de grootste testbibliotheek van Films duurt te lang. Het ontwerpdoel van het lokale besluit D18 is 60 seconden. Drie metingen met voorbereiding passen niet in de procesgrens van 300 seconden. De melding noemt 103 seconden op Core v1.12.1 en 79 tot 81 seconden op v1.12.2 ([prestatiejob, rood](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52342040331/job/161887590113)). Volgens een lokale meting van Films zit de meeste tijd in kopieën, herhaalde controles en base64 in Core |
-| Huidige pin | v1.12.2 in de Films-kandidaat, commit `a042ccbef1d56e5b052be510b8bfed921a999d33`, manifest `d2448556ea37f7d53bb352f9fd7b4da8cd310b6821a099533e487ba9f46cfd9b` |
+| Huidige pin | v1.12.2 op de ontwikkelbranch van Films, commit `a042ccbef1d56e5b052be510b8bfed921a999d33`, manifest `d2448556ea37f7d53bb352f9fd7b4da8cd310b6821a099533e487ba9f46cfd9b` |
 | Gevraagd | (1) Base64 in blokken omzetten, `bytesToB64` in `js/core/crypto.js`. (2) Eén kopie minder in `persist` in `js/core/vault-factory.js`, alleen als de app een validator heeft. (3) Minder herhaalde volledige controles binnen één synchronisatie; eerst een ontwerp |
 | Alternatieven | Alleen Films versnellen, meer geheugen of multipart lost het rekenwerk volgens de melding niet op. De grens verhogen versoepelt D18 en vraagt een besluit van Geert. Een lokale Core-fork is niet toegestaan. Niets doen houdt WP8.3 open |
 | Compatibiliteit en veiligheid | Kluisformaat, versleuteling, schema en publieke API blijven gelijk. (1) moet teken voor teken dezelfde uitkomst geven. Bij (2) blijft de kopie nodig voor apps zonder validator. (3) raakt de bescherming van de kluis en vraagt vóór de bouw een onafhankelijke veiligheidsbeoordeling. Meet ook geheugen: een eerdere proef met minder kopieën in de IndexedDB-opslag is ingetrokken na [hoger gemeten geheugengebruik](../INDEXEDDB-VAULT-STORAGE.md) |
@@ -66,7 +69,7 @@ De winst is een schatting; er is nog geen aangepaste Core gebouwd of gemeten. In
 
 ### Lokale stand volgens de apps
 
-- **Films:** v0.41.1 op de ontwikkelbranch, na [PR #2](https://github.com/Gertjun/Films-Series-Backlog/pull/2) en [PR #3](https://github.com/Gertjun/Films-Series-Backlog/pull/3). WP8.3 en fase 5 staan open. De [prestatiejob](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/51865518159) op de ontwikkelbranch is rood, de gewone tests zijn groen. Nog niet in gebruik genomen.
+- **Films:** v0.41.2 op de ontwikkelbranch, na [PR #4](https://github.com/Gertjun/Films-Series-Backlog/pull/4) en de documentatie-PR [#7](https://github.com/Gertjun/Films-Series-Backlog/pull/7). WP8.3 en fase 5 staan open. De prestatiejob was rood op de head van PR #4; de CI op de nieuwste stand van de ontwikkelbranch liep nog bij deze peiling. Nog niet in gebruik genomen.
 - **Project-Tracker:** fase 2, 16 van de 54 werkpakketten formeel geaccepteerd (28%). WP2.2, WP2.5 en WP2.6 staan open. Nog niet geschikt voor eigen gegevens.
 
 ### Niet opnieuw gepeild

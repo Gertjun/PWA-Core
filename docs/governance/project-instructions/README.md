@@ -3,17 +3,17 @@ Voorbereiding samenwerkingsonderdeel, geen definitieve vervanging of installatie
 
 | Set | Codepoints | UTF-16 |
 |---|---:|---:|
-| [Governance](Governance.md) | 4777 | 4777 |
-| [PWA-Core](PWA-Core.md) | 5753 | 5753 |
-| [PWA-Template](PWA-Template.md) | 5540 | 5540 |
-| [Cryptotracker](Cryptotracker.md) | 7507 | 7507 |
-| [Energieverbruik](Energieverbruik.md) | 7532 | 7532 |
-| [Vaste-Lasten](Vaste-Lasten.md) | 7425 | 7425 |
-| [Games-Backlog](Games-Backlog.md) | 7720 | 7720 |
-| [MW4-CAMO](MW4-CAMO.md) | 6379 | 6379 |
-| [Films-Series-Backlog](Films-Series-Backlog.md) | 5596 | 5596 |
-| [Project-Tracker](Project-Tracker.md) | 7283 | 7283 |
-| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 7952 | 7952 |
+| [Governance](Governance.md) | 4791 | 4791 |
+| [PWA-Core](PWA-Core.md) | 5767 | 5767 |
+| [PWA-Template](PWA-Template.md) | 5554 | 5554 |
+| [Cryptotracker](Cryptotracker.md) | 7505 | 7505 |
+| [Energieverbruik](Energieverbruik.md) | 7530 | 7530 |
+| [Vaste-Lasten](Vaste-Lasten.md) | 7423 | 7423 |
+| [Games-Backlog](Games-Backlog.md) | 7718 | 7718 |
+| [MW4-CAMO](MW4-CAMO.md) | 6377 | 6377 |
+| [Films-Series-Backlog](Films-Series-Backlog.md) | 5594 | 5594 |
+| [Project-Tracker](Project-Tracker.md) | 7281 | 7281 |
+| [Chemical-Engineering-Toolbox](Chemical-Engineering-Toolbox.md) | 7950 | 7950 |
 
 Correctie na onafhankelijke beoordeling 6 december: alle elf navigatieverwijzingen wijzen naar `governance/development-coordination-consolidated`, niet naar een formeel aangewezen norm. Oorspronkelijke lengtegegevens blijven in historische commits. Volledige lokale eigenaarreview en actuele oude ChatGPT-instructies blijven afzonderlijke acceptatiepoorten; geen installatie of vervanging uitgevoerd.
 
@@ -40,3 +40,9 @@ WP6 is formeel geaccepteerd op adcc42e5aa4ba3bb12d97db635f1ba0ce3498c80 / 15dd4b
 ## Definitieve normreferentie — 9 december 2026
 
 Opdrachtgever heeft de centrale governancenorm inclusief de elf geaccepteerde instructieblobs aangewezen op 6deafef6ffb1c30d7128018c91231f1fd9d675b1 / e088a617d583dc9827bd6c9fabbfe6715a0f07a3, geldig vanaf zijn akkoord. Zie [normaanwijzing](../../governance-program/PROGRAMMA-STATUS.md#definitieve-normaanwijzing--9-december-2026). De elf instructieteksten blijven exact ongewijzigd; eventuele verwijzingsactualisatie voor installatie uitsluitend na afzonderlijke autorisatie en gerichte beoordeling. GOV-P05 blijft: negen bestaande contexten, Core/Template zelfstandig alleen na apart besluit. Geen live installatie of wijziging van projectinstellingen uitgevoerd of toegestaan.
+
+## Aanwijzing nieuwe zinnen — 28 december 2026
+
+Geert heeft op 28 december 2026 de nieuwe zinnen aangewezen die uit [D39](../../../DECISIONS.md) volgen, vastgelegd in [D43](../../../DECISIONS.md). In alle elf sets is de zin over eigenaarschap vervangen. In de acht appsets is "releases van PWA-Core en PWA-Template" nu "releases van PWA-Core". Verder is niets gewijzigd. De tabel bovenaan bevat de nieuwe lengtes; alle elf sets blijven onder de harde grens van 8000 tekens.
+
+De overige inhoud van de norm van 9 december blijft gelden op de vaste ref `6deafef6ffb1c30d7128018c91231f1fd9d675b1`. Geert vervangt de teksten zelf in de ChatGPT-projecten; dat is hier niet uitgevoerd of gecontroleerd.
