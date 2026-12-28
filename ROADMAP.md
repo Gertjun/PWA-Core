@@ -3,12 +3,12 @@
 > **Dit bestand (toekomst):** alles wat nog moet of kan gebeuren: releases, acceptatie, audit-nazorg en open vragen. Het is de enige takenlijst.
 > **Niet hier:** wat al is uitgebracht → [`CHANGELOG.md`](CHANGELOG.md); waarom → [`DECISIONS.md`](DECISIONS.md); de stand van nu → [`README.md`](README.md) en per app [`docs/APP-ACCEPTANCE-MATRIX.md`](docs/APP-ACCEPTANCE-MATRIX.md).
 
-Bijgewerkt op 28 december 2026 · v1.12.0 gepubliceerd, v1.12.1 vrijgegeven voor publicatie
+Bijgewerkt op 28 december 2026 · laatste tag v1.12.1 · v1.12.2 in voorbereiding
 
 Elk punt houdt zijn nummer. Is een punt afgerond, dan haal je het hier weg (bij een release komt het in de changelog). Volgende vrije nummer: #36. Merge, release, tag en wijzigingen aan apps of repository-instellingen blijven afhankelijk van afzonderlijk expliciet akkoord (zie `CLAUDE.md`).
 
 ## Release
-- #35 **Automatische synchronisatie in IndexedDB** — [#96](https://github.com/Gertjun/PWA-Core/issues/96). Herbeoordeel na het eerste NO-GO de vensterwissel tijdens wachtrijwerk, de gevallen waarin de planning moet vervallen en de bestaande browserproeven. Onafhankelijke beoordeling vóór een apart besluit over merge, uitgave en daarna overname per app.
+- #35 **Automatische synchronisatie in IndexedDB** — Laat de releasevoorbereiding voor v1.12.2 onafhankelijk beoordelen na de volledige CI. Controleer de open platformproeven en vraag apart akkoord voor merge, uitgave en overname per app. Houd de beperking bij [#96](https://github.com/Gertjun/PWA-Core/issues/96) zichtbaar. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds.
 - #17 **Optionele herstelpreview (D30 / PT-D13)** — [contract](docs/RESTORE-PREVIEW.md); technisch geaccepteerd; TTL-grensproef en definitieve releasevalidatie, daarna afzonderlijk merge-/tag-/publicatieakkoord.
 - #16 **Historiebehoudende herstelmodus (D29)** — [contract](docs/MERGE-RESTORE.md); technische kandidaat geaccepteerd; releasekandidaat eindvalideren, afzonderlijke toestemming voor merge en publicatie, vervolgens aparte Films-integratie.
 - #3 **Release-immutability** — De GitHub Release-assets en immutability van v1.3.0 onafhankelijk controleren, en de repository-instelling voor immutable releases onderzoeken en inschakelen voor toekomstige releases. Bestaande releases niet stilzwijgend aanpassen.

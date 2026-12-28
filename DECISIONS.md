@@ -256,3 +256,11 @@ Bron: Geert, in het gesprek van 25 december 2026 na de [positieve herbeoordeling
 1. Geert geeft akkoord voor de merge van [PR #95](https://github.com/Gertjun/PWA-Core/pull/95) en de uitgave van v1.12.1.
 2. Niet getest op iPhone, iPad, Safari en Windows, met echte passkeys of met echt GitHub. D35 blijft daarvoor gelden.
 3. Merge en ingebruikname van Films vallen hier niet onder en vragen apart akkoord.
+
+### D38 – Voorbereiding van v1.12.2 (28 december 2026)
+
+Geert gaf opdracht de patch voor [#96](https://github.com/Gertjun/PWA-Core/issues/96) voor te bereiden vanaf main `e2e1af3cfd6b8b4c2c7ff98c43e9024f89512828` na de merge van [PR #97](https://github.com/Gertjun/PWA-Core/pull/97).
+
+1. De correctie betreft bestaande automatische synchronisatie bij IndexedDB. De publieke API en de standaardopslag blijven gelijk.
+2. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. Dit valt buiten de correctie in v1.12.2.
+3. De manifeststatus `released` dient voor de releasevalidatie. De opdracht omvat uitsluitend de voorbereiding. Review, platformproeven en afzonderlijke besluiten over merge, tag, publicatie en gebruik per app blijven open.
