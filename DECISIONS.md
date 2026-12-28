@@ -332,3 +332,16 @@ Bron: Geert, zijn keuze "Mergen en uitgeven" op 28 december 2026, na de onafhank
 3. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor de uitgave van v1.12.3, ook voor de wachtwoordwijziging. D35 blijft gelden voor gebruik in een app.
 4. Twee oudere fouten uit de beoordeling blokkeren deze uitgave niet en staan op de roadmap (#39 en #40).
 5. Overname per app en onderhoudsuitgaven voor v1.6.0 en v1.8.0 vallen hier niet onder en vragen apart akkoord.
+
+### D46 – Onderhoudsuitgaven v1.6.1 en v1.8.1 (28 december 2026)
+Bron: Geert koos op 28 december 2026 "Voorbereiden" voor de wachtwoordreparatie uit [PR #107](https://github.com/Gertjun/PWA-Core/pull/107) in oudere Core-versies. Na de onafhankelijke beoordeling gaf hij dezelfde dag akkoord op de merges en de uitgaven.
+
+1. De branches `release/1.6` en `release/1.8` beginnen bij de tags v1.6.0 en v1.8.0. Ze zijn alleen voor reparaties. Nieuwe functies komen uitsluitend op `main`.
+2. v1.6.1 en v1.8.1 bevatten alleen de wachtwoordreparatie. De werkwijze staat in [RELEASING](docs/RELEASING.md#onderhoudsuitgaven-voor-oudere-versies).
+3. **Reden:** apps op `main` gebruiken nog v1.6.0, en Chemical-Engineering-Toolbox v1.8.0. Zo krijgen ze de reparatie zonder de grotere stap naar v1.12.x. De keerzijde is dat Core twee extra versielijnen onderhoudt.
+4. Uitgegeven op 28 december 2026, door GitHub als immutable gemeld:
+   - [v1.6.1](https://github.com/Gertjun/PWA-Core/releases/tag/v1.6.1) ([PR #108](https://github.com/Gertjun/PWA-Core/pull/108)), commit `2ad6c6db9eb578568f93f2795d79b3550a94b18a`, manifest-SHA-256 `efc99990a697783019d5c60b3f95ccdb4c6195bd44aa7a7b0b4c663336aa5d22`;
+   - [v1.8.1](https://github.com/Gertjun/PWA-Core/releases/tag/v1.8.1) ([PR #109](https://github.com/Gertjun/PWA-Core/pull/109)), commit `a32877d4563116f61779fd02aac7e1b6ad1f16b3`, manifest-SHA-256 `7c509f8623c897dc2bc3d58d7f4bf2ea01403aed8520feaf3a2dd655111b3775`.
+5. De beoordeling is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor deze twee uitgaven.
+6. Geert heeft de ruleset `Protect main branch` uitgebreid met precies `release/1.6` en `release/1.8`.
+7. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.
