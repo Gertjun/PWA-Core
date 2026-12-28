@@ -1,5 +1,11 @@
 # Changelog – PWA-Core
 
+## 1.12.3 – niet uitgegeven
+
+- **Gegevensverlies hersteld (sinds v1.1.0).** Een wachtwoordwijziging tijdens een lopende opslag, of na een mislukte opslag, kon nieuwe gegevens met oude overschrijven en toch als opgeslagen gelden. Core slaat nu altijd de nieuwste gegevens op.
+- Hersteld: een opslag die tijdens de wachtwoordwijziging begon, kon het oude wachtwoord terugzetten.
+- Vergrendelen of een back-up herstellen tijdens een wachtwoordwijziging breekt die wijziging nu af met een melding. Kluisformaat en publieke functies blijven gelijk.
+
 ## 1.12.2 – 28 december 2026
 
 - [#96](https://github.com/Gertjun/PWA-Core/issues/96) — In de IndexedDB-schil wacht een geplande automatische synchronisatie tot de laatste bewerking klaar is. De planning blijft behouden na een geweigerde gegevenswijziging, ook als je tijdens het wachten van venster wisselt. Ook een bevestigde instelling via de app behoudt de planning als de opslag gezond is, automatische synchronisatie aan blijft en de bestemming gelijk blijft. Zonder eerdere planning start er geen synchronisatie.
