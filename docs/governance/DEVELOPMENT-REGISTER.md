@@ -44,9 +44,24 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`cbd53c2ae3ea9f5b6
 | C-AUTH | [issue #88](https://github.com/Gertjun/PWA-Core/issues/88), [PR #89](https://github.com/Gertjun/PWA-Core/pull/89), head `27cb214ac4b8874f54e471e055e966c1835155cc` | Alleen ontwerp, [laatst gemelde schrijver](https://github.com/Gertjun/PWA-Core/pull/89#issuecomment-7562378962) PT-AUTH-20261209-EVENING-01, geen commits sinds 9 december. De PR voegt ook een sectie aan dit register toe; herpeil die vóór een merge |
 | HARM | [issue #90](https://github.com/Gertjun/PWA-Core/issues/90) | Eén gedeelde schil voor alle apps blijft het doel; de bepaling "geen deelroute" is vervangen door D34 |
 | C-CLOUD | [issue #91](https://github.com/Gertjun/PWA-Core/issues/91) | Voorstel voor andere clouddiensten. Geen reservering en geen autorisatie |
-| C-PERF | [Films-diagnose](https://github.com/Gertjun/PWA-Core/pull/83#issuecomment-7560258029) | Onderzoekseigenaar en basis nog open |
 | C-HIST, C-SET | [PR #78](https://github.com/Gertjun/PWA-Core/pull/78), [PR #80](https://github.com/Gertjun/PWA-Core/pull/80) | Oude concepten; de functies zijn al uitgegeven via #77 en #81. Sluiten vraagt akkoord van Geert |
 | C-AUDIT | [issue #68](https://github.com/Gertjun/PWA-Core/issues/68) | Open |
+
+### Open generieke tekortkoming: grote synchronisatie (C-PERF)
+
+**Status: nog niet geautoriseerd.** Gemeld door Films in [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) op 28 december. Er is geen eigenaar, branch of reservering. Runtimewerk begint pas na akkoord van Geert.
+
+| Veld | Inhoud |
+|---|---|
+| Probleem | Eén synchronisatie van de grootste testbibliotheek van Films duurt te lang. Het ontwerpdoel van het lokale besluit D18 is 60 seconden. Drie metingen met voorbereiding passen niet in de procesgrens van 300 seconden. De melding noemt 103 seconden op Core v1.12.1 en 79 tot 81 seconden op v1.12.2 ([prestatiejob, rood](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52342040331/job/161887590113)). Volgens een lokale meting van Films zit de meeste tijd in kopieën, herhaalde controles en base64 in Core |
+| Huidige pin | v1.12.2 in de Films-kandidaat, commit `a042ccbef1d56e5b052be510b8bfed921a999d33`, manifest `d2448556ea37f7d53bb352f9fd7b4da8cd310b6821a099533e487ba9f46cfd9b` |
+| Gevraagd | (1) Base64 in blokken omzetten, `bytesToB64` in `js/core/crypto.js`. (2) Eén kopie minder in `persist` in `js/core/vault-factory.js`, alleen als de app een validator heeft. (3) Minder herhaalde volledige controles binnen één synchronisatie; eerst een ontwerp |
+| Alternatieven | Alleen Films versnellen, meer geheugen of multipart lost het rekenwerk volgens de melding niet op. De grens verhogen versoepelt D18 en vraagt een besluit van Geert. Een lokale Core-fork is niet toegestaan. Niets doen houdt WP8.3 open |
+| Compatibiliteit en veiligheid | Kluisformaat, versleuteling, schema en publieke API blijven gelijk. (1) moet teken voor teken dezelfde uitkomst geven. Bij (2) blijft de kopie nodig voor apps zonder validator. (3) raakt de bescherming van de kluis en vraagt vóór de bouw een onafhankelijke veiligheidsbeoordeling. Meet ook geheugen: een eerdere proef met minder kopieën in de IndexedDB-opslag is ingetrokken na [hoger gemeten geheugengebruik](../INDEXEDDB-VAULT-STORAGE.md) |
+| Criteria (voorstel uit het issue) | Gelijke base64 op alle grensgevallen; bestaande en nieuwe Core-tests slagen; Films haalt alle 21 scenario's van D18 ongewijzigd; mediaan van de grote synchronisatie hoogstens 60 seconden; geen scenario zonder beoordeling meer dan 10% trager |
+| Afhankelijkheid | Autorisatie en eigenaar, daarna een officiële Core-release en een aparte PR in Films. Overlap in `vault-factory.js` met de oude concepten #78, #80 en #83. Echte opslag van 150 MB op GitHub hangt daarnaast af van C-MULTI |
+
+De winst is een schatting; er is nog geen aangepaste Core gebouwd of gemeten. IndexedDB, een echt netwerk, iPhone en iPad vielen buiten de meting.
 
 ### Lokale stand volgens de apps
 
