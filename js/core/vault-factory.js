@@ -14,6 +14,12 @@ export class PayloadValidationError extends Error {
   constructor() { super('De app-gegevens voldoen niet aan het gegevenscontract.'); this.name = 'PayloadValidationError'; }
 }
 
+// Approved vault data is frozen. A write into it is a mistake in Core; the
+// original engine error can name fields of the app data and is never passed on.
+export class SnapshotIntegrityError extends Error {
+  constructor() { super('Een interne bewerking is afgebroken om de kluisgegevens te beschermen.'); this.name = 'SnapshotIntegrityError'; }
+}
+
 // The vault of this app lives in another storage. localStorage then holds only
 // a reference; overwriting it would hide the real vault from the app.
 export class VaultMovedError extends Error {
@@ -49,6 +55,24 @@ export function assertJsonValue(value, ancestors = new Set()) {
   ancestors.delete(value);
 }
 
+// All objects of a plain JSON-like tree, or null when the tree holds anything
+// that Object.freeze cannot protect (Map, Date, typed arrays, ...), or when it
+// holds shared or circular references.
+function plainTreeObjects(root) {
+  const seen = new Set([root]);
+  for (const value of seen) { // a Set iterates over entries added meanwhile
+    const proto = Object.getPrototypeOf(value);
+    if (Array.isArray(value) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return null;
+    for (const key of Object.keys(value)) {
+      const child = value[key];
+      if (child === null || typeof child !== 'object') continue;
+      if (seen.has(child)) return null;
+      seen.add(child);
+    }
+  }
+  return seen;
+}
+
 export function createVault({ storagePrefix, kdfIterations, storage = globalThis.localStorage, validatePayload, reconcilePayload, restoreMode = 'replace', summarizeRestore } = {}) {
   if (validatePayload !== undefined && typeof validatePayload !== 'function') throw new TypeError('validatePayload moet een functie zijn.');
   if (reconcilePayload !== undefined && (typeof reconcilePayload !== 'function' || typeof validatePayload !== 'function')) {
@@ -65,10 +89,12 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
   const issuedPlans = new WeakMap();
   const dataUpdates = new WeakMap();
   // Opt-in: oude callers behouden hun bestaande gedrag. De validator krijgt nooit de werkelijke snapshot.
-  function checkedPayload(value) {
+  // "owned" skips the first copy. Only for a value that Core built entirely from
+  // private parts: no app code or caller may ever have held a reference to it.
+  function checkedPayload(value, { owned = false } = {}) {
     if (!validatePayload) return value;
     try {
-      const snapshot = structuredClone(value);
+      const snapshot = owned ? value : structuredClone(value);
       const result = validatePayload(structuredClone(snapshot));
       if (result !== true) {
         if (result && typeof result.then === 'function') Promise.resolve(result).catch(() => {});
@@ -77,13 +103,51 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
       return snapshot;
     } catch { throw new PayloadValidationError(); }
   }
+  // Approved snapshots (docs/SYNC-VALIDATION-DESIGN.md). A member was approved by
+  // the validator and is deeply frozen, so repeating the check cannot find
+  // anything new. Members never leave Core: hand out copies only.
+  const attested = new WeakSet();
+  const isAttested = (value) => attested.has(value);
+  // The ONLY function that marks. No await between approval, freezing and marking.
+  // Data that cannot be frozen completely stays unmarked and keeps every check.
+  function attest(value, options) {
+    if (!validatePayload || isAttested(value)) return value;
+    const snapshot = checkedPayload(value, options);
+    if (snapshot === null || typeof snapshot !== 'object') return snapshot;
+    const objects = plainTreeObjects(snapshot);
+    if (!objects) return snapshot;
+    for (const object of objects) Object.freeze(object);
+    attested.add(snapshot);
+    return snapshot;
+  }
+  // Errors of app callbacks keep their meaning. A TypeError of Core itself can be
+  // a refused write into frozen data and must not carry field names.
+  const appErrors = new WeakSet();
+  const fromApp = (callback) => (...args) => {
+    try { return callback(...args); }
+    catch (error) {
+      if (error !== null && typeof error === 'object') appErrors.add(error);
+      throw error;
+    }
+  };
+  const withoutFieldNames = (error) =>
+    validatePayload && error instanceof TypeError && !appErrors.has(error) ? new SnapshotIntegrityError() : error;
+  const guarded = (operation) => (...args) => {
+    try { return operation(...args); } catch (error) { throw withoutFieldNames(error); }
+  };
+  const guardedAsync = (operation) => async (...args) => {
+    try { return await operation(...args); } catch (error) { throw withoutFieldNames(error); }
+  };
+  // Remote data stays in Core; the sync engine only holds an opaque reference.
+  const remoteSnapshots = new WeakMap();
+  const spentPlans = new WeakSet();
   // JSON storage must not silently erase values or fail only after installation.
   // Inspect the original result, before structuredClone can normalize it.
   // Replacement policy: application receives isolated validated inputs, never the
   // live vault or its cryptographic material. Core owns the deletion ledger.
   function reconcileReplacement(current, incoming, operation, preferred) {
-    if (!reconcilePayload) return checkedPayload(reconcileBackup(preferred, preferred === current ? incoming : current));
-    const a = checkedPayload(current), b = checkedPayload(incoming);
+    if (!reconcilePayload) return checkedPayload(reconcileBackup(preferred, preferred === current ? incoming : current), { owned: true });
+    const a = attest(current), b = attest(incoming);
     try {
       const result = reconcilePayload(structuredClone(a), structuredClone(b), Object.freeze({ operation }));
       if (result && typeof result.then === 'function') {
@@ -96,7 +160,7 @@ export function createVault({ storagePrefix, kdfIterations, storage = globalThis
       // Do not accept app-authored Core device or deletion metadata.
       delete candidate[SYSTEM_KEY];
       const next = reconcileData(a, b, () => candidate);
-      return checkedPayload(next);
+      return checkedPayload(next, { owned: true });
     } catch { throw new PayloadValidationError(); }
   }
   if (typeof storagePrefix !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(storagePrefix)) throw new TypeError('storagePrefix moet één stabiel namespace-segment zijn (letters, cijfers, punt, underscore of koppelteken; geen dubbele punt).');
@@ -248,9 +312,9 @@ async function retryFlush() {
 
 /** Schrijft een volledige, geïsoleerde snapshot weg via de seriële wachtrij. */
 function persist({ reencrypt }) {
-  // With a validator, checkedPayload already returns a private copy that nobody
-  // else holds. Without one it returns the live data, which must be copied.
-  const checked = checkedPayload(data);
+  // With a validator this is the approved, frozen data itself, or else a private
+  // copy that was checked just now. Without one it is the live data: copy it.
+  const checked = attest(data);
   const snapData = validatePayload ? checked : structuredClone(checked);
   const snapKey = dataKey;
   const snapEnvelope = structuredClone(envelope);
@@ -294,7 +358,7 @@ const getPersistedRevision = () => persistedRevision;
 function getData() { requireUnlocked(); return validatePayload ? structuredClone(data) : data; }
 /** Geeft de huidige envelop in geheugen. Roep eerst flush() aan voor opslagbevestiging. */
 function getEnvelope() { requireUnlocked(); return validatePayload ? structuredClone(envelope) : envelope; }
-function assertValidPayload() { requireUnlocked(); checkedPayload(data); }
+function assertValidPayload() { requireUnlocked(); if (!isAttested(data)) checkedPayload(data); }
 const hasPayloadValidator = () => !!validatePayload;
 
 /**
@@ -364,7 +428,7 @@ async function create(password, initialData) {
   assertActive();
   assertNotMoved();
   if (reconcilePayload && (isUnlocked() || storage.getItem(KEYS.vault) !== null)) throw new Error('Gebruik herstel voor een bestaande kluis.');
-  initialData = checkedPayload(initialData);
+  initialData = attest(initialData);
   const kdf = newKdf();
   const kek = await c.passwordKey(password, c.b64ToBytes(kdf.salt), kdf.iterations);
   dataKey = await c.generateDataKey();
@@ -398,7 +462,7 @@ async function unlockWithPassword(password) {
   assertSessionUnchanged(epoch, rev);
   const env = load(KEYS.vault);
   const { key, plain } = await openEnvelope(env, password);
-  const next = checkedPayload(plain);
+  const next = attest(plain, { owned: true });
   assertSessionUnchanged(epoch, rev);
   installEnvelope(env, key, next);
 }
@@ -410,7 +474,7 @@ async function unlockWithKey(key) {
   assertSessionUnchanged(epoch, rev);
   const env = load(KEYS.vault);
   validateEnvelope(env);
-  const next = checkedPayload(await c.decryptJSON(env.payload, key));
+  const next = attest(await c.decryptJSON(env.payload, key), { owned: true });
   assertSessionUnchanged(epoch, rev);
   installEnvelope(env, key, next);
 }
@@ -424,7 +488,7 @@ async function importEnvelope(env, password) {
   if (reconcilePayload && (previous !== null || isUnlocked())) throw new Error('Gebruik herstel voor een bestaande kluis.');
   env = structuredClone(env);
   const { key, plain } = await openEnvelope(env, password);
-  const next = checkedPayload(plain);
+  const next = attest(plain, { owned: true });
   await flush();
   assertSessionUnchanged(epoch, rev);
   if (storage.getItem(KEYS.vault) !== previous) throw new Error('De kluis is intussen gewijzigd.');
@@ -451,7 +515,7 @@ async function importEnvelopeWithKey(env, key, { deviceSettings, syncMeta } = {}
   assertEmpty();
   const snapshot = structuredClone(env);
   validateEnvelope(snapshot);
-  const plain = checkedPayload(await c.decryptJSON(snapshot.payload, key));
+  const plain = attest(await c.decryptJSON(snapshot.payload, key), { owned: true });
   const deviceBox = deviceSettings === undefined ? undefined : await c.encryptJSON(deviceSettings, key);
   const meta = syncMeta === undefined ? undefined : structuredClone(syncMeta);
   await flush();
@@ -549,7 +613,7 @@ async function commitRestorePreview(preview) {
   invalidateRestorePreview(); // consume even on failure; never replay a plan
   if (Date.now() >= plan.expiresAt) throw new Error('Het herstelvoorbeeld is verlopen.');
   assertPreviewBinding(plan.binding);
-  const candidate = checkedPayload(plan.candidate);
+  const candidate = attest(plan.candidate);
   assertPreviewBinding(plan.binding);
   updateSyncMeta({dirty:true,keyDirty:true,force:true});
   data = candidate;
@@ -580,7 +644,7 @@ async function restoreBackup(env, password) {
   assertUnchanged();
   // Bewaar de verwijdergeschiedenis van de huidige kluis vóór de back-up wordt geïnstalleerd.
   const incoming = checkedPayload(plain);
-  const safePlain = reconcileReplacement(data, incoming, 'restore', incoming);
+  const safePlain = attest(reconcileReplacement(data, incoming, 'restore', incoming), { owned: true });
   assertUnchanged();
   updateSyncMeta({ dirty: true, keyDirty: true, force: true });
   if (restoreMode === 'merge') {
@@ -609,7 +673,7 @@ async function reloadFromStorage() {
   const env = load(KEYS.vault);
   try {
     validateEnvelope(env);
-    const next = checkedPayload(await c.decryptJSON(env.payload, key));
+    const next = attest(await c.decryptJSON(env.payload, key), { owned: true });
     assertSessionUnchanged(epoch, rev);
     // External writes are outside the exclusive session contract. Never rewrite
     // external storage from this route or install a lossy replacement in memory.
@@ -672,7 +736,7 @@ async function commitDataUpdate(handle,next) {
   dataUpdates.delete(handle); // consume on success AND failure
   assertDataUpdateBinding(binding);
   assertJsonValue(next);
-  const candidate = checkedPayload(next);
+  const candidate = attest(next);
   assertDataUpdateBinding(binding);
   // No await before dirty metadata and memory installation; normal persist
   // queue and pending/retry semantics remain unchanged.
@@ -680,7 +744,7 @@ async function commitDataUpdate(handle,next) {
 }
 async function setData(next) {
   requireUnlocked();
-  const candidate = checkedPayload(next);
+  const candidate = attest(next);
   return installData(candidate);
 }
 async function installData(candidate) {
@@ -715,16 +779,35 @@ async function changePassword(current, next) {
 
 // ---------- Sync-ondersteuning ----------
 
-async function decryptRemote(env) {
-  requireUnlocked();
-  validateEnvelope(env);
-  let plain;
+async function decryptRemotePayload(env, key) {
   try {
-    plain = await c.decryptJSON(env.payload, dataKey);
+    return await c.decryptJSON(env.payload, key);
   } catch {
     throw new Error('Het bestand op GitHub is met een andere sleutel versleuteld. Controleer het pad, of wis dit apparaat en koppel opnieuw.');
   }
-  return checkedPayload(plain);
+}
+async function decryptRemote(env) {
+  requireUnlocked();
+  validateEnvelope(env);
+  return checkedPayload(await decryptRemotePayload(env, dataKey));
+}
+
+/**
+ * Opens the remote file for one validated sync. Returns only an opaque reference
+ * with the schema number; the approved data and envelope stay in Core. Valid once,
+ * for this vault, session, key, envelope object and sha.
+ */
+async function openRemoteForSync(env, sha) {
+  requireUnlocked();
+  if (!validatePayload) throw new Error('Deze synchronisatieroute vereist validatePayload.');
+  const epoch = sessionEpoch, key = dataKey;
+  const snapshot = structuredClone(env); // the caller keeps a reference to env
+  validateEnvelope(snapshot);
+  const plain = attest(await decryptRemotePayload(snapshot, key), { owned: true });
+  if (sessionEpoch !== epoch || dataKey !== key) throw new Error('De kluissessie is intussen gewijzigd.');
+  const handle = Object.freeze({ schema: structuredClone(plain?.schema) });
+  remoteSnapshots.set(handle, { source: env, envelope: snapshot, sha, epoch, key, plain });
+  return handle;
 }
 
 /** Neemt de remote versie over (incl. wachtwoordwijziging van een ander apparaat). */
@@ -732,11 +815,11 @@ async function adoptRemote(env, nextData, sha, options) {
   if (reconcilePayload) throw new Error('Gebruik een gevalideerd synchronisatieplan.');
   return installRemote(env, nextData, sha, options);
 }
-async function installRemote(env, nextData, sha, { keepLocal }) {
+async function installRemote(env, nextData, sha, { keepLocal, ownEnvelope = false }) {
   requireUnlocked();
   if (validatePayload) {
-    nextData = checkedPayload(nextData);
-    env = structuredClone(env);
+    nextData = attest(nextData);
+    if (!ownEnvelope) env = structuredClone(env);
     // Persist the validated snapshot, not an unchecked envelope payload.
     keepLocal = true;
   }
@@ -781,7 +864,7 @@ async function captureDeletionHistory() {
   const before = JSON.stringify(state.deletions);
   for (const [key, time] of Object.entries(deletions)) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   if (before !== JSON.stringify(state.deletions)) {
-    const candidate = checkedPayload({ ...data, [SYSTEM_KEY]: state });
+    const candidate = attest({ ...data, [SYSTEM_KEY]: state });
     updateSyncMeta({ dirty: true });
     data = candidate; revision++;
     await persist({ reencrypt: true });
@@ -796,7 +879,7 @@ async function prepareSyncData() {
   state = acknowledgeDeletions(state, id);
   const nextData = applyDeletionLedger({ ...data, [SYSTEM_KEY]: state });
   if (JSON.stringify(nextData) !== JSON.stringify(data)) {
-    const candidate = checkedPayload(nextData);
+    const candidate = attest(nextData);
     updateSyncMeta({ dirty: true });
     data = candidate; revision++;
     await persist({ reencrypt: true });
@@ -804,8 +887,14 @@ async function prepareSyncData() {
 }
 // Pure preparation for opt-in sync. Neither device registration nor ledger
 // changes reach storage until the entire candidate has passed validation.
-function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevision }) {
+function planValidatedSync({ remoteHandle, remoteData, remoteSha, merge, migrate, expectedRevision }) {
   assertValidPayload();
+  const remote = remoteHandle === undefined ? null : remoteSnapshots.get(remoteHandle);
+  if (remoteHandle !== undefined) {
+    remoteSnapshots.delete(remoteHandle); // consume on success AND failure
+    if (!remote || remoteData !== undefined || remote.sha !== remoteSha ||
+        remote.epoch !== sessionEpoch || remote.key !== dataKey) return null;
+  }
   if (!validatePayload || revision !== expectedRevision) return null;
   const existingId = storage.getItem(DEVICE_ID_KEY);
   const id = existingId || crypto.randomUUID();
@@ -813,12 +902,16 @@ function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevi
   let state = registerDevice(local[SYSTEM_KEY], id);
   for (const [key, time] of Object.entries(collectDeletions(local))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   state = acknowledgeDeletions(state, id);
-  const prepared = checkedPayload(applyDeletionLedger({ ...local, [SYSTEM_KEY]: state }));
+  const candidate = applyDeletionLedger({ ...local, [SYSTEM_KEY]: state });
   const meta = getSyncMeta();
-  const dirty = meta.dirty || JSON.stringify(prepared) !== JSON.stringify(data);
+  const dirty = meta.dirty || JSON.stringify(candidate) !== JSON.stringify(data);
+  // app.merge receives this object itself and may change or keep it. In that
+  // case it is checked, but never frozen or marked.
+  const forMerge = remoteSha !== null && !meta.force && remoteSha !== meta.sha && dirty;
+  const prepared = forMerge ? checkedPayload(candidate, { owned: true }) : attest(candidate, { owned: true });
   let next = prepared, outcome = 'uploaded';
   if (remoteSha !== null) {
-    const raw = checkedPayload(remoteData);
+    const raw = remote ? remote.plain : checkedPayload(remoteData);
     if (meta.force) {
       next = reconcileReplacement(prepared, raw, 'force', prepared);
       next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
@@ -828,27 +921,39 @@ function planValidatedSync({ remoteData, remoteSha, merge, migrate, expectedRevi
     } else {
       const ledger = mergeSyncStates(prepared[SYSTEM_KEY], raw[SYSTEM_KEY]);
       for (const [key, time] of Object.entries(collectDeletions(raw))) ledger.deletions[key] = Math.max(Number(ledger.deletions[key]) || 0, Number(time) || 0);
-      raw[SYSTEM_KEY] = ledger;
-      const migrated = checkedPayload(migrate(structuredClone(raw)));
-      migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
-      next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(merge(x,y))) : reconcileReplacement(prepared, migrated, 'download', migrated);
+      const migrated = checkedPayload(fromApp(migrate)(structuredClone({ ...raw, [SYSTEM_KEY]: ledger })));
+      migrated[SYSTEM_KEY] = mergeSyncStates(ledger, migrated[SYSTEM_KEY]);
+      next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(fromApp(merge)(x,y))) : reconcileReplacement(prepared, migrated, 'download', migrated);
       next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
       outcome = dirty ? 'merged' : 'downloaded';
     }
   }
-  const plan = { next: checkedPayload(next), outcome, id, existingId, expectedRevision };
-  if (reconcilePayload) issuedPlans.set(plan, structuredClone(plan));
+  // Every route above built "next" from private copies, never from app objects.
+  const own = { next: attest(next, { owned: true }), outcome, id, existingId, expectedRevision, remote };
+  // The caller gets a description. Only the private original is ever committed.
+  let copy;
+  const plan = {
+    outcome, id, existingId, expectedRevision,
+    get next() { return copy ??= structuredClone(own.next); },
+    set next(value) { copy = value; },
+  };
+  issuedPlans.set(plan, own);
   return plan;
 }
 async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
   requireUnlocked();
-  if (reconcilePayload) {
-    const original = issuedPlans.get(plan);
-    if (!original) return false;
+  // A spent plan must not pass for a plan that the caller made itself.
+  if (spentPlans.has(plan)) return false;
+  const original = issuedPlans.get(plan);
+  if (original) {
     issuedPlans.delete(plan);
+    spentPlans.add(plan);
     plan = original;
-  }
-  const next = checkedPayload(plan.next);
+  } else if (reconcilePayload) return false;
+  const remote = original?.remote;
+  if (remote && (remote.source !== remoteEnvelope || remote.sha !== remoteSha ||
+      remote.epoch !== sessionEpoch || remote.key !== dataKey)) return false;
+  const next = attest(plan.next);
   if (revision !== plan.expectedRevision || storage.getItem(DEVICE_ID_KEY) !== plan.existingId) return false;
   if (plan.outcome === 'up-to-date') {
     updateSyncMeta({ lastSyncAt: Date.now() });
@@ -858,7 +963,7 @@ async function commitValidatedSync(plan, remoteEnvelope, remoteSha) {
   // queue retains its retry/error semantics for actual storage failures.
   if (!plan.existingId) { assertNotMoved(); storage.setItem(DEVICE_ID_KEY, plan.id); }
   if (remoteEnvelope && ['merged','downloaded'].includes(plan.outcome)) {
-    await installRemote(remoteEnvelope, next, remoteSha, { keepLocal: true });
+    await installRemote(remote ? remote.envelope : remoteEnvelope, next, remoteSha, { keepLocal: true, ownEnvelope: !!remote });
   } else {
     await setData(next);
   }
@@ -871,7 +976,7 @@ function reconcileRemoteData(remoteData, migrate) {
   const state = mergeSyncStates(data?.[SYSTEM_KEY], raw[SYSTEM_KEY]);
   for (const [key, time] of Object.entries(collectDeletions(raw))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   raw[SYSTEM_KEY] = state;
-  const migrated = checkedPayload(migrate(structuredClone(raw)) || {});
+  const migrated = checkedPayload(fromApp(migrate)(structuredClone(raw)) || {});
   migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
   const next = reconcileReplacement(data, migrated, 'download', migrated);
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
@@ -883,9 +988,9 @@ function mergeRemoteData(remoteData, migrate, appMerge) {
   const state = mergeSyncStates(data?.[SYSTEM_KEY], raw[SYSTEM_KEY]);
   for (const [key, time] of Object.entries(collectDeletions(raw))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   raw[SYSTEM_KEY] = state;
-  const migrated = checkedPayload(migrate(structuredClone(raw)) || {});
+  const migrated = checkedPayload(fromApp(migrate)(structuredClone(raw)) || {});
   migrated[SYSTEM_KEY] = mergeSyncStates(raw[SYSTEM_KEY], migrated[SYSTEM_KEY]);
-  const next = reconcileData(validatePayload ? structuredClone(data) : data, migrated, appMerge);
+  const next = reconcileData(validatePayload ? structuredClone(data) : data, migrated, fromApp(appMerge));
   next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], getDeviceId());
   return checkedPayload(next);
 }
@@ -998,5 +1103,5 @@ async function updateDeviceSettings(mutator, options) {
     activePrefixes.delete(P);
   }
 
-  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, StaleDataUpdateError, VaultMovedError, beginDataUpdate, commitDataUpdate, cancelDataUpdate, planValidatedSync, commitValidatedSync, assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory, prepareSyncData, reconcileRemoteData, mergeRemoteData, reconcileRestoredBackup, getSyncDevices, deactivateSyncDevice, getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
+  return { KEYS, WrongPasswordError, StorageWriteError, PayloadValidationError, StaleDataUpdateError, VaultMovedError, beginDataUpdate, commitDataUpdate, cancelDataUpdate, SnapshotIntegrityError, openRemoteForSync, planValidatedSync: guarded(planValidatedSync), commitValidatedSync: guardedAsync(commitValidatedSync), assertValidPayload, hasPayloadValidator, exportInvalidLocalEnvelope, flush, getStorageStatus, retryFlush, validateEnvelope, hasVault, isUnlocked, getRevision, getPersistedRevision, getData, getEnvelope, createRecoveryEnvelope, createDeviceSettingsRecovery, getDataKey, create, unlockWithPassword, unlockWithKey, importEnvelope, importEnvelopeWithKey, restoreBackup, prepareRestorePreview, commitRestorePreview, cancelRestorePreview, reloadFromStorage, lock, reset, setData, changePassword, decryptRemote, adoptRemote, markSynced, getSyncMeta, setSyncMeta, updateSyncMeta, getDeviceId, captureDeletionHistory: guardedAsync(captureDeletionHistory), prepareSyncData: guardedAsync(prepareSyncData), reconcileRemoteData: guarded(reconcileRemoteData), mergeRemoteData: guarded(mergeRemoteData), reconcileRestoredBackup: guarded(reconcileRestoredBackup), getSyncDevices, deactivateSyncDevice: guardedAsync(deactivateSyncDevice), getDeviceSettings, setDeviceSettings, updateDeviceSettings, dispose, DuplicateVaultInstanceError };
 }

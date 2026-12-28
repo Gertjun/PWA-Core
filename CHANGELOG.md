@@ -1,5 +1,12 @@
 # Changelog – PWA-Core
 
+## 1.13.0 – niet uitgegeven
+
+- Synchroniseren kost minder tijd bij apps met `validatePayload` ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6), [ontwerp](docs/SYNC-VALIDATION-DESIGN.md)). Core controleert goedgekeurde gegevens die daarna niet meer kunnen wijzigen niet opnieuw. Een samenvoegende synchronisatie roept de validator vijf keer aan in plaats van twaalf keer. Gegevens van buiten en uitkomsten van app-code worden nog steeds volledig gecontroleerd.
+- Nieuw: `openRemoteForSync` en `SnapshotIntegrityError`. De bestaande functies blijven bestaan. Kluisformaat en schema blijven gelijk.
+- **Voor apps die `planValidatedSync` zelf aanroepen:** een wijziging in het teruggegeven plan heeft geen effect meer en een plan is één keer te gebruiken. Dat gold al voor apps met `reconcilePayload` en geldt nu voor elke app met `validatePayload`. De synchronisatie van Core zelf past het plan niet aan.
+- Apps zonder `validatePayload` houden het bestaande gedrag en krijgen geen versnelling.
+
 ## 1.12.3 – 28 december 2026
 
 Uitgegeven zonder proeven op iPhone, iPad, Safari en Windows ([D45](DECISIONS.md)). Kluisformaat en publieke functies blijven gelijk; apps hoeven hun eigen code niet aan te passen.

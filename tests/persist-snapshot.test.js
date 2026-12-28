@@ -87,26 +87,32 @@ test('vergrendelen tijdens opslaan bewaart de wijziging en opent de kluis niet',
   } finally { await v.dispose(); }
 });
 
-test('geweigerde controle bij opnieuw opslaan schrijft niets; daarna lukt opnieuw proberen', async () => {
-  const storage = memoryStorage();
-  let refuse = false;
-  const v = make(storage, 'persist-retry', (d) => !refuse && valid(d));
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    await v.create(pw, payload(1));
-    storage.fail = true;
-    await assert.rejects(v.setData(payload(2)));
-    storage.fail = false;
-    refuse = true;
-    await assert.rejects(v.retryFlush(), PayloadValidationError);
-    assert.equal(storage.writes.length, 1);
-    assert.ok(v.getPersistedRevision() < v.getRevision());
-    refuse = false;
-    await v.retryFlush();
-    assert.equal(v.getPersistedRevision(), v.getRevision());
-    assert.deepEqual(await amounts(storage.writes, v.getDataKey()), [1, 2]);
-  } finally { console.error = originalError; await v.dispose(); }
+// Since the approved-snapshot design, unchanged approved data is not checked again.
+// Data that Core cannot freeze completely (here a Date) keeps the repeated check.
+test('opnieuw opslaan controleert alleen gegevens opnieuw die niet bevroren konden worden', async () => {
+  for (const [name, extra, checkedAgain] of [['frozen', {}, false], ['date', { at: new Date(0) }, true]]) {
+    const storage = memoryStorage();
+    let refuse = false;
+    const v = make(storage, 'persist-retry-' + name, (d) => !refuse && valid(d));
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      await v.create(pw, { ...payload(1), ...extra });
+      storage.fail = true;
+      await assert.rejects(v.setData({ ...payload(2), ...extra }));
+      storage.fail = false;
+      refuse = true;
+      if (checkedAgain) {
+        await assert.rejects(v.retryFlush(), PayloadValidationError);
+        assert.equal(storage.writes.length, 1);
+        assert.ok(v.getPersistedRevision() < v.getRevision());
+        refuse = false;
+      }
+      await v.retryFlush();
+      assert.equal(v.getPersistedRevision(), v.getRevision());
+      assert.deepEqual(await amounts(storage.writes, v.getDataKey()), [1, 2]);
+    } finally { console.error = originalError; await v.dispose(); }
+  }
 });
 
 test('opslaan met validator maakt geen overbodige kopie van de gegevens', async () => {
@@ -121,6 +127,6 @@ test('opslaan met validator maakt geen overbodige kopie van de gegevens', async 
       return count;
     } finally { globalThis.structuredClone = original; await v.dispose(); }
   };
-  assert.equal(await copies('persist-copies', valid), 2); // The snapshot and the validator's own copy.
+  assert.equal(await copies('persist-copies', valid), 0); // Approved and frozen: safe to encrypt as it is.
   assert.equal(await copies('persist-copies-plain'), 1); // The snapshot stays required.
 });
