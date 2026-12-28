@@ -303,3 +303,12 @@ Bron: Geert, akkoord in het gesprek van 28 december 2026.
 2. "Films goed loopt" betekent: een geslaagde proef op iPhone, iPad en Windows. Die omvat back-up en herstel, offline herstart en synchronisatie met een testomgeving.
 
 De overige punten van D35 blijven gelden.
+
+### D43 – Nieuwe zinnen in de instructiesets (28 december 2026)
+Bron: Geert, akkoord in het gesprek van 28 december 2026, op de zinnen die uit D39 volgen ([Project-Tracker issue #11](https://github.com/Gertjun/Project-Tracker/issues/11)).
+
+1. In alle elf [instructiesets](docs/governance/project-instructions/README.md) staat voortaan: "PWA-Core is eigenaar van generieke contracten, applicaties van domein en lokale bewijsvoering. PWA-Template is alleen de startbasis voor nieuwe apps."
+2. In de acht appsets verwijst de regel over officiële releases alleen nog naar releases van PWA-Core.
+3. Alle elf sets verwijzen voor het ontwikkelregister en `PARALLEL-DEVELOPMENT.md` naar `main` van PWA-Core in plaats van de historische branch. Dit volgt uit D41.
+4. Voor deze zinnen vervangt dit besluit de normaanwijzing van 9 december 2026. De rest van die norm blijft ongewijzigd gelden op `6deafef6ffb1c30d7128018c91231f1fd9d675b1`.
+5. Geert vervangt de teksten zelf in de ChatGPT-projecten.
