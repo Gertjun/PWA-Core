@@ -5,6 +5,10 @@
 - **Gegevensverlies hersteld (sinds v1.1.0).** Een wachtwoordwijziging tijdens een lopende opslag, of na een mislukte opslag, kon nieuwe gegevens met oude overschrijven en toch als opgeslagen gelden. Core slaat nu altijd de nieuwste gegevens op.
 - Hersteld: een opslag die tijdens de wachtwoordwijziging begon, kon het oude wachtwoord terugzetten.
 - Vergrendelen of een back-up herstellen tijdens een wachtwoordwijziging breekt die wijziging nu af met een melding. Kluisformaat en publieke functies blijven gelijk.
+- Synchroniseren en opslaan van grote kluizen kost minder tijd ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6)). Apps hoeven niets aan te passen; kluisformaat, versleuteling en publieke functies blijven gelijk.
+- `bytesToB64` zet gegevens in blokken om. De uitkomst is teken voor teken gelijk.
+- Bij het opslaan vervalt één volledige kopie van de gegevens als de app `validatePayload` gebruikt. Zonder validator verandert er niets.
+- **Beperking.** De grootste testbibliotheek van Films synchroniseert in een lokale meting ongeveer 13% sneller. Het doel van 60 seconden is daarmee nog niet gehaald.
 
 ## 1.12.2 – 28 december 2026
 

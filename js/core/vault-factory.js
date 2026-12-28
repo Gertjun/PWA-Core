@@ -248,7 +248,10 @@ async function retryFlush() {
 
 /** Schrijft een volledige, geïsoleerde snapshot weg via de seriële wachtrij. */
 function persist({ reencrypt }) {
-  const snapData = structuredClone(checkedPayload(data));
+  // With a validator, checkedPayload already returns a private copy that nobody
+  // else holds. Without one it returns the live data, which must be copied.
+  const checked = checkedPayload(data);
+  const snapData = validatePayload ? checked : structuredClone(checked);
   const snapKey = dataKey;
   const snapEnvelope = structuredClone(envelope);
   const snapRev = revision;
