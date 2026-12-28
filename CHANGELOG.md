@@ -9,6 +9,7 @@
 - `bytesToB64` zet gegevens in blokken om. De uitkomst is teken voor teken gelijk.
 - Bij het opslaan vervalt één volledige kopie van de gegevens als de app `validatePayload` gebruikt. Zonder validator verandert er niets.
 - **Beperking.** De grootste testbibliotheek van Films synchroniseert in een lokale meting ongeveer 13% sneller. Het doel van 60 seconden is daarmee nog niet gehaald.
+- Hersteld: het opschonen van verwijderde records in een geneste lijst wijzigde de gegevens in het geheugen al vóór de controle. Bij een geweigerde wijziging, bijvoorbeeld bij het afmelden van een apparaat, waren die records dan toch weg. Ook werd een geslaagde opschoning soms niet opgeslagen. Kluisformaat en publieke functies blijven gelijk.
 
 ## 1.12.2 – 28 december 2026
 

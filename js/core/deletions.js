@@ -56,6 +56,9 @@ export function activeDevices(state) { return Object.entries(state?.devices || {
 export function allDevicesAcknowledged(state, key) {
   return activeDevices(state).every((id) => Number(state.devices[id].acknowledged?.[key]) >= Number(state.deletions?.[key]));
 }
+// Never writes into the records it receives: they may be the live vault data, and
+// the caller can still reject the outcome. Changed parts are copied, unchanged
+// parts keep their identity. Only the ledger itself (deletions) is updated.
 export function applyDeletionLedger(data) {
   const state = data?.[SYSTEM_KEY] || emptySyncState();
   const visit = (value, path = []) => {
@@ -75,17 +78,25 @@ export function applyDeletionLedger(data) {
           }
         }
       }
-      return value.filter((item) => {
+      const kept = value.filter((item) => {
         const key = item && typeof item.id === 'string' ? `${path.join('/') }:${item.id}` : '';
         if (item?.deleted === true && key && revived.has(key)) return false;
         if (item?.deleted === true && key && allDevicesAcknowledged(state, key)) return false;
         if (!item?.deleted && key && Object.hasOwn(state.deletions, key)) return false;
         return true;
       }).map((item) => visit(item, path));
+      return kept.length === value.length && kept.every((item, i) => item === value[i]) ? value : kept;
     }
     if (!value || typeof value !== 'object') return value;
-    for (const [key, child] of Object.entries(value)) if (key !== SYSTEM_KEY) value[key] = visit(child, [...path, key]);
-    return value;
+    let next = value;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === SYSTEM_KEY) continue;
+      const visited = visit(child, [...path, key]);
+      if (visited === child) continue;
+      if (next === value) next = { ...value };
+      next[key] = visited;
+    }
+    return next;
   };
   return visit(data);
 }
@@ -101,8 +112,8 @@ export function reconcileData(local, remote, appMerge = (a) => a) {
   const merged = appMerge(local || {}, remote || {}) || {};
   const state = mergeSyncStates(local?.[SYSTEM_KEY], remote?.[SYSTEM_KEY]);
   mergeDeletionHistory(state, local, remote, merged);
-  merged[SYSTEM_KEY] = state;
-  return applyDeletionLedger(merged);
+  // The app may return (parts of) its input, which can be the live vault data.
+  return applyDeletionLedger({ ...merged, [SYSTEM_KEY]: state });
 }
 export function reconcileBackup(backup, current) {
   const restored = structuredClone(backup || {});

@@ -42,7 +42,7 @@
     "js/core/biometric-factory.js": "37bb12303c302684a9321293d2755676a02066fcf569828586cbe1ae9a3eea3d",
     "js/core/biometric.js": "e6198102ac261cfb1455124d8782ad33fd0ca7de047b1ed9ee5af077ad0623a4",
     "js/core/crypto.js": "afa313220e64d14855a54cebe3c429dd4f1d61ca7e2d1c5dcf12093c2e8cadd1",
-    "js/core/deletions.js": "de8837db085ffb548fdfeadc7f0f192b14e362744fb7ce8cec4effc2193b08be",
+    "js/core/deletions.js": "bbb5abbb6cf38962d2ee3fa3592de601d603e622841cb3a0bd5ee67c93c45152",
     "js/core/device-pairing.js": "d3484a2b54b939133a6b8a84dc5492fc8a172dd1b9da9ca458c243b3b18aa199",
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
     "js/core/github.js": "970b1e0b1da88bd93c0ef3a4c3c2aea084403419271f4484a7ffba653e73ecb9",
