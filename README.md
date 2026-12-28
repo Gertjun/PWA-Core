@@ -22,6 +22,8 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
+- 28 december 2026 — Kandidaat v1.12.3 (niet uitgegeven) maakt synchroniseren van grote kluizen sneller met twee kleine wijzigingen ([changelog](CHANGELOG.md), [ROADMAP #36](ROADMAP.md)). Tests: 272/272 Node en 28 controlesommen, lokaal. De onafhankelijke beoordeling staat open en er zijn geen proeven op echte apparaten gedaan.
+
 - 28 december 2026 — [PR #97](https://github.com/Gertjun/PWA-Core/pull/97) staat op main. De [Core-controles](https://github.com/Gertjun/PWA-Core/actions/runs/52320019246) zijn geslaagd. Bij IndexedDB blijft een geplande synchronisatie behouden na een geweigerde wijziging of onder de [beschreven voorwaarden](CHANGELOG.md) na een bevestigde instelling via de app. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. De Chromium-proeven gebruiken nagebootst GitHub. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is gemerged en v1.12.2 is uitgegeven met akkoord van Geert ([D40](DECISIONS.md)); de [main-CI](https://github.com/Gertjun/PWA-Core/actions/runs/52326789553) en de [releaseworkflow](https://github.com/Gertjun/PWA-Core/actions/runs/52338178865) zijn geslaagd. De onafhankelijke eindbeoordeling is na de uitgave gedaan en vond geen technische blokkades. Geert aanvaardt voor deze uitgave het risico dat er geen proeven op iPhone, iPad en Windows zijn gedaan. Lopend werk per repo staat in het [ontwikkelregister](docs/governance/DEVELOPMENT-REGISTER.md).
 
 - Officiële v1.11.0, commit 373d9587cb36ff03c7bde0dd0182d989de860904, [release-CI 47343241855](https://github.com/Gertjun/PWA-Core/actions/runs/47343241855), 245/245 en 21 checksums. D30–D32 inbegrepen; Project Tracker pint 1.11.0, PT-D14 negatief groen.

@@ -1,5 +1,13 @@
 # Changelog – PWA-Core
 
+## 1.12.3 – niet uitgegeven
+
+Synchroniseren en opslaan van grote kluizen kost minder tijd ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6)). Apps hoeven niets aan te passen; kluisformaat, versleuteling en publieke functies blijven gelijk.
+
+- `bytesToB64` zet gegevens in blokken om. De uitkomst is teken voor teken gelijk.
+- Bij het opslaan vervalt één volledige kopie van de gegevens als de app `validatePayload` gebruikt. Zonder validator verandert er niets.
+- **Beperking.** De grootste testbibliotheek van Films synchroniseert in een lokale meting ongeveer 13% sneller. Het doel van 60 seconden is daarmee nog niet gehaald.
+
 ## 1.12.2 – 28 december 2026
 
 - [#96](https://github.com/Gertjun/PWA-Core/issues/96) — In de IndexedDB-schil wacht een geplande automatische synchronisatie tot de laatste bewerking klaar is. De planning blijft behouden na een geweigerde gegevenswijziging, ook als je tijdens het wachten van venster wisselt. Ook een bevestigde instelling via de app behoudt de planning als de opslag gezond is, automatische synchronisatie aan blijft en de bestemming gelijk blijft. Zonder eerdere planning start er geen synchronisatie.
