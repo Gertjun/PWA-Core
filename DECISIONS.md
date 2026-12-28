@@ -320,3 +320,15 @@ Bron: Geert, akkoord in het gesprek van 28 december 2026, op het voorstel uit [P
 2. Een project dat geen bericht kan sturen, volstaat met het issue.
 3. In de set voor Chemical-Engineering-Toolbox zijn alleen herhalingen geschrapt om onder 8000 tekens te blijven.
 4. Voor deze wijziging geldt hetzelfde als in D43: de rest van de norm van 9 december 2026 blijft ongewijzigd, en Geert vervangt de teksten zelf.
+
+### D45 – Merge en uitgave v1.12.3 (28 december 2026)
+Bron: Geert, zijn keuze "Mergen en uitgeven" op 28 december 2026, na de onafhankelijke beoordeling.
+
+1. Geert geeft akkoord op de merge van [PR #107](https://github.com/Gertjun/PWA-Core/pull/107), [PR #103](https://github.com/Gertjun/PWA-Core/pull/103) en [PR #105](https://github.com/Gertjun/PWA-Core/pull/105), in die volgorde, op de releasevoorbereiding en op de uitgave van v1.12.3. De drie PR's staan op main met `0009bbc35625310fc1fd48e6ea29f304c869819a`.
+2. De beoordeling is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. Uitkomst: GO op de drie PR's en VOORWAARDELIJK GO op de uitgave, zonder technische blokkades. De beoordeelde runtimebestanden (SHA-256):
+   - `js/core/crypto.js`: `afa313220e64d14855a54cebe3c429dd4f1d61ca7e2d1c5dcf12093c2e8cadd1`
+   - `js/core/vault-factory.js`: `88299b3ee399e7c02e71811fd0abe3e77cad7c2e2de0a232c91ff6d1b7cc7880`
+   - `js/core/deletions.js`: `bbb5abbb6cf38962d2ee3fa3592de601d603e622841cb3a0bd5ee67c93c45152`
+3. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor de uitgave van v1.12.3, ook voor de wachtwoordwijziging. D35 blijft gelden voor gebruik in een app.
+4. Twee oudere fouten uit de beoordeling blokkeren deze uitgave niet en staan op de roadmap (#39 en #40).
+5. Overname per app en onderhoudsuitgaven voor v1.6.0 en v1.8.0 vallen hier niet onder en vragen apart akkoord.
