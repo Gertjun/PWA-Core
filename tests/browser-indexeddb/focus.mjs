@@ -635,7 +635,7 @@ async function autoSyncProbe(kind,expected){
  }finally{await p.context.close();}
 }
 
-async function queuedFocus(kind,expected){
+async function queuedFocus(kind,expected,earlyReturn=false){
  const p=await editing('quick'),{page,remote}=p;
  try{
   await connect(p,true);
@@ -658,16 +658,17 @@ async function queuedFocus(kind,expected){
   },kind);
   await page.waitForFunction(()=>!!globalThis.releaseSlow);
   await leave(p);
+  if(earlyReturn)await back(p);
   await page.waitForTimeout(1300);
   assert.deepEqual([remote.gets,remote.puts],[0,0]);
   const results=await page.evaluate(()=>{releaseSlow();return globalThis.results;});
   const tail=kind==='unconfirmed'?['unconfirmed']:expected?[]:['fulfilled'];
   assert.deepEqual(results,['fulfilled','slow refusal',...tail]);
-  await back(p);
+  if(!earlyReturn)await back(p);
   if(kind!=='unconfirmed')await visible(page);
   if(expected)await until(p,()=>remote.puts>0,'upload after focus');
   await page.waitForTimeout(1500);
-  assert.equal(remote.puts,expected);
+  assert.equal(remote.puts,expected,`GET=${remote.gets} PUT=${remote.puts}`);
   if(!expected)assert.equal(remote.gets,0);
  }finally{await p.context.close();}
 }
@@ -681,6 +682,7 @@ const run=async(name,probe)=>{
 try{
  for(const kind of ['queued','planned','moved','disabled','unconfirmed']){
   await run('focus #96: '+kind,()=>queuedFocus(kind,['queued','planned'].includes(kind)?1:0));
+  if(kind!=='planned')await run('focus #96: early '+kind,()=>queuedFocus(kind,kind==='queued'?1:0,true));
  }
  for(const kind of ['control','invalid','throw','settings','queue','no timer','storage','lock','unconfirmed','disabled','moved owner','moved repo','moved branch','moved path']){
   const expected=['control','invalid','throw','settings','queue'].includes(kind)?1:0;
