@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** Laatste release [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2). De onafhankelijke eindbeoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D40](DECISIONS.md)).
+**Status:** v1.12.3 is goedgekeurd voor uitgave en herstelt gegevensverlies bij een wachtwoordwijziging. De nieuwste officiële uitgave staat op de [releasepagina](https://github.com/Gertjun/PWA-Core/releases/latest). De onafhankelijke beoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D45](DECISIONS.md)).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,9 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 28 december 2026 — Reparatie klaar voor beoordeling (kandidaat v1.12.3, niet uitgegeven): een wachtwoordwijziging tijdens het opslaan kan geen nieuwe gegevens meer met oude overschrijven ([ROADMAP #38](ROADMAP.md)). Er zijn geen proeven op echte apparaten gedaan.
-- 28 december 2026 — Kandidaat v1.12.3 (niet uitgegeven) maakt synchroniseren van grote kluizen sneller met twee kleine wijzigingen ([changelog](CHANGELOG.md), [ROADMAP #36](ROADMAP.md)). Tests: 272/272 Node en 28 controlesommen, lokaal. De onafhankelijke beoordeling staat open en er zijn geen proeven op echte apparaten gedaan.
-- 28 december 2026 — Reparatie klaar voor beoordeling (kandidaat v1.12.3, niet uitgegeven): het opschonen van verwijderde records wijzigt de gegevens in het geheugen niet meer vóór de controle ([ROADMAP #37](ROADMAP.md)). Er zijn geen proeven op echte apparaten gedaan.
+- 28 december 2026 — PR [#107](https://github.com/Gertjun/PWA-Core/pull/107), [#103](https://github.com/Gertjun/PWA-Core/pull/103) en [#105](https://github.com/Gertjun/PWA-Core/pull/105) staan op main en vormen samen v1.12.3 ([changelog](CHANGELOG.md)). De CI van elke PR is geslaagd ([107](https://github.com/Gertjun/PWA-Core/actions/runs/52363195748), [103](https://github.com/Gertjun/PWA-Core/actions/runs/52364523070), [105](https://github.com/Gertjun/PWA-Core/actions/runs/52365744316)), met op de laatste 292/292 Node-tests, 28 controlesommen, oude versies en zes browserproeven. De drie runtimebestanden zijn gelijk aan de beoordeelde versies. Niet getest op iPhone, iPad, Safari en Windows; Geert aanvaardt dat voor deze uitgave ([D45](DECISIONS.md)). Een app krijgt de reparatie pas met een eigen PR en apart akkoord.
 
 - 28 december 2026 — [PR #97](https://github.com/Gertjun/PWA-Core/pull/97) staat op main. De [Core-controles](https://github.com/Gertjun/PWA-Core/actions/runs/52320019246) zijn geslaagd. Bij IndexedDB blijft een geplande synchronisatie behouden na een geweigerde wijziging of onder de [beschreven voorwaarden](CHANGELOG.md) na een bevestigde instelling via de app. De eigen instellingenschermen van de schil wissen een geplande synchronisatie nog steeds. De Chromium-proeven gebruiken nagebootst GitHub. [PR #98](https://github.com/Gertjun/PWA-Core/pull/98) is gemerged en v1.12.2 is uitgegeven met akkoord van Geert ([D40](DECISIONS.md)); de [main-CI](https://github.com/Gertjun/PWA-Core/actions/runs/52326789553) en de [releaseworkflow](https://github.com/Gertjun/PWA-Core/actions/runs/52338178865) zijn geslaagd. De onafhankelijke eindbeoordeling is na de uitgave gedaan en vond geen technische blokkades. Geert aanvaardt voor deze uitgave het risico dat er geen proeven op iPhone, iPad en Windows zijn gedaan. Lopend werk per repo staat in het [ontwikkelregister](docs/governance/DEVELOPMENT-REGISTER.md).
 

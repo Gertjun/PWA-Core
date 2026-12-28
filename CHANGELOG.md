@@ -1,15 +1,16 @@
 # Changelog – PWA-Core
 
-## 1.12.3 – niet uitgegeven
+## 1.12.3 – 28 december 2026
 
-- **Gegevensverlies hersteld (sinds v1.1.0).** Een wachtwoordwijziging tijdens een lopende opslag, of na een mislukte opslag, kon nieuwe gegevens met oude overschrijven en toch als opgeslagen gelden. Core slaat nu altijd de nieuwste gegevens op.
+Uitgegeven zonder proeven op iPhone, iPad, Safari en Windows ([D45](DECISIONS.md)). Kluisformaat en publieke functies blijven gelijk; apps hoeven hun eigen code niet aan te passen.
+
+- **Gegevensverlies hersteld (sinds v1.1.0).** Een wachtwoordwijziging tijdens een lopende opslag, of na een mislukte opslag, kon nieuwe gegevens met oude overschrijven en toch als opgeslagen gelden. Core slaat nu altijd de nieuwste gegevens op ([PR #107](https://github.com/Gertjun/PWA-Core/pull/107)).
 - Hersteld: een opslag die tijdens de wachtwoordwijziging begon, kon het oude wachtwoord terugzetten.
-- Vergrendelen of een back-up herstellen tijdens een wachtwoordwijziging breekt die wijziging nu af met een melding. Kluisformaat en publieke functies blijven gelijk.
-- Synchroniseren en opslaan van grote kluizen kost minder tijd ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6)). Apps hoeven niets aan te passen; kluisformaat, versleuteling en publieke functies blijven gelijk.
-- `bytesToB64` zet gegevens in blokken om. De uitkomst is teken voor teken gelijk.
-- Bij het opslaan vervalt één volledige kopie van de gegevens als de app `validatePayload` gebruikt. Zonder validator verandert er niets.
+- Vergrendelen of een back-up herstellen tijdens een wachtwoordwijziging breekt die wijziging nu af met een melding. Voorheen kon de kluis na zo'n herstel onbruikbaar worden.
+- Hersteld: het opschonen van verwijderde records in een geneste lijst wijzigde de gegevens in het geheugen al vóór de controle. Bij een geweigerde wijziging, bijvoorbeeld bij het afmelden van een apparaat, waren die records dan toch weg. Ook werd een geslaagde opschoning soms niet opgeslagen ([PR #105](https://github.com/Gertjun/PWA-Core/pull/105)).
+- Synchroniseren en opslaan van grote kluizen kost minder tijd ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6), [PR #103](https://github.com/Gertjun/PWA-Core/pull/103)). `bytesToB64` zet gegevens in blokken om, met dezelfde uitkomst. Bij het opslaan vervalt één volledige kopie als de app `validatePayload` gebruikt.
 - **Beperking.** De grootste testbibliotheek van Films synchroniseert in een lokale meting ongeveer 13% sneller. Het doel van 60 seconden is daarmee nog niet gehaald.
-- Hersteld: het opschonen van verwijderde records in een geneste lijst wijzigde de gegevens in het geheugen al vóór de controle. Bij een geweigerde wijziging, bijvoorbeeld bij het afmelden van een apparaat, waren die records dan toch weg. Ook werd een geslaagde opschoning soms niet opgeslagen. Kluisformaat en publieke functies blijven gelijk.
+- **Bekende fouten, ook in eerdere versies.** Een mislukte wachtwoordwijziging kan later alsnog ingaan, en opslaan tijdens het wissen kan de kluis terugzetten ([ROADMAP #39 en #40](ROADMAP.md)).
 
 ## 1.12.2 – 28 december 2026
 
