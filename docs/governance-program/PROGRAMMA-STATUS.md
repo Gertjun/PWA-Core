@@ -254,7 +254,7 @@ Programma-oplevering formeel afgerond; overgang naar regulier beheer voorbereid,
 
 ## Definitieve normaanwijzing — 9 december 2026
 
-> Aanvulling 28 december 2026: voor de gewijzigde zinnen in de instructiesets geldt [D43](../../DECISIONS.md). De rest van deze aanwijzing blijft ongewijzigd.
+> Aanvulling 28 december 2026: voor de gewijzigde zinnen in de instructiesets gelden [D43 en D44](../../DECISIONS.md). De rest van deze aanwijzing blijft ongewijzigd.
 
 Opdrachtgever wijst expliciet de formeel geaccepteerde governance-inhoud op [commit 6deafef6ffb1c30d7128018c91231f1fd9d675b1](https://github.com/Gertjun/PWA-Core/commit/6deafef6ffb1c30d7128018c91231f1fd9d675b1), tree e088a617d583dc9827bd6c9fabbfe6715a0f07a3, repository Gertjun/PWA-Core, aan als definitieve centrale governancenorm voor het PWA-ecosysteem. Bron: opdrachtgeversverklaring in deze Governance-chat op 9 december 2026; ingangsdatum vanaf dat akkoord. Exacte commit/tree en actuele registratiebasis geverifieerd. De aanwijzing omvat centrale standaarden, ontwikkelprocedures, HTML/UX-richtlijnen, coördinatieafspraken en geaccepteerde projectinstructies, met behoud van alle bestaande lokale uitzonderingen en harde eisen.
 
