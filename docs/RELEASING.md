@@ -32,6 +32,8 @@ Voer de releasevoorbereiding via een featurebranch en PR uit:
 6. Laat CI slagen en merge de PR pas na review.
 
 ## Release publiceren
+**Onderhoudsbranch `release/1.6`:** lees hieronder `release/1.6` waar `main` staat. De workflow op deze branch geeft alleen 1.6.x uit en markeert die niet als nieuwste release.
+
 Na merge naar `main`:
 1. Open GitHub Actions in PWA-Core.
 2. Kies workflow **PWA-Core release** en start deze handmatig vanaf `main`.
