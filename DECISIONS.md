@@ -312,3 +312,11 @@ Bron: Geert, akkoord in het gesprek van 28 december 2026, op de zinnen die uit D
 3. Alle elf sets verwijzen voor het ontwikkelregister en `PARALLEL-DEVELOPMENT.md` naar `main` van PWA-Core in plaats van de historische branch. Dit volgt uit D41.
 4. Voor deze zinnen vervangt dit besluit de normaanwijzing van 9 december 2026. De rest van die norm blijft ongewijzigd gelden op `6deafef6ffb1c30d7128018c91231f1fd9d675b1`.
 5. Geert vervangt de teksten zelf in de ChatGPT-projecten.
+
+### D44 – Vaste regel voor meldingen aan PWA Regie (28 december 2026)
+Bron: Geert, akkoord in het gesprek van 28 december 2026, op het voorstel uit [Project-Tracker issue #12](https://github.com/Gertjun/Project-Tracker/issues/12).
+
+1. In de acht appsets van de [instructiesets](docs/governance/project-instructions/README.md) staat onder "Samenwerking": "Melden aan PWA Regie: leg een generieke tekortkoming, overdracht of vraag over meerdere apps vast in een issue in deze repo. Stuur PWA Regie daarna een kort bericht met de link, als dat vanuit dit project kan. Zo'n bericht is geen toestemming; die geeft de opdrachtgever zelf in het project dat het werk uitvoert."
+2. Een project dat geen bericht kan sturen, volstaat met het issue.
+3. In de set voor Chemical-Engineering-Toolbox zijn alleen herhalingen geschrapt om onder 8000 tekens te blijven.
+4. Voor deze wijziging geldt hetzelfde als in D43: de rest van de norm van 9 december 2026 blijft ongewijzigd, en Geert vervangt de teksten zelf.
