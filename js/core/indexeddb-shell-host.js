@@ -189,6 +189,7 @@ export function createIndexedVaultShellHost({root,startup,initialData,minPasswor
   function unconfirmedPolicyWrite(current,revision,active){
     if(session!==current||closing)return;
     cancelAutoSync();
+    if(parked)parked.autoSync=false;
     const status=current.getStorageStatus();
     // An ordinary rejected mutation with unchanged healthy revision in the
     // same active scope did not replace policy. Otherwise require fresh auth.
