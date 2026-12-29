@@ -1,7 +1,7 @@
 # Minder herhaalde kluiscontroles tijdens synchronisatie
 
-Status: **gebouwd als kandidaat 1.13.0, na akkoord van Geert op de bouw (28 december 2026). De bouw is nog niet onafhankelijk beoordeeld, niet gemerged en niet uitgegeven.** Paragraaf 1 tot en met 9 beschrijven het ontwerp van vóór de bouw; paragraaf 10 beschrijft wat er is gebouwd en gemeten.
-Beoordeling: [oordeel en zes voorwaarden](https://claude.ai/artifact/Hyk8mcniCtpbGNFwrzYwfp) op head `964d972e19adbc89f5cd6fe4694f3ad08d762a76`. De voorwaarden zijn hieronder verwerkt; deze aangepaste tekst is niet opnieuw beoordeeld.
+Status: **gebouwd en gemerged met [PR #113](https://github.com/Gertjun/PWA-Core/pull/113), onderdeel van v1.13.0 ([D48](../DECISIONS.md)).** De [onafhankelijke beoordeling van de bouw](https://claude.ai/artifact/Q64LJ6CudjAMYXW6H2PhAr) gaf GO voor de merge en voorwaardelijk GO voor de uitgave. Paragraaf 1 tot en met 9 beschrijven het ontwerp van vóór de bouw; paragraaf 10 beschrijft wat er is gebouwd en gemeten.
+Beoordeling van het ontwerp: [oordeel en zes voorwaarden](https://claude.ai/artifact/Hyk8mcniCtpbGNFwrzYwfp) op head `964d972e19adbc89f5cd6fe4694f3ad08d762a76`. De voorwaarden zijn hieronder verwerkt; deze aangepaste tekst is niet opnieuw beoordeeld.
 Datum: 28 december 2026.
 Basis: PWA-Core `main` op `f6e2969d2182490f846e484e3f7793233b368b7d`; de runtime is gelijk aan v1.12.2.
 Aanleiding: verbetering 3 uit [Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6). Geert koos op 28 december 2026 om verbetering 1 en 2 te bouwen en verbetering 3 alleen te ontwerpen.
