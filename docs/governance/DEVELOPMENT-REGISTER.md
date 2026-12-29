@@ -6,7 +6,7 @@ Het register is een coördinatie-index, geen tweede takenlijst en geen vrijgave.
 
 ## Actuele stand — 29 december 2026
 
-Gepeild op GitHub op 28 december 2026, rond 23:05 (Nederlandse tijd), voor PWA-Core, PWA-Template, Project-Tracker en Films-Series-Backlog. De zes andere apps zijn alleen gepeild op hun pin, open PR's en de wachtwoordreparatie. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Op 29 december rond 08:30 zijn alleen de open PR's in alle tien repo's, de laatste Template-release en de tabel "Reserveringen en lopend werk" opnieuw gepeild. Rond 08:50 zijn de uitgave van Core v1.13.0 en de open PR's van PWA-Core gepeild, en rond 10:30 de open PR's, de ontwikkelbranch en de prestatiemeting van Films. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
+Gepeild op GitHub op 29 december 2026, rond 11:35 (Nederlandse tijd): `main`, open PR's en issues in alle tien repo's, en van Films en Project-Tracker ook de ontwikkelbranch, pin en CI. De wachtwoordreparatie in de zes andere apps is gepeild op 28 december. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
 
 ### Officiële Core
 
@@ -15,10 +15,10 @@ Alle vijf de releases hieronder zijn volgens GitHub immutable. Voor v1.12.3 zijn
 | Release | Voor | Commit | Manifest (SHA-256) |
 |---|---|---|---|
 | [v1.13.0](https://github.com/Gertjun/PWA-Core/releases/tag/v1.13.0), laatste | nieuwe integraties | `f43e8dd2a3f9df7f39903bddf8de02995612f4ff` | `3544ff6b9286156756e6db704b7e2b1f4be56fb9ce6696256be90acb4c61fa46` |
-| [v1.12.3](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.3), vorige | in gebruik als pin in PWA-Template | `db352379669b480d168285e5e0c8712fa5aa0877` | `baea724041a25f70210c8a6b49e7cb75d1218349b455f47ef7f043c8a21877d5` |
+| [v1.12.3](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.3), vorige | in gebruik als pin in PWA-Template en Project-Tracker | `db352379669b480d168285e5e0c8712fa5aa0877` | `baea724041a25f70210c8a6b49e7cb75d1218349b455f47ef7f043c8a21877d5` |
 | [v1.8.1](https://github.com/Gertjun/PWA-Core/releases/tag/v1.8.1), onderhoud | Chemical-Engineering-Toolbox | `a32877d4563116f61779fd02aac7e1b6ad1f16b3` | `7c509f8623c897dc2bc3d58d7f4bf2ea01403aed8520feaf3a2dd655111b3775` |
 | [v1.6.1](https://github.com/Gertjun/PWA-Core/releases/tag/v1.6.1), onderhoud | apps op v1.6.0 | `2ad6c6db9eb578568f93f2795d79b3550a94b18a` | `efc99990a697783019d5c60b3f95ccdb4c6195bd44aa7a7b0b4c663336aa5d22` |
-| [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2), ouder | in gebruik als pin in Project-Tracker | `a042ccbef1d56e5b052be510b8bfed921a999d33` | `d2448556ea37f7d53bb352f9fd7b4da8cd310b6821a099533e487ba9f46cfd9b` |
+| [v1.12.2](https://github.com/Gertjun/PWA-Core/releases/tag/v1.12.2), ouder | niet meer in gebruik als pin op de gepeilde branches | `a042ccbef1d56e5b052be510b8bfed921a999d33` | `d2448556ea37f7d53bb352f9fd7b4da8cd310b6821a099533e487ba9f46cfd9b` |
 
 **Wachtwoordfout.** Alle releases van v1.1.0 tot en met v1.12.2, behalve v1.6.1 en v1.8.1, kunnen gegevens verliezen als er een opslag loopt tijdens een wachtwoordwijziging. De reparatie zit in v1.13.0, v1.12.3, v1.8.1 en v1.6.1. Geert gaf akkoord op de uitgave van v1.12.3 ([D45](../../DECISIONS.md)), zonder proeven op iPhone, iPad, Safari en Windows. D35 blijft gelden voor gebruik in een app.
 
@@ -26,7 +26,7 @@ Alle vijf de releases hieronder zijn volgens GitHub immutable. Voor v1.12.3 zijn
 |---|---|---|---|
 | PWA-Template | v1.12.3 | geen aparte ontwikkelbranch | overgenomen met [PR #9](https://github.com/Gertjun/PWA-Template/pull/9) |
 | Films-Series-Backlog | v1.6.0 | v1.13.0 (`feature/phase-0-design`) | geen; overgenomen in [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) |
-| Project-Tracker | v1.6.0 | v1.12.2 (`feature/phase-0-design`) | v1.12.3 in [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) |
+| Project-Tracker | v1.6.0 | v1.12.3 (`feature/phase-0-design`) | geen; overgenomen in [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) |
 | Chemical-Engineering-Toolbox | v1.8.1 | v1.8.0 (PR #3 en #4) | geen; overgenomen in [PR #5](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/5) |
 | Cryptotracker | v1.6.1 | geen | geen; overgenomen in [PR #115](https://github.com/Gertjun/Cryptotracker/pull/115) |
 | Energieverbruik | v1.6.1 | geen | geen; overgenomen in [PR #27](https://github.com/Gertjun/Energieverbruik/pull/27) |
@@ -40,11 +40,9 @@ PWA-Template [v1.7.1](https://github.com/Gertjun/PWA-Template/releases/tag/v1.7.
 
 | ID | Branch en PR | Schrijver en gereserveerd gebied | Status | Volgende poort |
 |---|---|---|---|---|
-| G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 46 | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
-| A-FILMS | Films-Series-Backlog, [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14) (0.46.0), head `4f7f852cbb38c4e514745a4d052ba849fbce3136` | Project Films: pagina Terugblik. De overname van Core v1.13.0 ([PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13), 0.45.1) is op 29 december gemerged in `feature/phase-0-design` als `bc910ca00077392640effde1616418ab541b7b40`; volgens het project Films had de beoordeling geen bevindingen | Concept-PR, hier niet nagelopen | volgens de PR en het project Films |
-| A-PT | Project-Tracker, [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17), head `9fcdee2df59c383ae85bc91031e20399fbb641e4` | Project Tracker: overname van Core v1.12.3 en PT-D23 | PR open, CI groen | onafhankelijke beoordeling, daarna akkoord van Geert op de merge |
+| G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 46 | VRIJGEGEVEN zodra PR #115 is gemerged | geen; Geert gaf akkoord op de merge |
 
-De reserveringen G-HANDOVER ([PR #114](https://github.com/Gertjun/PWA-Core/pull/114)), C-PERF verbetering 3 ([PR #113](https://github.com/Gertjun/PWA-Core/pull/113) en [PR #116](https://github.com/Gertjun/PWA-Core/pull/116), uitgegeven als v1.13.0), G-COORD ([PR #112](https://github.com/Gertjun/PWA-Core/pull/112)), A-TEMPLATE ([PR #9](https://github.com/Gertjun/PWA-Template/pull/9), uitgegeven als v1.7.1), C-PERF ontwerp ([PR #104](https://github.com/Gertjun/PWA-Core/pull/104)), C-ONDERHOUD ([PR #110](https://github.com/Gertjun/PWA-Core/pull/110)), C-PERF verbetering 1 en 2 ([PR #103](https://github.com/Gertjun/PWA-Core/pull/103)), C-LEDGER ([PR #105](https://github.com/Gertjun/PWA-Core/pull/105)), de wachtwoordreparatie ([PR #107](https://github.com/Gertjun/PWA-Core/pull/107)) en de onderhoudsuitgaven ([PR #108](https://github.com/Gertjun/PWA-Core/pull/108) en [PR #109](https://github.com/Gertjun/PWA-Core/pull/109)) zijn VRIJGEGEVEN: gemerged, en de runtimewijzigingen zijn uitgegeven.
+Volgens de peiling zijn er geen andere lopende taken. De reserveringen A-FILMS ([PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) en [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14)), A-PT ([PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) en [PR #18](https://github.com/Gertjun/Project-Tracker/pull/18)), G-HANDOVER ([PR #114](https://github.com/Gertjun/PWA-Core/pull/114)), C-PERF verbetering 3 ([PR #113](https://github.com/Gertjun/PWA-Core/pull/113) en [PR #116](https://github.com/Gertjun/PWA-Core/pull/116), uitgegeven als v1.13.0), G-COORD ([PR #112](https://github.com/Gertjun/PWA-Core/pull/112)), A-TEMPLATE ([PR #9](https://github.com/Gertjun/PWA-Template/pull/9), uitgegeven als v1.7.1), C-PERF ontwerp ([PR #104](https://github.com/Gertjun/PWA-Core/pull/104)), C-ONDERHOUD ([PR #110](https://github.com/Gertjun/PWA-Core/pull/110)), C-PERF verbetering 1 en 2 ([PR #103](https://github.com/Gertjun/PWA-Core/pull/103)), C-LEDGER ([PR #105](https://github.com/Gertjun/PWA-Core/pull/105)), de wachtwoordreparatie ([PR #107](https://github.com/Gertjun/PWA-Core/pull/107)) en de onderhoudsuitgaven ([PR #108](https://github.com/Gertjun/PWA-Core/pull/108) en [PR #109](https://github.com/Gertjun/PWA-Core/pull/109)) zijn VRIJGEGEVEN: gemerged, en de runtimewijzigingen van Core en Template zijn uitgegeven. De wijzigingen van Films en Project-Tracker staan alleen op hun ontwikkelbranch.
 
 De wachtwoordreparatie is op 28 december met akkoord van Geert gemerged en gepubliceerd in alle zes de apps. Die reserveringen zijn VRIJGEGEVEN. De CI op `main` is in alle zes geslaagd. Er is geen bewijs per apparaat vastgelegd voor iPhone, iPad of Windows.
 
@@ -59,7 +57,21 @@ De wachtwoordreparatie is op 28 december met akkoord van Geert gemerged en gepub
 
 In Chemical-Engineering-Toolbox staan de concept-PR's [#3](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3) (fase 9) en [#4](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4) (fase 10) nog op Core v1.8.0. Zij moeten de reparatie van `main` nog overnemen.
 
-Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`bc910ca00077392640effde1616418ab541b7b40`) en in Project-Tracker (`13a5c4a475769d1f5648c0887938d974d027fdd1`) geen actuele schrijver aangetroffen. Wie daar wil schrijven, reserveert eerst.
+Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`6262bdff9580c2aa5b48349080587aadf4902ebe`) en in Project-Tracker (`64c91ba70cd8a103f8ca24975f31f5f73230a9ab`) geen actuele schrijver aangetroffen. Wie daar wil schrijven, reserveert eerst.
+
+### Klaar om op te pakken
+
+Dit is geen vrijgave. Geert wijst een taak aan; daarna geldt [HANDOVER](HANDOVER.md). Merge, uitgave, publicatie en ingebruikname vragen altijd apart akkoord.
+
+| Volgorde | Taak | Beginpunt | Nog nodig van Geert |
+|---|---|---|---|
+| 1 | Project-Tracker, WP2.5 stap 3: synchronisatie. Onder meer een uitweg en vaste test voor een gekopieerd apparaat, en nagaan of ROADMAP 39 en 40 van Core optreden bij opslag in IndexedDB. Zie de [voortgang](https://github.com/Gertjun/Project-Tracker/blob/feature/phase-0-design/docs/phase-2/PROGRESS.md) | `feature/phase-0-design` op `64c91ba70cd8a103f8ca24975f31f5f73230a9ab`; er is nog geen PR | een startsein. Geert vroeg Claude om niet aan stap 3 te beginnen |
+| 2 | Films: test op iPhone, iPad en Windows met de [testlijst](https://github.com/Gertjun/Films-Series-Backlog/blob/feature/phase-0-design/docs/phase-8/device-test-checklist.md). Die lijst is geschreven voor 0.41.2; de nieuwe schermen staan er nog niet in | 0.46.0 op `6262bdff9580c2aa5b48349080587aadf4902ebe` | de test zelf uitvoeren |
+| 3 | Films: de zeven scenario's die onder D18 nog beoordeling vragen, daarna [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) en WP8.3 afronden | dezelfde commit; volledige D18-meting op 0.45.1 in [run 52486352853](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52486352853) | akkoord op de uitkomst |
+| 4 | PWA-Core: ontwerp voor ROADMAP 43 (uploads zonder nieuws), daarna 44 en 45. Moet klaar zijn vóór schema 2 in Project-Tracker | `main` van PWA-Core, release v1.13.0 | akkoord om te beginnen, en later op de bouw |
+| 5 | Chemical-Engineering-Toolbox: de reparatie van `main` overnemen in de concept-PR's #3 en #4 | de alinea over deze app hierboven | aanwijzing van de taak |
+
+Daarnaast staan er zeven automatische PR's van Dependabot open: drie in Cryptotracker en één in vaste-lasten, Energieverbruik, Games-Backlog en MW4-CAMO. Die zijn niet beoordeeld.
 
 ### Stilstaand of open, zonder actieve schrijver
 
@@ -99,10 +111,10 @@ Nog open: de grote synchronisatie gebruikt volgens de PR in de test tot 4,0 GB g
 
 ### Lokale stand volgens de apps
 
-Peiling van 28 december. Voor nieuwere PR's van Films en Project-Tracker geldt de tabel "Reserveringen en lopend werk".
+Peiling van 29 december.
 
-- **Films:** v0.45.1 op de ontwikkelbranch, na [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) (stand van 29 december). De CI van die PR is geslaagd, ook de prestatiejob. WP8.3 en fase 5 staan open. De testlijst voor iPhone, iPad en Windows is nog niet uitgevoerd. `main` is niet gewijzigd en de app is nog niet in gebruik genomen.
-- **Project-Tracker:** v0.2.1 op de ontwikkelbranch, na onder andere [PR #13](https://github.com/Gertjun/Project-Tracker/pull/13), [PR #14](https://github.com/Gertjun/Project-Tracker/pull/14) en [PR #15](https://github.com/Gertjun/Project-Tracker/pull/15) (acceptatie WP2.2), met [groene CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52391628250). Volgens de eigen README zijn 17 van de 54 werkpakketten formeel geaccepteerd (31%). In fase 2 staan WP2.5 en WP2.6 open. Nog niet geschikt voor eigen gegevens.
+- **Films:** v0.46.0 op de ontwikkelbranch, na [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14) (Terugblik), met Core v1.13.0. De [CI](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52494499642) is geslaagd, ook de prestatiejob. WP8.3 en fase 5 staan open. De [testsite](https://gertjun.github.io/Films-Series-Backlog-Test/) toont in de map kandidaat versie 0.46.0. Geert gaf op 28 december akkoord zonder de testlijst uit te voeren; alle stappen staan nog op niet gedaan. `main` is niet gewijzigd en de app is nog niet in gebruik genomen.
+- **Project-Tracker:** v0.2.3 op de ontwikkelbranch, met Core v1.12.3, na [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) en [PR #18](https://github.com/Gertjun/Project-Tracker/pull/18) (WP2.5 stap 1 en 2). De [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52499270867) is geslaagd. Volgens de eigen README zijn 17 van de 54 werkpakketten formeel geaccepteerd (31%). WP2.5 (stap 3 en 4) en WP2.6 staan open. Schema 1 blijft actief. Nog niet geschikt voor eigen gegevens.
 
 ### Beperkt gepeild
 
