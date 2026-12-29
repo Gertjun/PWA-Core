@@ -345,3 +345,13 @@ Bron: Geert koos op 28 december 2026 "Voorbereiden" voor de wachtwoordreparatie 
 5. De beoordeling is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor deze twee uitgaven.
 6. Geert heeft de ruleset `Protect main branch` uitgebreid met precies `release/1.6` en `release/1.8`.
 7. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.
+
+### D47 – Overdracht tussen Claude en ChatGPT (29 december 2026)
+Bron: Geert vroeg op 29 december 2026 hoe hij in ChatGPT verder kan als Claude de gebruikslimiet bereikt, en koos voor één centrale werkwijze voor alle repo's. Dit besluit geldt vanaf de merge.
+
+1. De werkwijze en de startzinnen staan in [HANDOVER.md](docs/governance/HANDOVER.md). Ze gelden voor PWA-Core, PWA-Template en de acht apps.
+2. De stand van een taak staat in het blok "Overdracht" van de PR. Het ontwikkelregister blijft het overzicht; er komt geen tweede register.
+3. Wie een taak overneemt, plaatst eerst een melding op de oude PR en werkt daarna op een eigen branch met een eigen PR.
+4. **Reden:** Claude kan na een limiet vanzelf doorgaan. Met een eigen branch kan de een het werk van de ander niet overschrijven. De keerzijde is dat er tijdelijk twee PR's voor één taak open staan.
+5. `AGENTS.md` in PWA-Core verwijst naar `CLAUDE.md`, zodat Codex dezelfde grenzen leest.
+6. De instructiesets voor ChatGPT, de aangewezen norm en de bevoegdheden blijven gelijk.
