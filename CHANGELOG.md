@@ -1,11 +1,16 @@
 # Changelog – PWA-Core
 
-## 1.13.0 – niet uitgegeven
+## 1.13.0 – 29 december 2026
 
-- Synchroniseren kost minder tijd bij apps met `validatePayload` ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6), [ontwerp](docs/SYNC-VALIDATION-DESIGN.md)). Core controleert goedgekeurde gegevens die daarna niet meer kunnen wijzigen niet opnieuw. Een samenvoegende synchronisatie roept de validator vijf keer aan in plaats van twaalf keer. Gegevens van buiten en uitkomsten van app-code worden nog steeds volledig gecontroleerd.
+Uitgegeven zonder proeven op iPhone, iPad, Safari en Windows ([D48](DECISIONS.md)).
+
+- Synchroniseren kost minder tijd bij apps met `validatePayload` ([Films issue 6](https://github.com/Gertjun/Films-Series-Backlog/issues/6), [ontwerp](docs/SYNC-VALIDATION-DESIGN.md), [PR #113](https://github.com/Gertjun/PWA-Core/pull/113)). Core controleert goedgekeurde gegevens die daarna niet meer kunnen wijzigen niet opnieuw. Een samenvoegende synchronisatie roept de validator vijf keer aan in plaats van twaalf keer. Gegevens van buiten en uitkomsten van app-code worden nog steeds volledig gecontroleerd.
 - Nieuw: `openRemoteForSync` en `SnapshotIntegrityError`. De bestaande functies blijven bestaan. Kluisformaat en schema blijven gelijk.
 - **Voor apps die `planValidatedSync` zelf aanroepen:** een wijziging in het teruggegeven plan heeft geen effect meer en een plan is één keer te gebruiken. Dat gold al voor apps met `reconcilePayload` en geldt nu voor elke app met `validatePayload`. De synchronisatie van Core zelf past het plan niet aan.
+- **Vóór overname:** ga per app na dat `validatePayload` voor dezelfde gegevens altijd hetzelfde antwoord geeft ([contract](docs/CONTRACTS.md)).
 - Apps zonder `validatePayload` houden het bestaande gedrag en krijgen geen versnelling.
+- **Beperking.** De grootste testbibliotheek van Films synchroniseert in lokale metingen ongeveer 46% sneller dan met v1.12.3. Dat het doel van 60 seconden in CI wordt gehaald, is niet bewezen.
+- **Bekende fouten, ook in eerdere versies.** Zie [ROADMAP #39 tot en met #42](ROADMAP.md).
 
 ## 1.12.3 – 28 december 2026
 

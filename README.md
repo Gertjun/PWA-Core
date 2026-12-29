@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** v1.12.3 is goedgekeurd voor uitgave en herstelt gegevensverlies bij een wachtwoordwijziging. De nieuwste officiële uitgave staat op de [releasepagina](https://github.com/Gertjun/PWA-Core/releases/latest). De onafhankelijke beoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D45](DECISIONS.md)).
+**Status:** v1.13.0 is goedgekeurd voor uitgave en maakt synchroniseren van grote kluizen sneller. De nieuwste officiële uitgave staat op de [releasepagina](https://github.com/Gertjun/PWA-Core/releases/latest). De onafhankelijke beoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D48](DECISIONS.md)).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,7 +22,7 @@ Werkafspraken voor Claude en andere tools: [`CLAUDE.md`](CLAUDE.md). Verdergaan 
 
 ## Stand
 
-- 28 december 2026 — kandidaat 1.13.0 (niet uitgegeven): minder herhaalde kluiscontroles tijdens synchronisatie, op branch `claude/project-thread-ssefw9`. De grote testset van Films synchroniseert lokaal in 43,3 in plaats van 80,4 seconden; het doel van 60 seconden in CI is nog niet bewezen. Tests lokaal: 337/337 Node, 28 controlesommen, oude versies en zes browserproeven in Chromium. Niet getest op iPhone, iPad, Safari en Windows. Onafhankelijke beoordeling, merge en uitgave volgen apart. [Ontwerp en metingen](docs/SYNC-VALIDATION-DESIGN.md).
+- 29 december 2026 — [PR #113](https://github.com/Gertjun/PWA-Core/pull/113) staat op main en vormt v1.13.0: minder herhaalde kluiscontroles tijdens synchronisatie ([changelog](CHANGELOG.md), [ontwerp en metingen](docs/SYNC-VALIDATION-DESIGN.md)). De grote testset van Films synchroniseert lokaal in 43,3 in plaats van 80,4 seconden; het doel van 60 seconden in CI is niet bewezen. De [main-CI](https://github.com/Gertjun/PWA-Core/actions/runs/52472726566) is geslaagd, met 337/337 Node-tests, 28 controlesommen, oude versies en zes browserproeven. De [onafhankelijke beoordeling](https://claude.ai/artifact/Q64LJ6CudjAMYXW6H2PhAr) gaf GO voor de merge en voorwaardelijk GO voor de uitgave. Niet getest op iPhone, iPad, Safari en Windows; Geert aanvaardt dat voor deze uitgave ([D48](DECISIONS.md)). Een app krijgt de versnelling pas met een eigen PR en apart akkoord.
 
 - 28 december 2026 — PR [#107](https://github.com/Gertjun/PWA-Core/pull/107), [#103](https://github.com/Gertjun/PWA-Core/pull/103) en [#105](https://github.com/Gertjun/PWA-Core/pull/105) staan op main en vormen samen v1.12.3 ([changelog](CHANGELOG.md)). De CI van elke PR is geslaagd ([107](https://github.com/Gertjun/PWA-Core/actions/runs/52363195748), [103](https://github.com/Gertjun/PWA-Core/actions/runs/52364523070), [105](https://github.com/Gertjun/PWA-Core/actions/runs/52365744316)), met op de laatste 292/292 Node-tests, 28 controlesommen, oude versies en zes browserproeven. De drie runtimebestanden zijn gelijk aan de beoordeelde versies. Niet getest op iPhone, iPad, Safari en Windows; Geert aanvaardt dat voor deze uitgave ([D45](DECISIONS.md)). Een app krijgt de reparatie pas met een eigen PR en apart akkoord.
 
