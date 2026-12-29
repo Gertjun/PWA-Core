@@ -6,7 +6,7 @@ Het register is een coördinatie-index, geen tweede takenlijst en geen vrijgave.
 
 ## Actuele stand — 29 december 2026
 
-Gepeild op GitHub op 28 december 2026, rond 23:05 (Nederlandse tijd), voor PWA-Core, PWA-Template, Project-Tracker en Films-Series-Backlog. De zes andere apps zijn alleen gepeild op hun pin, open PR's en de wachtwoordreparatie. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Op 29 december rond 08:30 zijn alleen de open PR's in alle tien repo's, de laatste Template-release en de tabel "Reserveringen en lopend werk" opnieuw gepeild. Rond 08:50 zijn de uitgave van Core v1.13.0 en de open PR's van PWA-Core gepeild. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
+Gepeild op GitHub op 28 december 2026, rond 23:05 (Nederlandse tijd), voor PWA-Core, PWA-Template, Project-Tracker en Films-Series-Backlog. De zes andere apps zijn alleen gepeild op hun pin, open PR's en de wachtwoordreparatie. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Op 29 december rond 08:30 zijn alleen de open PR's in alle tien repo's, de laatste Template-release en de tabel "Reserveringen en lopend werk" opnieuw gepeild. Rond 08:50 zijn de uitgave van Core v1.13.0 en de open PR's van PWA-Core gepeild, en rond 10:20 de open PR's en de prestatiemeting van Films. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
 
 ### Officiële Core
 
@@ -25,7 +25,7 @@ Alle vijf de releases hieronder zijn volgens GitHub immutable. Voor v1.12.3 zijn
 | Repo | Pin op `main` | Pin op de ontwikkelbranch | Kandidaat |
 |---|---|---|---|
 | PWA-Template | v1.12.3 | geen aparte ontwikkelbranch | overgenomen met [PR #9](https://github.com/Gertjun/PWA-Template/pull/9) |
-| Films-Series-Backlog | v1.6.0 | v1.12.2 (`feature/phase-0-design`) | geen; overname van v1.12.3 of nieuwer is nog niet gestart |
+| Films-Series-Backlog | v1.6.0 | v1.12.2 (`feature/phase-0-design`) | v1.13.0 in concept [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) |
 | Project-Tracker | v1.6.0 | v1.12.2 (`feature/phase-0-design`) | v1.12.3 in [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) |
 | Chemical-Engineering-Toolbox | v1.8.1 | v1.8.0 (PR #3 en #4) | geen; overgenomen in [PR #5](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/5) |
 | Cryptotracker | v1.6.1 | geen | geen; overgenomen in [PR #115](https://github.com/Gertjun/Cryptotracker/pull/115) |
@@ -41,7 +41,7 @@ PWA-Template [v1.7.1](https://github.com/Gertjun/PWA-Template/releases/tag/v1.7.
 | ID | Branch en PR | Schrijver en gereserveerd gebied | Status | Volgende poort |
 |---|---|---|---|---|
 | G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 45 | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
-| A-FILMS | Films-Series-Backlog, [PR #12](https://github.com/Gertjun/Films-Series-Backlog/pull/12) (0.45.0), head `818e2519ac17a8ac4b00775cea31a2ab66cff206` | Project Films: pagina van een film of serie. PR #10 en #11 zijn gemerged | Concept-PR. De gewone tests zijn groen, de prestatiejob is rood. De PR noemt de grote synchronisatie als bekend probleem; de oorzaak van deze run is hier niet onderzocht | volgens de PR en het project Films |
+| A-FILMS | Films-Series-Backlog, [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) (0.45.1), head `bc3351a17614c6b6ae6c2826f4730e87588558f0`, en [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14) (0.46.0), head `4f7f852cbb38c4e514745a4d052ba849fbce3136` | Project Films: overname van Core v1.13.0 (#13) en de pagina Terugblik (#14). PR #12 is gemerged als `183ebc7fe221ebccff07baa8047506da854f4231` | Beide concept. CI van #13 groen, ook de prestatiejob. #14 is hier niet nagelopen | onafhankelijke beoordeling van #13, daarna akkoord van Geert op de merge. Beide PR's raken dezelfde versieregels |
 | A-PT | Project-Tracker, [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17), head `9fcdee2df59c383ae85bc91031e20399fbb641e4` | Project Tracker: overname van Core v1.12.3 en PT-D23 | PR open, CI groen | onafhankelijke beoordeling, daarna akkoord van Geert op de merge |
 
 De reserveringen G-HANDOVER ([PR #114](https://github.com/Gertjun/PWA-Core/pull/114)), C-PERF verbetering 3 ([PR #113](https://github.com/Gertjun/PWA-Core/pull/113) en [PR #116](https://github.com/Gertjun/PWA-Core/pull/116), uitgegeven als v1.13.0), G-COORD ([PR #112](https://github.com/Gertjun/PWA-Core/pull/112)), A-TEMPLATE ([PR #9](https://github.com/Gertjun/PWA-Template/pull/9), uitgegeven als v1.7.1), C-PERF ontwerp ([PR #104](https://github.com/Gertjun/PWA-Core/pull/104)), C-ONDERHOUD ([PR #110](https://github.com/Gertjun/PWA-Core/pull/110)), C-PERF verbetering 1 en 2 ([PR #103](https://github.com/Gertjun/PWA-Core/pull/103)), C-LEDGER ([PR #105](https://github.com/Gertjun/PWA-Core/pull/105)), de wachtwoordreparatie ([PR #107](https://github.com/Gertjun/PWA-Core/pull/107)) en de onderhoudsuitgaven ([PR #108](https://github.com/Gertjun/PWA-Core/pull/108) en [PR #109](https://github.com/Gertjun/PWA-Core/pull/109)) zijn VRIJGEGEVEN: gemerged, en de runtimewijzigingen zijn uitgegeven.
@@ -77,7 +77,7 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`28e4f2b54ec9bbf62
 
 ### Open generieke tekortkoming: grote synchronisatie (C-PERF)
 
-**Status: uitgegeven in Core, nog niet bewezen in Films.** Verbetering 1 en 2 zijn uitgegeven in v1.12.3 en verbetering 3 in v1.13.0. Overname en meting in Films zijn nog niet gestart en vragen apart akkoord. Gemeld door Films in [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) op 28 december.
+**Status: uitgegeven in Core; doel gehaald in de CI van Films, nog niet overgenomen.** Verbetering 1 en 2 zijn uitgegeven in v1.12.3 en verbetering 3 in v1.13.0. De overname in Films staat als concept in [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13); de merge vraagt apart akkoord. Gemeld door Films in [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) op 28 december.
 
 | Veld | Inhoud |
 |---|---|
@@ -87,9 +87,11 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`28e4f2b54ec9bbf62
 | Alternatieven | Alleen Films versnellen, meer geheugen of multipart lost het rekenwerk volgens de melding niet op. De grens verhogen versoepelt D18 en vraagt een besluit van Geert. Een lokale Core-fork is niet toegestaan. Niets doen houdt WP8.3 open |
 | Compatibiliteit en veiligheid | Kluisformaat, versleuteling, schema en publieke API blijven gelijk. (1) moet teken voor teken dezelfde uitkomst geven. Bij (2) blijft de kopie nodig voor apps zonder validator. (3) raakt de bescherming van de kluis en vraagt vóór de bouw een onafhankelijke veiligheidsbeoordeling. Meet ook geheugen: een eerdere proef met minder kopieën in de IndexedDB-opslag is ingetrokken na [hoger gemeten geheugengebruik](../INDEXEDDB-VAULT-STORAGE.md) |
 | Criteria (voorstel uit het issue) | Gelijke base64 op alle grensgevallen; bestaande en nieuwe Core-tests slagen; Films haalt alle 21 scenario's van D18 ongewijzigd; mediaan van de grote synchronisatie hoogstens 60 seconden; geen scenario zonder beoordeling meer dan 10% trager |
-| Afhankelijkheid | Een aparte PR in Films voor v1.13.0, met een nieuwe meting. Overlap in `vault-factory.js` met de oude concepten #78, #80 en #83. Echte opslag van 150 MB op GitHub hangt daarnaast af van C-MULTI |
+| Afhankelijkheid | Beoordeling en merge van [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) in Films. Overlap in `vault-factory.js` met de oude concepten #78, #80 en #83. Echte opslag van 150 MB op GitHub hangt daarnaast af van C-MULTI |
 
-De winst van v1.12.3 en v1.13.0 op de grote synchronisatie van Films is nog niet in Films gemeten. Een wegwerpproef bij het ontwerp van verbetering 3 gaf een mediaan van 82,5 seconden nu en 46,0 seconden met het voorstel. Dat bewijst het doel van 60 seconden in de CI nog niet. IndexedDB, een echt netwerk, iPhone en iPad vielen buiten de meting.
+Films heeft v1.13.0 volledig gemeten volgens D18 in [run 52486352853](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52486352853) op [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13), met nagebootst GitHub. De grote synchronisatie heeft een mediaan van 44,4 seconden (doel 60) en de normale 7,3 seconden (doel 20). Alle 21 scenario's halen hun doel; 7 vragen onder D18 nog beoordeling, omdat de oude vergelijkingsversie daar de tijdslimiet niet haalt.
+
+Nog open: de grote synchronisatie gebruikt volgens de PR in de test tot 4,0 GB geheugen, en iPhone, iPad, Safari, Windows, echte passkeys en echt GitHub-verkeer zijn niet getest. De grote testbibliotheek is versleuteld ongeveer 150 MB. GitHub ondersteunt [het gebruikte adres](https://docs.github.com/en/rest/repos/contents) niet boven 100 MB, dus zo'n kluis kan niet als één bestand synchroniseren. Dat is een generieke grens van Core en hoort bij C-MULTI; snelheid lost die niet op.
 
 ### Open generieke tekortkoming: synchroniseren (Project-Tracker issue 16)
 
