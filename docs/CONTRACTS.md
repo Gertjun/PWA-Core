@@ -35,7 +35,7 @@ De drie modulaire apps gebruiken dezelfde configuratiestructuur en dezelfde waar
 
 Optioneel in de EA-06 kandidaat: `APP.validatePayload`, een synchrone, deterministische functie die uitsluitend `true` retourneert voor geldige payloads. De singleton en de factory ondersteunen hetzelfde opt-in contract. De validator krijgt een geïsoleerde kopie; hij mag geen gegevens loggen, geen I/O uitvoeren en geen migratie uitvoeren. Zonder validator blijft het bestaande gedrag behouden. Valideer ook ondersteunde oudere schema's, inclusief toegestane Core-metadata; migratie-uitvoer wordt opnieuw gecontroleerd. De standaard lock-UI biedt bij een validatiefout een wachtwoordgeautoriseerde versleutelde herstelkopie aan. De kluis blijft vergrendeld. De functie `exportInvalidLocalEnvelope(password)` schrijft niets en geeft uitsluitend de oorspronkelijke versleutelde envelop terug. Dit is geen reparatie van gegevens. App-eigen shells moeten dit fout- en herstelcontract zelf aansluiten.
 
-Vanaf 1.13.0 (niet uitgegeven) controleert Core een goedgekeurde momentopname niet opnieuw zolang die binnen Core blijft en volledig is bevroren ([ontwerp](SYNC-VALIDATION-DESIGN.md)). Voor een app met `validatePayload` betekent dit:
+Vanaf 1.13.0 controleert Core een goedgekeurde momentopname niet opnieuw zolang die binnen Core blijft en volledig is bevroren ([ontwerp](SYNC-VALIDATION-DESIGN.md)). Voor een app met `validatePayload` betekent dit:
 
 - De validator moet voor dezelfde gegevens altijd dezelfde uitkomst geven. Een oordeel dat afhangt van tijd, instellingen of andere toestand wordt niet bij elke stap herhaald.
 - Het aantal aanroepen van de validator is geen onderdeel van het contract.

@@ -345,3 +345,27 @@ Bron: Geert koos op 28 december 2026 "Voorbereiden" voor de wachtwoordreparatie 
 5. De beoordeling is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor deze twee uitgaven.
 6. Geert heeft de ruleset `Protect main branch` uitgebreid met precies `release/1.6` en `release/1.8`.
 7. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.
+
+### D47 – Overdracht tussen Claude en ChatGPT (29 december 2026)
+Bron: Geert vroeg op 29 december 2026 hoe hij in ChatGPT verder kan als Claude de gebruikslimiet bereikt, en koos voor één centrale werkwijze voor alle repo's. Dit besluit geldt vanaf de merge.
+
+1. De werkwijze en de startzinnen staan in [HANDOVER.md](docs/governance/HANDOVER.md). Ze gelden voor PWA-Core, PWA-Template en de acht apps.
+2. De stand van een taak staat in het blok "Overdracht" van de PR. Het ontwikkelregister blijft het overzicht; er komt geen tweede register.
+3. Wie een taak overneemt, plaatst eerst een melding op de oude PR en werkt daarna op een eigen branch met een eigen PR.
+4. **Reden:** Claude kan na een limiet vanzelf doorgaan. Met een eigen branch kan de een het werk van de ander niet overschrijven. De keerzijde is dat er tijdelijk twee PR's voor één taak open staan.
+5. `AGENTS.md` in PWA-Core verwijst naar `CLAUDE.md`, zodat Codex dezelfde grenzen leest.
+6. De instructiesets voor ChatGPT, de aangewezen norm en de bevoegdheden blijven gelijk.
+
+### D48 – Merge en uitgave v1.13.0 (29 december 2026)
+Bron: Geert, zijn "Akkoord" op de merge van PR #113 en zijn keuze "Uitgeven zonder proeven", beide op 29 december 2026, na de onafhankelijke beoordeling.
+
+1. Geert gaf akkoord op de merge van [PR #113](https://github.com/Gertjun/PWA-Core/pull/113), op de releasevoorbereiding en op de uitgave van v1.13.0. PR #113 staat op main met `23bb50cab228cc0f6198ff340d99185fbd360c68`.
+2. De [beoordeling](https://claude.ai/artifact/Q64LJ6CudjAMYXW6H2PhAr) is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. Uitkomst: GO op de merge en VOORWAARDELIJK GO op de uitgave. De vier gewijzigde runtimebestanden zijn gelijk aan de beoordeelde versie (SHA-256):
+   - `js/core/vault-factory.js`: `99f226567c80ebba4932aedc19e266a03d374464945de122003dd3345bbd0bb9`
+   - `js/core/sync-factory.js`: `1298c48906abe835746a406543c6a566ecd17a90cb9848640b443b2437885aac`
+   - `js/core/indexeddb-vault-session.js`: `d2959438cf273e9443325c2205fe92594dbb74fb8d5e5b565eb74f063c0100de`
+   - `js/core/vault.js`: `ba76ef73c411a98c3037d0a9e5e642a1de140e89044ff6e733eb998c403f82d5`
+3. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor de uitgave van v1.13.0. D35 blijft gelden voor gebruik in een app.
+4. Het doel van 60 seconden voor de grote synchronisatie van Films is niet bewezen. Dat vraagt de volledige D18-meting in Films.
+5. Voor elke app met `validatePayload` is een plan van `planValidatedSync` voortaan eenmalig en niet aanpasbaar. De beoordelaar vond in de apps en Template geen appcode die dit gebruikt. Daarom is dit een MINOR-versie.
+6. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.

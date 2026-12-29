@@ -27,6 +27,9 @@ Deze repository beheert uitsluitend generieke, gedeelde PWA-kernbestanden. De ac
 - Wijzig gepubliceerde release-tags nooit achteraf. Behandel release-assets en gepubliceerde GitHub Releases eveneens als distributie-artefacten: wijzig of verwijder ze niet zonder voorafgaande expliciete toestemming en een afzonderlijke risicoanalyse.
 - Gebruik voor toekomstige stabiele GitHub Releases immutable-releasebescherming zodra de repository-instelling is gecontroleerd en ingeschakeld; verwar deze bescherming niet met de afzonderlijke `v*`-tag-ruleset. Bestaande releases worden niet stilzwijgend aangepast.
 
+## Overdracht
+Push na elk afgerond onderdeel en houd het blok "Overdracht" in de PR bij volgens [HANDOVER.md](docs/governance/HANDOVER.md). Lees vóór elke push de nieuwste reacties op de PR; stop bij een overnamemelding.
+
 ## Einde van iedere sessie
 1. Controleer diff, branch, PR, laatste commit en bijbehorende CI-run.
 2. Overschrijf het blok "Stand" in `README.md` met datum, stand en tests, en werk `docs/APP-ACCEPTANCE-MATRIX.md` bij als de stand per app verandert. Zet open punten met een nummer in `ROADMAP.md` en haal afgeronde punten weg. Geen sessielog: de geschiedenis staat in `CHANGELOG.md`, de PR's en Git.
