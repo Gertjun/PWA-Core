@@ -472,7 +472,7 @@ const guards={
  ...Object.fromEntries(['vergrendelen','pagina verlaten','app-update','opslagfout'].map(kind=>['bewaarde gegevens en scherm verdwijnen bij '+kind+' tijdens de synchronisatie',async()=>{
   const p=await editing();try{
    await halfTitle(p.page);await p.page.evaluate(()=>{globalThis.old=document.querySelector('[name=draft]');});
-   const before=await copies(p);assert.ok(before>0);
+   assert.ok(await copies(p)>0);
    if(kind==='opslagfout')await p.page.evaluate(()=>{ // once the upload is due, the browser refuses to store
     const put=IDBObjectStore.prototype.put,native=globalThis.fetch;let full=false;
     globalThis.fetch=async(...a)=>{const r=await native(...a);full=true;return r;};
@@ -481,7 +481,8 @@ const guards={
    if(kind==='opslagfout')await has(p.page,'Opslag');
    else{
     await until(p,()=>p.remote.puts>0,'upload');await p.page.waitForTimeout(200);
-    assert.ok(await copies(p)>before,'the probe does not see the kept copy');assert.equal(await p.page.evaluate(()=>old.isConnected),true);
+    // The unlocked session holds exactly one copy; the kept copy is the second.
+    assert.equal(await copies(p),2,'the probe does not see the kept copy');assert.equal(await p.page.evaluate(()=>old.isConnected),true);
     if(kind==='vergrendelen')await p.page.locator('[data-action=lock]').first().click();
     else if(kind==='app-update'){ // a real update: another worker takes over
      workerSerial++;await p.page.evaluate(()=>new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});void navigator.serviceWorker.getRegistration().then(r=>r.update());}));

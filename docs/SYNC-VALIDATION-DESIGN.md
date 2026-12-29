@@ -1,6 +1,6 @@
-# Minder herhaalde kluiscontroles tijdens synchronisatie: ontwerp
+# Minder herhaalde kluiscontroles tijdens synchronisatie
 
-Status: **ontwerp, voorwaardelijk goedgekeurd in de onafhankelijke veiligheidsbeoordeling. Niet formeel geaccepteerd, niet gebouwd.**
+Status: **gebouwd als kandidaat 1.13.0, na akkoord van Geert op de bouw (28 december 2026). De bouw is nog niet onafhankelijk beoordeeld, niet gemerged en niet uitgegeven.** Paragraaf 1 tot en met 9 beschrijven het ontwerp van vóór de bouw; paragraaf 10 beschrijft wat er is gebouwd en gemeten.
 Beoordeling: [oordeel en zes voorwaarden](https://claude.ai/artifact/Hyk8mcniCtpbGNFwrzYwfp) op head `964d972e19adbc89f5cd6fe4694f3ad08d762a76`. De voorwaarden zijn hieronder verwerkt; deze aangepaste tekst is niet opnieuw beoordeeld.
 Datum: 28 december 2026.
 Basis: PWA-Core `main` op `f6e2969d2182490f846e484e3f7793233b368b7d`; de runtime is gelijk aan v1.12.2.
@@ -205,3 +205,39 @@ Oordeel op 28 december 2026: **voorwaardelijk go**, door Claude in een andere th
 De beoordelaar vond geen route waarlangs actuele gegevens van een kluis met validator buiten Core komen, en geen garantie die door dit ontwerp verloren gaat.
 
 Het rapport noemt ook drie andere bestaande fouten en een kleiner punt over de verwijderadministratie bij app-merge. Die vallen buiten dit ontwerp en PR 105 en vragen een eigen besluit.
+
+## 10. Bouw en metingen
+
+Gebouwd op `main` van v1.12.3 (`cc7808278359d45dad38e49e05126236341964ab`), waarin de reparatie uit PR 105 al zit. De code staat vooral in `js/core/vault-factory.js`. Alleen `attest` markeert een momentopname. `openRemoteForSync` houdt de externe gegevens binnen Core.
+
+Keuzes die het ontwerp open liet:
+
+- App-merge krijgt het voorbereide object zelf, net als voorheen. In dat geval wordt dat object wel gecontroleerd, maar niet bevroren of gemarkeerd.
+- Het teruggegeven plan heeft een kopie in `next`, die pas ontstaat als iemand die leest. Core slaat altijd het eigen origineel op, bij elke kluis met een validator.
+- Een `TypeError` van Core zelf wordt `SnapshotIntegrityError`, zonder veldnamen. Een fout uit `merge` of `migrate` van de app blijft ongewijzigd.
+- Een kluis zonder validator houdt het bestaande gedrag.
+
+Aanroepen van de validator per synchronisatie, met en zonder `reconcilePayload`, met synthetische gegevens:
+
+| Uitkomst | v1.12.3 | 1.13.0 |
+| --- | ---: | ---: |
+| Eerste upload | 8 / 8 | 1 / 1 |
+| Al actueel | 7 / 7 | 2 / 2 |
+| Alleen lokaal gewijzigd | 10 / 10 | 2 / 2 |
+| Opgehaald | 14 / 12 | 6 / 5 |
+| Samengevoegd | 12 / 12 | 5 / 5 |
+| Na herstel | 13 / 11 | 4 / 4 |
+
+Grote testset van Films, zelfde opzet als in paragraaf 6, om en om gemeten:
+
+| Versie | Drie metingen (s) | Mediaan (s) | Validatoraanroepen | Aanroepen van `structuredClone` |
+| --- | --- | ---: | ---: | ---: |
+| v1.12.3 | 75,9 / 80,4 / 83,7 | 80,4 | 12 | 31 |
+| 1.13.0 | 39,7 / 43,3 / 44,2 | 43,3 | 5 | 14 |
+
+Dat is lokaal 46% korter. Alle zes metingen gaven dezelfde inhoudshash. **Het doel van 60 seconden in CI is hiermee niet bewezen**; dat vraagt de volledige D18-meting van Films met een uitgegeven Core-versie. Niet gemeten: iPhone, iPad, Safari, Windows en een echt netwerk.
+
+Twee bestaande tests zijn aangepast, omdat ze het oude gedrag vastlegden:
+
+- `tests/persist-snapshot.test.js`: bij het opslaan wordt een goedgekeurde, bevroren momentopname niet opnieuw gecontroleerd of gekopieerd. Gegevens die niet volledig te bevriezen zijn, worden dat nog wel.
+- `tests/browser-indexeddb/focus.mjs`: de proef telt kopieën van kluisgegevens in het geheugen en eiste er tijdens een synchronisatie meer dan ervoor. Dat waren er drie; een daarvan was een extra kopie van Core die nu vervalt. De proef eist nu precies twee: de sessie en de bewaarde kopie van het scherm. Zonder die bewaarde kopie zakt de proef; dat is nagegaan. De eis dat de bewaarde kopie daarna verdwijnt, is gelijk gebleven.

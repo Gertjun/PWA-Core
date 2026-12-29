@@ -35,6 +35,15 @@ De drie modulaire apps gebruiken dezelfde configuratiestructuur en dezelfde waar
 
 Optioneel in de EA-06 kandidaat: `APP.validatePayload`, een synchrone, deterministische functie die uitsluitend `true` retourneert voor geldige payloads. De singleton en de factory ondersteunen hetzelfde opt-in contract. De validator krijgt een geïsoleerde kopie; hij mag geen gegevens loggen, geen I/O uitvoeren en geen migratie uitvoeren. Zonder validator blijft het bestaande gedrag behouden. Valideer ook ondersteunde oudere schema's, inclusief toegestane Core-metadata; migratie-uitvoer wordt opnieuw gecontroleerd. De standaard lock-UI biedt bij een validatiefout een wachtwoordgeautoriseerde versleutelde herstelkopie aan. De kluis blijft vergrendeld. De functie `exportInvalidLocalEnvelope(password)` schrijft niets en geeft uitsluitend de oorspronkelijke versleutelde envelop terug. Dit is geen reparatie van gegevens. App-eigen shells moeten dit fout- en herstelcontract zelf aansluiten.
 
+Vanaf 1.13.0 (niet uitgegeven) controleert Core een goedgekeurde momentopname niet opnieuw zolang die binnen Core blijft en volledig is bevroren ([ontwerp](SYNC-VALIDATION-DESIGN.md)). Voor een app met `validatePayload` betekent dit:
+
+- De validator moet voor dezelfde gegevens altijd dezelfde uitkomst geven. Een oordeel dat afhangt van tijd, instellingen of andere toestand wordt niet bij elke stap herhaald.
+- Het aantal aanroepen van de validator is geen onderdeel van het contract.
+- `getData` geeft nog steeds een eigen, wijzigbare kopie. Gegevens met bijvoorbeeld `Date`, `Map` of gedeelde verwijzingen zijn niet volledig te bevriezen en houden elke controle.
+- `openRemoteForSync(envelope, sha)` geeft een verwijzing met alleen het schemanummer. Die is één keer te gebruiken in `planValidatedSync({ remoteHandle, ... })`, in dezelfde sessie en met dezelfde sleutel, envelop en `sha`. `decryptRemote` met `remoteData` blijft werken.
+- Een plan van `planValidatedSync` is een beschrijving. `next` is een kopie: een wijziging daarin wordt niet opgeslagen. Een plan is één keer te gebruiken.
+- `SnapshotIntegrityError` betekent dat Core een eigen schrijfactie in bevroren gegevens heeft afgebroken. De melding bevat geen veldnamen of inhoud.
+
 De EA-06 kandidaat controleert sessie en revisie vóór installatie na asynchrone unlock, reload en import. Een expliciete lock annuleert oudere bewerkingen; een verouderde reload retourneert false zonder een nieuwere sessie te vergrendelen. Bij een mislukte metadatawrite voorafgaand aan de geteste mutaties wordt de nieuwe revisie niet geïnstalleerd; lokale snapshot-writefouten blijven onder het bestaande flush/retry-contract vallen. Een geslaagde remote PUT en mislukte daaropvolgende lokale bevestiging zijn geen atomische transactie.
 
 ### 2.2 App-contract: js/app.js

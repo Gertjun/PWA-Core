@@ -90,11 +90,15 @@ async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity, s
     await vault.flush();
     const before = vault.getRevision();
     const remote = await gh.getFile();
-    const plain = remote ? await vault.decryptRemote(remote.envelope) : null;
+    // Prefer the route that keeps the remote data inside the vault.
+    const byHandle = remote !== null && typeof vault.openRemoteForSync === 'function';
+    const opened = !remote ? null : byHandle
+      ? await vault.openRemoteForSync(remote.envelope, remote.sha)
+      : await vault.decryptRemote(remote.envelope);
     signal?.throwIfAborted();
-    if (remote && (plain?.schema ?? 0) > schemaVersion) throw new UpdateRequiredError();
+    if (remote && (opened?.schema ?? 0) > schemaVersion) throw new UpdateRequiredError();
     if (vault.getRevision() !== before) throw new ConflictError();
-    const plan = vault.planValidatedSync({ remoteData: plain, remoteSha: remote?.sha ?? null, merge, migrate, expectedRevision: before });
+    const plan = vault.planValidatedSync({ ...(byHandle ? { remoteHandle: opened } : { remoteData: opened }), remoteSha: remote?.sha ?? null, merge, migrate, expectedRevision: before });
     if (!plan || !await vault.commitValidatedSync(plan, remote?.envelope, remote?.sha ?? null)) throw new ConflictError();
     // Een geïnstalleerd plan schrijft precies één nieuwe lokale revisie.
     if (plan.outcome !== 'up-to-date') await upload(gh, remote?.sha ?? null, plan.outcome, before + 1, signal);

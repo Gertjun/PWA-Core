@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.12.3",
-  "releaseStatus": "released",
+  "coreVersion": "1.13.0",
+  "releaseStatus": "unreleased",
   "source": {
     "repository": "Gertjun/PWA-Core",
     "ref": "main",
@@ -50,7 +50,7 @@
     "js/core/indexeddb-shell-entry.js": "c58096743c0c02e085b5120e776075bb34ff83aa35fbebd7dcd29f750bc87f83",
     "js/core/indexeddb-shell-host.js": "d9df30b77c8962b7eee3b9a4a54fba0351ddf11b9964e528fbf5b6c9156322bb",
     "js/core/indexeddb-update-handoff.js": "5c74bee6e4ba396b889222f861675fc6e68c6aad1aff1d79ed2576b4038bc7af",
-    "js/core/indexeddb-vault-session.js": "b39424e4139dca453385002c002a411f564023c44fe1a0d1c7eef54931c6edf7",
+    "js/core/indexeddb-vault-session.js": "d2959438cf273e9443325c2205fe92594dbb74fb8d5e5b565eb74f063c0100de",
     "js/core/indexeddb-vault-storage.js": "c2adb624b89c512e3db496c0b5cd9d4bec35daf852311cd41e775fdc106c71f3",
     "js/core/nav.js": "af23261a81d2b63c55531312d24e60f52441cb8b7ef9ee61f316cdb5817e5671",
     "js/core/pair.js": "c730191aab71d2917b2eaeeaefc7bdeb6ddebd734e726fc529da006412837229",
@@ -61,10 +61,10 @@
     "js/core/session-lock.js": "991a810532b1b9f8b73324d36818805a918b81e7ab552583970af15e6cb1f6d1",
     "js/core/shell-legacy.js": "36d0407830a8da0001e18921da9a8240a8aca1fce3e4986b3bfd21f84feda461",
     "js/core/shell.js": "d34ca808dfe7af44b8bdac9260cc08a025b19ad35540a16753054e460c5427f1",
-    "js/core/sync-factory.js": "5dac17b1ef27af49af8a53fad8df0f3c10d8bbd0eb9898e4b43d8706467b2aa1",
+    "js/core/sync-factory.js": "1298c48906abe835746a406543c6a566ecd17a90cb9848640b443b2437885aac",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "88299b3ee399e7c02e71811fd0abe3e77cad7c2e2de0a232c91ff6d1b7cc7880",
-    "js/core/vault.js": "84b1d0c3647e6dbfba0b6f7c22cf929f1114d653571583da08c2471436f0ddcd"
+    "js/core/vault-factory.js": "99f226567c80ebba4932aedc19e266a03d374464945de122003dd3345bbd0bb9",
+    "js/core/vault.js": "ba76ef73c411a98c3037d0a9e5e642a1de140e89044ff6e733eb998c403f82d5"
   }
 }

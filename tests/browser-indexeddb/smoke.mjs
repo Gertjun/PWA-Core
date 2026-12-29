@@ -2299,7 +2299,8 @@ try{
   // Remote upload must match the last durable encrypted snapshot exactly.
   const networkOrigin='https://api.github.com/repos/fixture-only/never-real/contents/synthetic.json';
   const syncSettings={owner:'fixture-only',repo:'never-real',branch:'main',path:'synthetic.json',token:'synthetic-only'};
-  const valid=d=>d?.schema===1&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string');
+  let validations=0;
+  const valid=d=>{validations++;return d?.schema===1&&Array.isArray(d.entries)&&d.entries.every(x=>typeof x==='string');};
   const merge=(a,b)=>({schema:1,entries:[...new Set([...a.entries,...b.entries])].sort()});
   const sessionOptions={kdfIterations:100000,password:pw,validatePayload:valid,reconcilePayload:merge,restoreMode:'merge',
     summarizeRestore:(a,b,c)=>[{label:'Registraties',value:c.entries.length}]};
@@ -2357,6 +2358,10 @@ try{
     const dirtyStatus=await sa.readSyncStatus();
     check(dirtyStatus.dirty&&dirtyStatus.durableRevision!==confirmedStatus.durableRevision&&dirtyStatus.lastSyncAt===confirmedStatus.lastSyncAt,'durable dirty status mismatch');
     await sync(sa,'d33-sync-a');failPut=true;await sync(sb,'d33-sync-b');await sync(sa,'d33-sync-a');
+    // The session uses the route that keeps remote data in Core: an approved,
+    // frozen snapshot is not checked again (docs/SYNC-VALIDATION-DESIGN.md).
+    validations=0;await sync(sa,'d33-sync-a');
+    check(validations===2,'up-to-date sync repeats approved checks: '+validations);
     check(JSON.stringify(sa.getData().entries)==='["A","B","base"]','merged data mismatch');
     check(JSON.stringify(sb.getData().entries)===JSON.stringify(sa.getData().entries),'clients diverged');
     await rejects(sa.commitDataUpdate(beforeSync,{schema:1,entries:['stale']}),'StaleDataUpdateError');

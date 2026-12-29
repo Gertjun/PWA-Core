@@ -522,7 +522,8 @@ export async function openIndexedVaultSession({storagePrefix,kdfIterations,passw
         getEnvelope:core.getEnvelope,getRevision:core.getRevision,
         getPersistedRevision:core.getPersistedRevision,
         assertValidPayload:core.assertValidPayload,hasPayloadValidator:core.hasPayloadValidator,
-        decryptRemote:core.decryptRemote,planValidatedSync:core.planValidatedSync,
+        decryptRemote:core.decryptRemote,openRemoteForSync:core.openRemoteForSync,
+        planValidatedSync:core.planValidatedSync,
         commitValidatedSync:async(...args)=>{
           signal?.throwIfAborted();await checkCurrent(signal);
           const installed=await core.commitValidatedSync(...args);
