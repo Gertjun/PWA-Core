@@ -40,7 +40,7 @@ PWA-Template [v1.7.1](https://github.com/Gertjun/PWA-Template/releases/tag/v1.7.
 
 | ID | Branch en PR | Schrijver en gereserveerd gebied | Status | Volgende poort |
 |---|---|---|---|---|
-| G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 45 | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
+| G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 46 | BEVESTIGD tot de merge of sluiting van de PR | akkoord van Geert op de merge |
 | A-FILMS | Films-Series-Backlog, [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) (0.45.1), head `bc3351a17614c6b6ae6c2826f4730e87588558f0`, en [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14) (0.46.0), head `4f7f852cbb38c4e514745a4d052ba849fbce3136` | Project Films: overname van Core v1.13.0 (#13) en de pagina Terugblik (#14). PR #12 is gemerged als `183ebc7fe221ebccff07baa8047506da854f4231` | Beide concept. CI van #13 groen, ook de prestatiejob. #14 is hier niet nagelopen | onafhankelijke beoordeling van #13, daarna akkoord van Geert op de merge. Beide PR's raken dezelfde versieregels |
 | A-PT | Project-Tracker, [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17), head `9fcdee2df59c383ae85bc91031e20399fbb641e4` | Project Tracker: overname van Core v1.12.3 en PT-D23 | PR open, CI groen | onafhankelijke beoordeling, daarna akkoord van Geert op de merge |
 
@@ -91,7 +91,7 @@ Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`28e4f2b54ec9bbf62
 
 Films heeft v1.13.0 volledig gemeten volgens D18 in [run 52486352853](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52486352853) op [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13), met nagebootst GitHub. De grote synchronisatie heeft een mediaan van 44,4 seconden (doel 60) en de normale 7,3 seconden (doel 20). Alle 21 scenario's halen hun doel; 7 vragen onder D18 nog beoordeling, omdat de oude vergelijkingsversie daar de tijdslimiet niet haalt.
 
-Nog open: de grote synchronisatie gebruikt volgens de PR in de test tot 4,0 GB geheugen, en iPhone, iPad, Safari, Windows, echte passkeys en echt GitHub-verkeer zijn niet getest. De grote testbibliotheek is versleuteld ongeveer 150 MB. GitHub ondersteunt [het gebruikte adres](https://docs.github.com/en/rest/repos/contents) niet boven 100 MB, dus zo'n kluis kan niet als één bestand synchroniseren. Dat is een generieke grens van Core en hoort bij C-MULTI; snelheid lost die niet op.
+Nog open: de grote synchronisatie gebruikt volgens de PR in de test tot 4,0 GB geheugen, en iPhone, iPad, Safari, Windows, echte passkeys en echt GitHub-verkeer zijn niet getest. De grote testbibliotheek is versleuteld ongeveer 150 MB. GitHub ondersteunt [het gebruikte adres](https://docs.github.com/en/rest/repos/contents) niet boven 100 MB, dus zo'n kluis kan niet als één bestand synchroniseren. Dat is een generieke grens van Core en hoort bij C-MULTI ([ROADMAP](../../ROADMAP.md) #46); snelheid lost die niet op.
 
 ### Open generieke tekortkoming: synchroniseren (Project-Tracker issue 16)
 
