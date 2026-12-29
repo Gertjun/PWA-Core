@@ -18,7 +18,7 @@ Elk onderwerp staat op één plek (D21).
 | Verleden | Wat is er per versie veranderd? | [`CHANGELOG.md`](CHANGELOG.md) |
 | Verleden | Waarom is iets zo gekozen? | [`DECISIONS.md`](DECISIONS.md) |
 
-Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
+Werkafspraken voor Claude en andere tools: [`CLAUDE.md`](CLAUDE.md). Verdergaan in ChatGPT of Claude na een limiet: [`HANDOVER.md`](docs/governance/HANDOVER.md).
 
 ## Stand
 
