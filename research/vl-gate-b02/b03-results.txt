@@ -1,0 +1,28 @@
+
+> test
+> node --test probe.mjs b03.test.mjs
+
+✔ encrypted transfer, authenticated revision, conflict and ID binding (129.460024ms)
+✔ two SQLite writers (382.658517ms)
+✔ cut upload, outage, lost response, reconnect and duplicate (102.737025ms)
+✔ abort after data update rolls back across files (106.116805ms)
+✔ cold rollback before revoke, owner only rebuild, durable denial (116.52007ms)
+✔ exact pre-revoke copy never reopens reads, retries or new writes (95.011722ms)
+✔ same data, revoke during queued sync, stale authority and anchor (111.697783ms)
+✔ offline editing while authority or anchor unavailable (124.544535ms)
+✔ loss, revoke while missing, restore ciphertext and receipts (113.131367ms)
+✔ protocol, token, actor spoofing, length (625.746782ms)
+✔ 16 concurrent requests, one generation winner (3385.306715ms)
+✔ abort rolls back head, intent survives restart, lost response and stale receipt (3682.538445ms)
+✔ revocation replaces epoch and fences reads, retries and new writes (3246.072701ms)
+✔ cold restore: stale SQLite accepts old device, external checkpoint blocks release (10731.575877ms)
+✔ same generation fork rejected by exact content check (7037.416871ms)
+✔ concurrent revoke and write linearize, retry conflict after checking head (3247.459964ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36545.818547

@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test":"node --test probe.mjs b03.test.mjs"},"dependencies":{"miniflare":"4.20260730.0"}}

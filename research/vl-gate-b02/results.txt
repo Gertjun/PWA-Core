@@ -1,0 +1,19 @@
+
+> test
+> node --test probe.mjs
+
+✔ protocol, token, actor spoofing, length (3340.017415ms)
+✔ 16 concurrent requests, one generation winner (3214.17944ms)
+✔ abort rolls back head, intent survives restart, lost response and stale receipt (9423.503811ms)
+✔ revocation replaces epoch and fences reads, retries and new writes (149.684236ms)
+✔ cold restore: stale SQLite accepts old device, external checkpoint blocks release (12661.479219ms)
+✔ same generation fork rejected by exact content check (6433.390191ms)
+✔ concurrent revoke and write linearize, retry conflict after checking head (3118.384187ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 40857.140279
