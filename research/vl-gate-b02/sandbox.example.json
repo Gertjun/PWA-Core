@@ -1,0 +1,12 @@
+{
+  "name": "vl-b02-isolated",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "observability": {"enabled": false},
+  "vars": {"MODE": "closed"},
+  "durable_objects": {"bindings": [{"name": "GATE", "class_name": "Gate"}]},
+  "migrations": [{"tag": "b02-v1", "new_sqlite_classes": ["Gate"]}]
+}
