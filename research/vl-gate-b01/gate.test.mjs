@@ -23,17 +23,19 @@ function fixture() {
       const write = q.route === 'put'
       if (!write && !read.includes(q.route)) return 'DENY'
       if (write && typeof q.value !== 'string') return 'DENY'
+      if (write && Buffer.byteLength(q.value)>8*1024**2) return 'TOO_LARGE'
       const key = JSON.stringify([q.device,q.epoch,q.route,q.generation,write?q.value:null])
       const prior = witness.receipts.get(q.id)
       if (prior) {
         if (key !== prior.key) return 'REUSE'
-        if (write) return prior.result
+        if (write && prior.result) return prior.result
       }
       if (q.generation !== witness.generation) return 'STALE'
       if (!write) {
         witness.receipts.set(q.id,{key})
         return {payload:data.value}
       }
+      witness.receipts.set(q.id,{key}) // bind before staging, including uncertain attempts
       const staged = {generation:data.generation+1, value:q.value}
       if (fault === 'abort') return 'ABORT'
       const back = structuredClone(staged)
@@ -108,7 +110,7 @@ test('stage faults leave old state',()=>{
     const f=fixture()
     assert.equal(f.begin(put)(fault),result)
     assert.equal(f.backup().generation,1)
-    assert.deepEqual(f.begin(request)(),result==='FROZEN'?'FROZEN':{payload:'fixture'})
+    assert.deepEqual(f.begin({...request,id:'verify'})(),result==='FROZEN'?'FROZEN':{payload:'fixture'})
   }
 })
 test('freeze and outage preserve independent offline edits',()=>{
@@ -131,4 +133,16 @@ test('same generation cannot hide replacement',()=>{
   const f=fixture()
   f.inject({...f.backup(),value:'replacement'})
   assert.equal(f.begin(request)(),'FROZEN')
+})
+test('uncertain staging binds the id before publication',()=>{
+  const f=fixture(), retry=f.begin(put)
+  assert.equal(retry('lost-stage'),'UNKNOWN')
+  assert.equal(f.begin({...put,value:'changed'})(),'REUSE')
+  assert.equal(retry(),'COMMITTED@2')
+  assert.equal(retry(),'COMMITTED@2')
+})
+test('object limit counts UTF-8 bytes',()=>{
+  const f=fixture(), value='ü'.repeat(4*1024**2)
+  assert.equal(f.begin({...put,value:value+'x'})(),'TOO_LARGE')
+  assert.equal(f.begin({...put,value})(),'COMMITTED@2')
 })
