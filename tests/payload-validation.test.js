@@ -290,8 +290,9 @@ test('EA-06 truly clean sync downloads changes and skips unchanged remote',async
   remote={...remote,payload:await encryptJSON(next,v.getDataKey())};sha='external';
   assert.equal(await sync.syncNow(opts),'downloaded');
   assert.equal(v.getData().records[0].amount,20);
-  assert.equal(puts,2);assert.equal(v.getSyncMeta().dirty,false);
-  assert.equal(await sync.syncNow(opts),'up-to-date');assert.equal(puts,2);
+  // D50: the download brought no news for GitHub, so nothing is written back.
+  assert.equal(puts,1);assert.equal(v.getSyncMeta().dirty,false);
+  assert.equal(await sync.syncNow(opts),'up-to-date');assert.equal(puts,1);
  }finally{Date.now=originalNow;globalThis.fetch=originalFetch;await v.dispose()}
 });
 

@@ -1101,6 +1101,7 @@ function runSync(options = {}) {
 function syncErrorLabel(error) {
   if (error?.name === 'StorageWriteError') return 'Lokale opslag niet bevestigd';
   if (error?.name === 'ConflictError') return 'Gelijktijdige wijziging. Probeer opnieuw.';
+  if (error?.name === 'RemotePasswordDataError') return error.message;
   if (error?.name === 'PayloadValidationError') return 'Gegevens afgewezen. Controleer de kluis of back-up.';
   if (error?.status === 401 || error?.status === 403) return 'Geen toegang tot GitHub. Controleer de verbinding.';
   return 'Synchronisatie mislukt. Controleer de verbinding en probeer opnieuw.';
@@ -1494,7 +1495,7 @@ function wireSettings() {
       toast('Wachtwoord gewijzigd. Het geldt na synchronisatie ook op je andere apparaten.', 'ok');
       updateSyncIndicator();
       runSync({ quiet: true });
-    }).catch((err) => showError('#password-error', err.message));
+    }).catch((err) => showError('#password-error', err.name === 'WrongPasswordError' ? err.message : `${err.message} Je wachtwoord is niet gewijzigd.`));
   });
 
   // Back-up

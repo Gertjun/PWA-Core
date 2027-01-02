@@ -378,3 +378,15 @@ Geert heeft op 29 december 2026 ingestemd met de wijziging van D42. Films-Series
 2. Vóór ingebruikname moet Project-Tracker zelf op iPhone, iPad en Windows aantoonbaar slagen voor back-up en herstel, offline herstart en synchronisatie met een afzonderlijke testomgeving. Leg de resultaten per apparaat vast in Project-Tracker. Dezelfde proeven blijven voor Films vereist vóór de eigen ingebruikname.
 3. De overige eisen blijven gelden, inclusief afzonderlijke invoering per app, de gecontroleerde versleutelde back-up vlak vóór de overstap en alle lokale eisen voor schema 2. De overige apps behouden hun huidige opslag. Voor een merge naar de ontwikkelbranch blijven een positieve beoordeling en apart akkoord vereist.
 4. Dit besluit geeft geen toestemming voor een merge, activering van schema 2, uitgave, publicatie of ingebruikname. Elk daarvan vraagt afzonderlijk akkoord van Geert.
+
+### D50 – Betrouwbaarheidsronde, kandidaat 1.14.0 (2 januari 2027)
+Status: voorstel. Geldt pas na merge met akkoord van Geert.
+Bron: Geert koos op 30 december 2026 "Core-ronde starten" voor ROADMAP #39 tot en met #43. Dat akkoord geldt voor ontwerp, bouw en tests in een concept-PR.
+
+1. **Wachtwoord (#39).** Mislukt de opslag van een wachtwoordwijziging, dan draait Core die terug vóór de volgende opslag in de wachtrij. Opslagacties die al klaarstonden krijgen ook het oude wachtwoord. Bij IndexedDB blijft de wijziging zichtbaar wachten op "opnieuw proberen".
+2. **Wissen (#40).** Een opslag die vóór het wissen begon, mag daarna niets meer schrijven. De aanroeper krijgt een fout. Een late bevestiging van een upload wordt genegeerd.
+3. **Afmelden (#41).** Afmelden legt eerst de eigen verwijderingen vast. Een verwijdermarkering verdwijnt alleen als de verwijdering in de administratie staat.
+4. **Uploads (#43).** Contract 4.2 wijzigt: na ophalen of samenvoegen volgt alleen een upload als de uitkomst afwijkt van GitHub. Het uurlijks bijwerken van `lastSeenAt` blijft. **Reden:** zonder wijzigingen hoeft de kluis niet steeds opnieuw naar GitHub.
+5. **Volgorde bij ophalen (#47).** Core legt de SHA pas vast nadat de kluis is opgeslagen. **Reden:** een onderbroken ophaalactie mag niet op een lokale wijziging lijken.
+6. **Wachtwoordgegevens van buiten (#42).** Alleen onvolledige gegevens worden geweigerd, behalve als een eigen wachtwoordwijziging of teruggezette back-up wacht. Dan herstelt de upload het bestand. Het oude wachtwoord als terugval is afgewezen, omdat het dan na een wijziging op andere apparaten blijft werken. Een volledige oplossing vraagt een wijziging van het gegevensformaat en een apart besluit.
+7. Merge, uitgave, onderhoudsversies en overname per app vallen hier niet onder.

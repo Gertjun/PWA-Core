@@ -161,7 +161,17 @@ De client leest en schrijft één bestand via de GitHub Contents API. Een upload
 
 De kern voorkomt gelijktijdige sync-runs, controleert of lokale data tijdens het ophalen veranderde en probeert GitHub-conflicten beperkt opnieuw. Remote data met een hoger app-schema blokkeert synchronisatie met `UpdateRequiredError`.
 
-De 1.5.0-variant bereidt vóór sync de verwijderadministratie voor en schrijft na het ophalen ook de bijgewerkte administratie terug. Dit wijkt bewust af van de oudere sync-implementatie.
+Core bereidt vóór sync de verwijderadministratie voor. Van 1.5.0 tot en met 1.13.0 schreef Core na elk ophalen de kluis terug. Vanaf 1.14.0 ([D50](../DECISIONS.md)) volgt na `downloaded` en `merged` alleen een upload als de uitkomst afwijkt van het bestand op GitHub:
+
+- De vergelijking gebeurt na ontsleuteling en omvat de app-gegevens en `__pwaSync`. De volgorde van velden telt niet, de volgorde van lijsten wel.
+- Een nieuwe bevestiging van een verwijdering, een migratie, een eigen wachtwoordwijziging en een bijgewerkt `lastSeenAt` worden wel geüpload. Core werkt `lastSeenAt` hoogstens eens per uur per apparaat bij.
+- Zonder upload kunnen de lokale en de externe versleutelde bytes verschillen, ook al is de inhoud gelijk. Vergelijk daarom nooit versleutelde bytes.
+- Een verwijdering met tijd 0 of zonder tijd geeft bij elke synchronisatie een upload. Dat gold al vóór 1.14.0. Geef een verwijderd record dus altijd een `updatedAt`.
+- Gebruiken twee apparaten nog een oudere versie, dan blijven die twee bij afwisselend synchroniseren uploaden.
+- Een bestand met onvolledige wachtwoordgegevens wordt geweigerd met `RemotePasswordDataError`. Wacht er een eigen wachtwoordwijziging of teruggezette back-up, dan gelden de eigen wachtwoordgegevens en herstelt de upload het bestand.
+- Een `merge` of `migrate` die bij dezelfde invoer steeds iets anders oplevert, blijft uploads veroorzaken.
+
+Core legt de SHA van een opgehaald bestand pas vast nadat de kluis lokaal is opgeslagen. Een onderbroken ophaalactie begint daardoor opnieuw.
 
 ### 4.3 Optionele synchronisatiedetails
 

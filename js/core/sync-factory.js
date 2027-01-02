@@ -1,5 +1,6 @@
 // Factory voor onafhankelijke synchronisatie per vault-instantie.
 import { createClient, ConflictError } from './github.js';
+import { sameSyncContent } from './deletions.js';
 
 export class UpdateRequiredError extends Error {
   constructor() {
@@ -45,7 +46,8 @@ export function createSync({ vault, appName } = {}) {
 // - Niets veranderd op GitHub en lokaal ook niet      → klaar
 // - Alleen lokaal veranderd                           → uploaden
 // - Alleen op GitHub veranderd                        → downloaden
-// - Beide veranderd                                   → app.merge(local, remote), dan uploaden
+// - Beide veranderd                                   → app.merge(local, remote)
+//   Daarna alleen uploaden als de uitkomst afwijkt van het bestand op GitHub.
 // - Back-up teruggezet (force)                        → verwijdergeschiedenis van remote blijft behouden
 // - Gegevens op GitHub komen van een nieuwere app-versie → stoppen (UpdateRequiredError)
 // Gelijktijdige wijziging tijdens het synchroniseren → automatisch opnieuw proberen.
@@ -83,6 +85,13 @@ async function upload(gh, sha, message, revision, signal) {
   await vault.markSynced(newSha, revision);
 }
 
+/** De uitkomst staat al zo op GitHub: alleen lokaal bevestigen. */
+async function confirm(sha, revision, signal) {
+  await vault.flush();
+  signal?.throwIfAborted();
+  await vault.markSynced(sha, revision);
+}
+
 async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity, signal }) {
   signal?.throwIfAborted();
   if (vault.hasPayloadValidator?.()) {
@@ -101,7 +110,8 @@ async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity, s
     const plan = vault.planValidatedSync({ ...(byHandle ? { remoteHandle: opened } : { remoteData: opened }), remoteSha: remote?.sha ?? null, merge, migrate, expectedRevision: before });
     if (!plan || !await vault.commitValidatedSync(plan, remote?.envelope, remote?.sha ?? null)) throw new ConflictError();
     // Een geïnstalleerd plan schrijft precies één nieuwe lokale revisie.
-    if (plan.outcome !== 'up-to-date') await upload(gh, remote?.sha ?? null, plan.outcome, before + 1, signal);
+    if (plan.uploadNeeded === false) await confirm(remote.sha, before + 1, signal);
+    else if (plan.outcome !== 'up-to-date') await upload(gh, remote?.sha ?? null, plan.outcome, before + 1, signal);
     return plan.outcome;
   }
   await vault.prepareSyncData();
@@ -144,16 +154,19 @@ async function once(gh, { merge, migrate = (d) => d, schemaVersion = Infinity, s
 
   // Lokaal gewijzigd terwijl we aan het ophalen waren? Dan opnieuw beginnen.
   if (vault.getRevision() !== startRev) throw new ConflictError();
+  const uploadNeeded = meta.keyDirty || !sameSyncContent(remoteData, decrypted);
 
   if (!meta.dirty) {
     await vault.adoptRemote(remote.envelope, remoteData, remote.sha, { keepLocal: true });
-    await upload(gh, remote.sha, 'opgehaald en verwijdergeschiedenis bijgewerkt', startRev + 1, signal);
+    if (!uploadNeeded) await confirm(remote.sha, startRev + 1, signal);
+    else await upload(gh, remote.sha, 'opgehaald en verwijdergeschiedenis bijgewerkt', startRev + 1, signal);
     return 'downloaded';
   }
 
   const merged = remoteData;
   await vault.adoptRemote(remote.envelope, merged, remote.sha, { keepLocal: true });
-  await upload(gh, remote.sha, 'samengevoegd', startRev + 1, signal);
+  if (!uploadNeeded) await confirm(remote.sha, startRev + 1, signal);
+  else await upload(gh, remote.sha, 'samengevoegd', startRev + 1, signal);
   return 'merged';
 }
 

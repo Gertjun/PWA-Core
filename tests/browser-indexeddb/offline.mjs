@@ -543,22 +543,31 @@ try{
   // Explicit reveal while still offline, followed by a fresh reconnect.
   await syncPage.locator('[data-action=reveal]').click();await syncPage.locator('#app-root').waitFor();
   await migrationContext.setOffline(false);await waitSync();
-  assert.deepEqual(await counts(),{gets:3,puts:3,errors:0,confirmedBeforePut:3});
+  // The accepted PUT already holds this content, so D50 confirms without a third one.
+  assert.deepEqual(await counts(),{gets:3,puts:2,errors:0,confirmedBeforePut:2});
   const finalSync=await readRecord(syncPage),synced=await inspect(syncPage);
   assert.equal(JSON.parse(finalSync.snapshot.sync).dirty,false);
-  assert.equal(JSON.parse(finalSync.snapshot.sync).sha,'synthetic-3');
+  assert.equal(JSON.parse(finalSync.snapshot.sync).sha,'synthetic-2');
   assert.equal(finalSync.snapshot.deviceId,promoted.snapshot.deviceId);
   assert.equal(synced.marker,promoted.marker);assert.equal(synced.preference,'migration-kept');
   assert.deepEqual(synced.data.history,[...merged.history,{id:'synthetic-event-4',sequence:4,value:31}]);
   assert.deepEqual(synced.data.unknown,merged.unknown);
   assert.equal(synced.data.text,merged.text);
-  assert.equal(await syncPage.evaluate(()=>JSON.stringify(globalThis.syncFixture.remote.envelope)),JSON.stringify(JSON.parse(finalSync.snapshot.envelope)));
+  // Same key data and the same decrypted content; the ciphertext may differ (D50).
+  const contents=await syncPage.evaluate(async password=>{
+   const c=await import('/js/core/crypto.js'),env=globalThis.syncFixture.remote.envelope;
+   const kek=await c.passwordKey(password,c.b64ToBytes(env.kdf.salt),env.kdf.iterations);
+   return {remote:await c.decryptJSON(env.payload,await c.unwrapDataKey(env.wrappedKey,kek)),local:structuredClone(globalThis.entryContext.data)};
+  },pw);
+  assert.ok(contents.remote.__pwaSync);assert.deepEqual(contents.remote,contents.local);
+  const remoteWrap=await syncPage.evaluate(()=>{const {kdf,wrappedKey}=globalThis.syncFixture.remote.envelope;return {kdf,wrappedKey};});
+  const {kdf,wrappedKey}=JSON.parse(finalSync.snapshot.envelope);assert.deepEqual(remoteWrap,{kdf,wrappedKey});
   await migrationContext.setOffline(true);await lock(syncPage);await syncPage.close();
   const beforeSyncCold=requests,finalPage=await migrationContext.newPage();
   await finalPage.goto(origin+'/entry.html');await waitEntry(finalPage);await unlock(finalPage);
   assert.deepEqual(await inspect(finalPage),synced);assert.deepEqual(await readRecord(finalPage),finalSync);
   await lock(finalPage);assert.equal(requests,beforeSyncCold);
-  console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:3,coldNetworkRequests:requests-beforeSyncCold}));
+  console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:2,coldNetworkRequests:requests-beforeSyncCold}));
   // Simulated eviction in this isolated synthetic profile, after closing
   // the authenticated session. Keep the migration marker deliberately.
   await finalPage.evaluate(()=>new Promise((resolve,reject)=>{
