@@ -369,3 +369,12 @@ Bron: Geert, zijn "Akkoord" op de merge van PR #113 en zijn keuze "Uitgeven zond
 4. Het doel van 60 seconden voor de grote synchronisatie van Films is niet bewezen. Dat vraagt de volledige D18-meting in Films.
 5. Voor elke app met `validatePayload` is een plan van `planValidatedSync` voortaan eenmalig en niet aanpasbaar. De beoordelaar vond in de apps en Template geen appcode die dit gebruikt. Daarom is dit een MINOR-versie.
 6. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.
+
+### D49 – Project-Tracker zelfstandig beoordelen voor ingebruikname (29 december 2026)
+
+Geert heeft op 29 december 2026 ingestemd met de wijziging van D42. Films-Series-Backlog krijgt de laagste prioriteit van alle apps.
+
+1. De vaste volgorde van Films en Project-Tracker in D34 punt 1, D35 punt 2 en D42 vervalt. Project-Tracker mag als eerste over naar IndexedDB voor één kluis. De ingebruikname hangt niet meer af van de voortgang of testresultaten van Films.
+2. Vóór ingebruikname moet Project-Tracker zelf op iPhone, iPad en Windows aantoonbaar slagen voor back-up en herstel, offline herstart en synchronisatie met een afzonderlijke testomgeving. Leg de resultaten per apparaat vast in Project-Tracker. Dezelfde proeven blijven voor Films vereist vóór de eigen ingebruikname.
+3. De overige eisen blijven gelden, inclusief afzonderlijke invoering per app, de gecontroleerde versleutelde back-up vlak vóór de overstap en alle lokale eisen voor schema 2. De overige apps behouden hun huidige opslag. Voor een merge naar de ontwikkelbranch blijven een positieve beoordeling en apart akkoord vereist.
+4. Dit besluit geeft geen toestemming voor een merge, activering van schema 2, uitgave, publicatie of ingebruikname. Elk daarvan vraagt afzonderlijk akkoord van Geert.
