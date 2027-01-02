@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.8.1",
+  "coreVersion": "1.8.2",
   "releaseStatus": "released",
   "source": {
     "repository": "Gertjun/PWA-Core",
     "ref": "release/1.8",
-    "commit": "ac2350b87b72ee0cf2f9a693a1f09d1bd1d38519"
+    "commit": "8502c7a378c70fb1f58449b3021b1e54c418a058"
   },
   "allowlist": [
     "css/base.css",
@@ -50,7 +50,7 @@
     "js/core/sync-factory.js": "22aa3919a80309bbe224771b9636cd6c09ebf1f279f125fadd768ad2f45a4765",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "aca8a33230069b3c8af493b64f0c36f78fd74575afff19fecddb3db439ab475e",
+    "js/core/vault-factory.js": "d452e2b13d53f3f5cf7564e0f11672a6910f28fe5febbb7b9f9d09c8e8582350",
     "js/core/vault.js": "ac231437ee7b8ab56dac74bc85c2b37444a26fef2dbe99918ebd19e18e57ef1a"
   }
 }
