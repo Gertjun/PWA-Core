@@ -4,9 +4,11 @@ Dit bestand op `main` van PWA-Core is de bron voor het ontwikkelregister ([D41](
 
 Het register is een coördinatie-index, geen tweede takenlijst en geen vrijgave. Voortgang, besluiten en bewijs staan in de repo van de eigenaar. Een reservering is geen technisch slot: controleer vóór schrijfwerk altijd opnieuw de head, de PR's en de laatste meldingen. Werk alleen de sectie "Actuele stand" bij en vervang daarin wat niet meer klopt. Statussen volgen [PARALLEL-DEVELOPMENT](PARALLEL-DEVELOPMENT.md#levenscyclus-van-de-reservering).
 
-## Actuele stand — 29 december 2026
+## Actuele stand — 2 januari 2027
 
-Gepeild op GitHub op 29 december 2026, rond 11:35 (Nederlandse tijd): `main`, open PR's en issues in alle tien repo's, en van Films en Project-Tracker ook de ontwikkelbranch, pin en CI. De wachtwoordreparatie in de zes andere apps is gepeild op 28 december. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
+Gepeild op GitHub op 2 januari 2027, rond 08:30 (Nederlandse tijd): `main`, branches, open PR's, recente issues, releases en CI in alle tien repo's. De live versies van de zes apps die in gebruik zijn, zijn vergeleken met `main`. Dit is een peiling van refs, PR's, CI en meldingen, geen inhoudelijke beoordeling. Overnemen tussen Claude en ChatGPT gaat volgens [HANDOVER](HANDOVER.md). Deze sectie gaat vóór alle oudere peilingen hieronder.
+
+Sinds 29 december is op `main` van geen enkele repo iets gewijzigd en is er geen release bijgekomen. Al het nieuwe werk staat in concept-PR's, op ontwikkelbranches of op een onderzoeksbranch.
 
 ### Officiële Core
 
@@ -27,24 +29,37 @@ Alle vijf de releases hieronder zijn volgens GitHub immutable. Voor v1.12.3 zijn
 | PWA-Template | v1.12.3 | geen aparte ontwikkelbranch | overgenomen met [PR #9](https://github.com/Gertjun/PWA-Template/pull/9) |
 | Films-Series-Backlog | v1.6.0 | v1.13.0 (`feature/phase-0-design`) | geen; overgenomen in [PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) |
 | Project-Tracker | v1.6.0 | v1.12.3 (`feature/phase-0-design`) | geen; overgenomen in [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) |
-| Chemical-Engineering-Toolbox | v1.8.1 | v1.8.0 (PR #3 en #4) | geen; overgenomen in [PR #5](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/5) |
-| Cryptotracker | v1.6.1 | geen | geen; overgenomen in [PR #115](https://github.com/Gertjun/Cryptotracker/pull/115) |
+| Chemical-Engineering-Toolbox | v1.8.1 | v1.8.1 (fase 9, [PR #3](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3)); v1.8.0 (fase 10, [PR #4](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4), alleen ontwerp) | geen; overgenomen in [PR #5](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/5) |
+| Cryptotracker | v1.6.1 | v1.6.1 (W70, [PR #119](https://github.com/Gertjun/Cryptotracker/pull/119)) | geen; overgenomen in [PR #115](https://github.com/Gertjun/Cryptotracker/pull/115) |
 | Energieverbruik | v1.6.1 | geen | geen; overgenomen in [PR #27](https://github.com/Gertjun/Energieverbruik/pull/27) |
 | Games-Backlog | v1.6.1 | geen | geen; overgenomen in [PR #21](https://github.com/Gertjun/Games-Backlog/pull/21) |
 | MW4-CAMO | v1.6.1 | geen | geen; overgenomen in [PR #33](https://github.com/Gertjun/MW4-CAMO/pull/33) |
-| Vaste-Lasten | v1.6.1 | geen | geen; overgenomen in [PR #53](https://github.com/Gertjun/vaste-lasten/pull/53) |
+| Vaste-Lasten | v1.6.1 | v1.6.1 (lokale proef, [PR #62](https://github.com/Gertjun/vaste-lasten/pull/62)) | geen; overgenomen in [PR #53](https://github.com/Gertjun/vaste-lasten/pull/53) |
 
 PWA-Template [v1.7.1](https://github.com/Gertjun/PWA-Template/releases/tag/v1.7.1) is de laatste officiële Template-release, commit `26ea79857a9aef14dfdd0589ab88f5fa298ca6a9`, volgens GitHub immutable. Nieuwe apps starten hiermee op Core v1.12.3. Start geen nieuwe app meer vanaf v1.7.0; die bevat de wachtwoordfout nog.
 
 ### Reserveringen en lopend werk
 
+"Gepauzeerd" betekent dat de laatste schrijver zelf meldt te wachten. Een andere schrijver neemt pas over volgens [HANDOVER](HANDOVER.md).
+
 | ID | Branch en PR | Schrijver en gereserveerd gebied | Status | Volgende poort |
 |---|---|---|---|---|
-| G-COORD | PWA-Core `claude/project-thread-o4nssu`, [PR #115](https://github.com/Gertjun/PWA-Core/pull/115) | Regie: "Actuele stand" in dit register en ROADMAP 36, 38 en 43 tot en met 46 | VRIJGEGEVEN zodra PR #115 is gemerged | geen; Geert gaf akkoord op de merge |
+| G-COORD | PWA-Core `claude/project-thread-3r6u80` | Claude, Regie: dit register, met D49 en ROADMAP 20 overgenomen uit [PR #117](https://github.com/Gertjun/PWA-Core/pull/117) | VRIJGEGEVEN zodra deze wijziging is gemerged | akkoord van Geert op de merge. Daarna zijn [PR #117](https://github.com/Gertjun/PWA-Core/pull/117) en [PR #120](https://github.com/Gertjun/PWA-Core/pull/120) overbodig; #120 sluiten vraagt akkoord |
+| C-BETROUWBAAR | PWA-Core `claude/project-thread-xu93mu`, nog niet gepusht | Claude: ROADMAP 39 tot en met 43, in `js/core/` en `tests/`. Geert gaf op 30 december akkoord op ontwerp, bouw en tests in een concept-PR | BEZIG | concept-PR, CI, onafhankelijke beoordeling. Merge, uitgave en overname per app vragen apart akkoord |
+| A-PT-WP26 | Project-Tracker [PR #24](https://github.com/Gertjun/Project-Tracker/pull/24) `fb738d3`, [PR #25](https://github.com/Gertjun/Project-Tracker/pull/25) `b774a12`, [PR #26](https://github.com/Gertjun/Project-Tracker/pull/26) `75c7001`, alle naar `feature/phase-0-design` | ChatGPT: één document en twee losse browserproeven voor privacy en upgrade. [Autorisatie WP2.6](https://github.com/Gertjun/Project-Tracker/pull/1#issuecomment-8288861864) van 1 januari | Gepauzeerd; CI geslaagd, maar die voert de twee nieuwe proeven niet uit | onafhankelijke beoordeling van #24, #25 en #26; daarna wisseling van serviceworker, onderbreking en proeven op apparaten |
+| A-CPT-ARCHIVE | Cryptotracker [PR #119](https://github.com/Gertjun/Cryptotracker/pull/119) `25f9e7d`, vervangt [#117](https://github.com/Gertjun/Cryptotracker/pull/117); [#118](https://github.com/Gertjun/Cryptotracker/pull/118) zit erin | ChatGPT, sessie CPT-W70-R5-20270101: oude kluis veilig archiveren en daarna lokaal verwijderen ([issue #116](https://github.com/Gertjun/Cryptotracker/issues/116)) | Release NO-GO. R1, R3 en R6 [aanvaard door Geert](https://github.com/Gertjun/Cryptotracker/pull/119#issuecomment-8288861303), R7 technisch positief, R5 open. Volledige tests en Core-validatie overgeslagen wegens conceptstatus | onafhankelijk oordeel over R5, dan de definitieve versie met volledige CI, herbeoordeling en proeven op Windows, iPhone en iPad |
+| A-VL1 | vaste-lasten [PR #56](https://github.com/Gertjun/vaste-lasten/pull/56) `01a65e9` | ChatGPT: ontwerp van één persoonlijke kluis en loonontwikkeling, alleen documenten | Bevroren, 0% formeel | onafhankelijke herbeoordeling, daarna het VL1-besluit van Geert |
+| A-VL-PROEF | vaste-lasten [PR #62](https://github.com/Gertjun/vaste-lasten/pull/62) `449a2e2` (A4), bouwt voort op [#60](https://github.com/Gertjun/vaste-lasten/pull/60) (A3) en [#58](https://github.com/Gertjun/vaste-lasten/pull/58) (A1 en A2) | ChatGPT: lokale proef met verzonnen gegevens in `praktijk-a/`. Onversleuteld, dus niet mergen: `main` wordt gepubliceerd | CI geslaagd | onafhankelijke beoordeling van A4. De proef op apparaten vóór livegang is [overgeslagen door Geert](https://github.com/Gertjun/vaste-lasten/issues/61#issuecomment-8289981352), alleen voor deze app; dat is NOT RUN, geen PASS |
+| C-VL-GATE | PWA-Core [PR #118](https://github.com/Gertjun/PWA-Core/pull/118) `f4ec52a`, [#119](https://github.com/Gertjun/PWA-Core/pull/119) `f1553c6`, [#121](https://github.com/Gertjun/PWA-Core/pull/121) `4da907a`, [#122](https://github.com/Gertjun/PWA-Core/pull/122) `52eb144` | ChatGPT: proeven B01 tot en met B05 voor opslag, intrekking en herstel, alleen in `research/` | Gepauzeerd. B01 tot en met B03 kregen een gerichte beoordeling: lokaal GO, productie NO-GO. B04 en B05 zijn niet beoordeeld | beoordeling van B04 en B05. Geen van deze proeven bewijst een echte dienst |
+| C-CLOUD | PWA-Core `research/cloud-storage-91` `66177bf`, [issue #91](https://github.com/Gertjun/PWA-Core/issues/91#issuecomment-8294642373), geen PR | ChatGPT, CORE-CLOUD-0101: [advies over cloudopslag](https://github.com/Gertjun/PWA-Core/blob/66177bf1a474eaf39e6d287cb1b0d17a89f8032b/docs/research/cloud-storage-91.md) | Gepauzeerd. Google Drive is de eerste onderzoekskandidaat, met Vaste Lasten als eerste app. iCloud had de voorkeur van Geert, maar vraagt volgens het advies een aparte CloudKit-app. Cloudflare is geparkeerd | akkoord van Geert op alleen een ontwerp dat niet aan één aanbieder vastzit |
 
-Bij de oorspronkelijke peiling waren er geen andere lopende taken. De reserveringen A-FILMS ([PR #13](https://github.com/Gertjun/Films-Series-Backlog/pull/13) en [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14)), A-PT ([PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) en [PR #18](https://github.com/Gertjun/Project-Tracker/pull/18)), G-HANDOVER ([PR #114](https://github.com/Gertjun/PWA-Core/pull/114)), C-PERF verbetering 3 ([PR #113](https://github.com/Gertjun/PWA-Core/pull/113) en [PR #116](https://github.com/Gertjun/PWA-Core/pull/116), uitgegeven als v1.13.0), G-COORD ([PR #112](https://github.com/Gertjun/PWA-Core/pull/112)), A-TEMPLATE ([PR #9](https://github.com/Gertjun/PWA-Template/pull/9), uitgegeven als v1.7.1), C-PERF ontwerp ([PR #104](https://github.com/Gertjun/PWA-Core/pull/104)), C-ONDERHOUD ([PR #110](https://github.com/Gertjun/PWA-Core/pull/110)), C-PERF verbetering 1 en 2 ([PR #103](https://github.com/Gertjun/PWA-Core/pull/103)), C-LEDGER ([PR #105](https://github.com/Gertjun/PWA-Core/pull/105)), de wachtwoordreparatie ([PR #107](https://github.com/Gertjun/PWA-Core/pull/107)) en de onderhoudsuitgaven ([PR #108](https://github.com/Gertjun/PWA-Core/pull/108) en [PR #109](https://github.com/Gertjun/PWA-Core/pull/109)) zijn VRIJGEGEVEN: gemerged, en de runtimewijzigingen van Core en Template zijn uitgegeven. De wijzigingen van Films en Project-Tracker staan alleen op hun ontwikkelbranch.
+Vrijgegeven sinds de vorige peiling:
 
-De wachtwoordreparatie is op 28 december met akkoord van Geert gemerged en gepubliceerd in alle zes de apps. Die reserveringen zijn VRIJGEGEVEN. De CI op `main` is in alle zes geslaagd. Er is geen bewijs per apparaat vastgelegd voor iPhone, iPad of Windows.
+- **A-PT, WP2.5:** stap 3 via [PR #20](https://github.com/Gertjun/Project-Tracker/pull/20) en stap 4 via [PR #23](https://github.com/Gertjun/Project-Tracker/pull/23), met #22 daarin opgenomen. Geert heeft WP2.5 op 1 januari [formeel geaccepteerd](https://github.com/Gertjun/Project-Tracker/pull/23#issuecomment-8287436659). `feature/phase-0-design` staat op `7dafd9e6d6ae94c99af81547dbc09962cdfcf4b9`, CI geslaagd.
+- **A-ET9:** de wachtwoordreparatie staat in `feature/phase-9-design` op `c28e0b2f96edd92d4b2fd519770ba48c7161c60a` (0.10.0-dev.2). [PR #6](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/6) is zonder merge gesloten.
+- **Alle reserveringen van vóór 29 december**, waaronder A-FILMS, G-HANDOVER, C-PERF, A-TEMPLATE, C-ONDERHOUD en C-LEDGER: gemerged, en voor Core en Template ook uitgegeven.
+
+De wachtwoordreparatie is op 28 december met akkoord van Geert gemerged en gepubliceerd in alle zes de apps. Die reserveringen zijn VRIJGEGEVEN. De CI op `main` is in alle zes geslaagd en op 2 januari was de live versie in alle zes gelijk aan `main`. Er is geen bewijs per apparaat vastgelegd voor iPhone, iPad of Windows.
 
 | App | Versie | Stand van `main` | Publicatie |
 |---|---|---|---|
@@ -55,11 +70,9 @@ De wachtwoordreparatie is op 28 december met akkoord van Geert gemerged en gepub
 | MW4-CAMO | 1.36.1 | `d556148377494fdbb4884d6e3d610a9c92892c04` | [run](https://github.com/Gertjun/MW4-CAMO/actions/runs/52392527700) |
 | Vaste-Lasten | 3.10.3 | `829ac326cbcd52391bd1ef22a2e4d41cef4db2d0` | [run](https://github.com/Gertjun/vaste-lasten/actions/runs/52391612931) |
 
-In Chemical-Engineering-Toolbox staan de concept-PR's [#3](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3) (fase 9) en [#4](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4) (fase 10) nog op Core v1.8.0. Zij moeten de reparatie van `main` nog overnemen.
+In Chemical-Engineering-Toolbox staat alleen fase 10 ([PR #4](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/4)) nog op Core v1.8.0. Die PR bevat één ontwerpdocument en moet `main` overnemen vóór er code op komt.
 
-Voor de ontwikkelbranch `feature/phase-0-design` is in Films (`6262bdff9580c2aa5b48349080587aadf4902ebe`) en in Project-Tracker (`64c91ba70cd8a103f8ca24975f31f5f73230a9ab`) geen actuele schrijver aangetroffen. Wie daar wil schrijven, reserveert eerst.
-
-Project-Tracker WP2.5 stap 3 loopt inmiddels in [PR #20](https://github.com/Gertjun/Project-Tracker/pull/20) op een eigen branch van sessie `pt261229-7ac4` ([reservering #19](https://github.com/Gertjun/Project-Tracker/issues/19)). De actuele overdracht staat in die PR.
+Voor `feature/phase-0-design` in Films (`6262bdff9580c2aa5b48349080587aadf4902ebe`) is geen actuele schrijver aangetroffen. In Project-Tracker wordt op die branch niet rechtstreeks geschreven; WP2.6 loopt via de PR's hierboven.
 
 ### Klaar om op te pakken
 
@@ -69,12 +82,16 @@ Dit is geen vrijgave. Geert wijst een taak aan; daarna geldt [HANDOVER](HANDOVER
 
 | Volgorde | Taak | Beginpunt | Nog nodig van Geert |
 |---|---|---|---|
-| 1 | PWA-Core: ontwerp voor ROADMAP 43 (uploads zonder nieuws), daarna 44 en 45. Moet klaar zijn vóór schema 2 in Project-Tracker | `main` van PWA-Core, release v1.13.0 | akkoord om te beginnen, en later op de bouw |
-| 2 | Chemical-Engineering-Toolbox: de reparatie van `main` overnemen in de concept-PR's #3 en #4 | de alinea over deze app hierboven | aanwijzing van de taak |
-| 3 | Films: test op iPhone, iPad en Windows met de [testlijst](https://github.com/Gertjun/Films-Series-Backlog/blob/feature/phase-0-design/docs/phase-8/device-test-checklist.md). Die lijst is geschreven voor 0.41.2; de nieuwe schermen staan er nog niet in | 0.46.0 op `6262bdff9580c2aa5b48349080587aadf4902ebe` | de test zelf uitvoeren |
-| 4 | Films: de zeven scenario's die onder D18 nog beoordeling vragen, daarna [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) en WP8.3 afronden | dezelfde commit; volledige D18-meting op 0.45.1 in [run 52486352853](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52486352853) | akkoord op de uitkomst |
+| 1 | PWA-Core: ronde C-BETROUWBAAR afmaken en onafhankelijk laten beoordelen, daarna ROADMAP 44 en 45. 43 tot en met 45 moeten klaar zijn vóór schema 2 in Project-Tracker | `main` van PWA-Core, release v1.13.0 | akkoord op merge en uitgave, en later per app op overname |
+| 2 | Project-Tracker: WP2.6 onafhankelijk beoordelen en de ontbrekende proeven aanwijzen | [PR #24](https://github.com/Gertjun/Project-Tracker/pull/24), [#25](https://github.com/Gertjun/Project-Tracker/pull/25) en [#26](https://github.com/Gertjun/Project-Tracker/pull/26) | akkoord op de uitkomst en op de merge naar de ontwikkelbranch |
+| 3 | Cryptotracker: R5 onafhankelijk beoordelen | [verzoek in PR #119](https://github.com/Gertjun/Cryptotracker/pull/119) | later akkoord op uitgave; proeven op eigen apparaten |
+| 4 | Vaste Lasten: ontwerp VL1 opnieuw beoordelen, en proef A4 | [PR #56](https://github.com/Gertjun/vaste-lasten/pull/56) en [PR #62](https://github.com/Gertjun/vaste-lasten/pull/62) | besluit over VL1. VL2 wacht ook op de opslagkeuze |
+| 5 | PWA-Core: ontwerp voor cloudopslag, los van één aanbieder | [issue #91](https://github.com/Gertjun/PWA-Core/issues/91) | akkoord om te beginnen |
+| 6 | Chemical-Engineering-Toolbox: bronpoorten van fase 9. De ontbrekende bytevergelijking van T08 is op 1 januari [technisch geslaagd](https://github.com/Gertjun/Chemical-Engineering-Toolbox/pull/3) | `feature/phase-9-design` | menselijke wetenschappelijke beoordeling en een bronbesluit |
+| 7 | Films: test op iPhone, iPad en Windows met de [testlijst](https://github.com/Gertjun/Films-Series-Backlog/blob/feature/phase-0-design/docs/phase-8/device-test-checklist.md). Die is geschreven voor 0.41.2 en mist de nieuwe schermen | 0.46.0 op `6262bdff9580c2aa5b48349080587aadf4902ebe` | de test zelf uitvoeren |
+| 8 | Films: de zeven scenario's die onder D18 nog beoordeling vragen, daarna [issue #6](https://github.com/Gertjun/Films-Series-Backlog/issues/6) en WP8.3 | dezelfde commit; D18-meting op 0.45.1 in [run 52486352853](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52486352853) | akkoord op de uitkomst |
 
-Daarnaast staan er zeven automatische PR's van Dependabot open: drie in Cryptotracker en één in vaste-lasten, Energieverbruik, Games-Backlog en MW4-CAMO. Die zijn niet beoordeeld.
+Daarnaast staan er zeven automatische PR's van Dependabot open: drie in Cryptotracker en één in vaste-lasten, Energieverbruik, Games-Backlog en MW4-CAMO. Die zijn niet beoordeeld. Bij Cryptotracker [#114](https://github.com/Gertjun/Cryptotracker/pull/114) en vaste-lasten [#51](https://github.com/Gertjun/vaste-lasten/pull/51) zijn de tests mislukt; bij de andere vijf geslaagd.
 
 ### Stilstaand of open, zonder actieve schrijver
 
@@ -86,7 +103,6 @@ Daarnaast staan er zeven automatische PR's van Dependabot open: drie in Cryptotr
 | C-AUTH | [issue #88](https://github.com/Gertjun/PWA-Core/issues/88), [PR #89](https://github.com/Gertjun/PWA-Core/pull/89), head `27cb214ac4b8874f54e471e055e966c1835155cc` | Alleen ontwerp, [laatst gemelde schrijver](https://github.com/Gertjun/PWA-Core/pull/89#issuecomment-7562378962) PT-AUTH-20261209-EVENING-01, geen commits sinds 9 december. De PR voegt ook een sectie aan dit register toe; herpeil die vóór een merge |
 | HARM | [issue #90](https://github.com/Gertjun/PWA-Core/issues/90) | Gesloten als niet gepland. D39 ([PR #100](https://github.com/Gertjun/PWA-Core/pull/100), gemerged) vervangt de verplichte ombouw: Template is alleen de startbasis voor nieuwe apps. De schil en koppelflow uit Core blijven gelden (D23–D25) |
 | G-INSTR | [instructiesets](project-instructions/README.md) | Nieuwe zinnen ([D43](../../DECISIONS.md)) en de regel "Melden aan PWA Regie" ([D44](../../DECISIONS.md)) staan op `main` sinds [PR #101](https://github.com/Gertjun/PWA-Core/pull/101) en [PR #102](https://github.com/Gertjun/PWA-Core/pull/102). Geert meldde op 29 december dat hij alle teksten in ChatGPT heeft vervangen; dat is hier niet gecontroleerd |
-| C-CLOUD | [issue #91](https://github.com/Gertjun/PWA-Core/issues/91) | Voorstel voor andere clouddiensten. Geen reservering en geen autorisatie |
 | C-HIST, C-SET | [PR #78](https://github.com/Gertjun/PWA-Core/pull/78), [PR #80](https://github.com/Gertjun/PWA-Core/pull/80) | Oude concepten; de functies zijn al uitgegeven via #77 en #81. Sluiten vraagt akkoord van Geert |
 | C-AUDIT | [issue #68](https://github.com/Gertjun/PWA-Core/issues/68) | Open |
 
@@ -110,18 +126,20 @@ Nog open: de grote synchronisatie gebruikt volgens de PR in de test tot 4,0 GB g
 
 ### Open generieke tekortkoming: synchroniseren (Project-Tracker issue 16)
 
-**Status: geregistreerd, bouwen niet geautoriseerd.** Gemeld in [Project-Tracker issue 16](https://github.com/Gertjun/Project-Tracker/issues/16) en vastgelegd als punt 43, 44 en 45 in de [ROADMAP](../../ROADMAP.md): uploads zonder nieuws, onduidelijke foutmeldingen en onnodig afschermen. Volgens PT-D23 moeten ze klaar zijn vóór schema 2 in Project-Tracker.
+**Status: punt 43 in uitvoering in C-BETROUWBAAR; 44 en 45 geregistreerd, bouwen niet geautoriseerd.** Gemeld in [Project-Tracker issue 16](https://github.com/Gertjun/Project-Tracker/issues/16) en vastgelegd als punt 43, 44 en 45 in de [ROADMAP](../../ROADMAP.md): uploads zonder nieuws, onduidelijke foutmeldingen en onnodig afschermen. Volgens PT-D23 moeten ze klaar zijn vóór schema 2 in Project-Tracker.
 
 ### Lokale stand volgens de apps
 
-Peiling van 29 december.
+Peiling van 2 januari 2027.
 
-- **Films:** v0.46.0 op de ontwikkelbranch, na [PR #14](https://github.com/Gertjun/Films-Series-Backlog/pull/14) (Terugblik), met Core v1.13.0. De [CI](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52494499642) is geslaagd, ook de prestatiejob. WP8.3 en fase 5 staan open. De [testsite](https://gertjun.github.io/Films-Series-Backlog-Test/) toont in de map kandidaat versie 0.46.0. Geert gaf op 28 december akkoord zonder de testlijst uit te voeren; alle stappen staan nog op niet gedaan. `main` is niet gewijzigd en de app is nog niet in gebruik genomen.
-- **Project-Tracker:** v0.2.3 op de ontwikkelbranch, met Core v1.12.3, na [PR #17](https://github.com/Gertjun/Project-Tracker/pull/17) en [PR #18](https://github.com/Gertjun/Project-Tracker/pull/18) (WP2.5 stap 1 en 2). De [CI](https://github.com/Gertjun/Project-Tracker/actions/runs/52499270867) is geslaagd. Volgens de eigen README zijn 17 van de 54 werkpakketten formeel geaccepteerd (31%). WP2.5 (stap 3 en 4) en WP2.6 staan open. Schema 1 blijft actief. Nog niet geschikt voor eigen gegevens.
+- **Films:** ongewijzigd sinds 29 december. v0.46.0 op de ontwikkelbranch met Core v1.13.0, [CI](https://github.com/Gertjun/Films-Series-Backlog/actions/runs/52494499642) geslaagd. Fase 5 en WP8.3 staan open, 37 van 48 werkpakketten. Laagste prioriteit (D49). Nog niet in gebruik genomen. Op het webadres van `main` staat de lege startapp 1.6.1 met Core v1.6.0, dus met de wachtwoordfout.
+- **Project-Tracker:** v0.2.3 op de ontwikkelbranch met Core v1.12.3. 18 van 54 werkpakketten formeel geaccepteerd (34%), fase 2 op 5 van 6. WP2.6 loopt. Op GitHub CI duurt elke synchronisatiestap hoogstens 8,9 seconden (grens 10, PT-D23); de hele uitwisseling duurt 21,7 tot 21,8 seconden. Schema 1 blijft actief. Nog niet geschikt voor eigen gegevens.
+- **Chemical-Engineering-Toolbox:** 0.9.3 live, 0.10.0-dev.2 in fase 9. 112 van 189 eenheden (59,3%), fase 9 op 3 van 45.
+- **Cryptotracker, Vaste-Lasten, Energieverbruik, Games-Backlog en MW4-CAMO:** live versie ongewijzigd sinds 28 december. In Energieverbruik, Games-Backlog, MW4-CAMO en PWA-Template is sinds 29 december geen nieuw werk aangetroffen.
 
 ### Beperkt gepeild
 
-Geert koos op 28 december om de wachtwoordreparatie voor de zes overige apps voor te bereiden, en gaf daarna akkoord op merge en publicatie. Chemical-Engineering-Toolbox en de vijf stabiele apps vallen daardoor binnen de scope van de regie. Hun roadmaps, besluiten en andere lopende werk zijn niet opnieuw gelezen; de laatste volledige registratie (A-ET9, A-ET10 en A-STABLE) is van 9 december.
+De roadmaps en besluiten van Energieverbruik, Games-Backlog en MW4-CAMO zijn niet opnieuw gelezen. Van de concept-PR's zijn beschrijving, meldingen en CI gelezen, niet de volledige code.
 
 # Historische peilingen
 
