@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 28 december 2026 — Dit is de onderhoudsbranch `release/1.8`, alleen voor reparaties aan v1.8.x. Nieuwe ontwikkeling en de actuele stand staan op [`main`](https://github.com/Gertjun/PWA-Core). Kandidaat v1.8.1 herstelt gegevensverlies bij een wachtwoordwijziging tijdens het opslaan ([changelog](CHANGELOG.md)). Niet uitgegeven; niet getest op iPhone, iPad, Safari of Windows. De tekst hieronder is die van v1.8.0.
+- 2 januari 2027 — Dit is de onderhoudsbranch `release/1.8`, alleen voor reparaties aan v1.8.x. Nieuwe ontwikkeling en de actuele stand staan op [`main`](https://github.com/Gertjun/PWA-Core). v1.8.1 is uitgegeven op 28 december 2026. Kandidaat v1.8.2 voorkomt dat een apparaat met volle opslag nieuwere gegevens op GitHub overschrijft ([changelog](CHANGELOG.md)). Niet uitgegeven; niet getest op iPhone, iPad, Safari of Windows. De tekst hieronder is die van v1.8.0.
 
 - v1.7.0 gepubliceerd en immutable; tag ae50b0827de2b474084a824dc7107e8eaf515b57, release-CI 47280027507.
 - D29 (Films D13): optionele merge-herstelmodus, behoud actieve credentials en correcte shelltekst. Technische kandidaat `f74e42715d427130e6f9c208b437ec35c3ee3fea` door opdrachtgever geaccepteerd op 4 december 2026; [CI 47292623353](https://github.com/Gertjun/PWA-Core/actions/runs/47292623353) 228/228 Node en Chromium groen. Releasekandidaat met vrijgegeven manifeststatus; onafhankelijke eind-CI op nieuwe head vereist. Afzonderlijke toestemming voor merge en publicatie blijft vereist. [Contract](docs/MERGE-RESTORE.md). Geen ontvangende apps gewijzigd.
