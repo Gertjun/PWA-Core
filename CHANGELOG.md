@@ -13,6 +13,7 @@ Betrouwbaarheidsronde ([D50](DECISIONS.md), [PR #124](https://github.com/Gertjun
 - Deels hersteld: een bestand op GitHub met onvolledige wachtwoordgegevens wordt geweigerd. Een wachtwoordwijziging of teruggezette back-up herstelt het bestand bij de volgende synchronisatie. Volledige maar verkeerde wachtwoordgegevens herkent Core nog niet ([ROADMAP #42](ROADMAP.md)).
 - **Gewijzigd contract:** na ophalen of samenvoegen uploadt Core alleen nog als de uitkomst afwijkt van het bestand op GitHub (#43, [contract 4.2](docs/CONTRACTS.md)). Dat scheelt uploads in elke app.
 - **Bij IndexedDB:** kan een wachtwoordwijziging niet worden opgeslagen, dan blijft ze wachten. De gebruiker maakt haar zelf af met "opnieuw proberen".
+- **Let op bij een apparaat dat al "De opslag op dit apparaat is vol" meldde en daarna is gesloten.** Deze versie voorkomt nieuwe gevallen van #47, maar herkent een eerder mislukte ophaalactie niet. De eerste synchronisatie na de update kan dan nog oude gegevens over nieuwere op GitHub zetten. Houd het apparaat offline, open de app, maak zo nodig een back-up, wis de app op dat apparaat en koppel daarna opnieuw.
 
 ## 1.13.0 – 29 december 2026
 
