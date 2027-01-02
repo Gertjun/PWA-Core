@@ -553,7 +553,13 @@ try{
   assert.deepEqual(synced.data.history,[...merged.history,{id:'synthetic-event-4',sequence:4,value:31}]);
   assert.deepEqual(synced.data.unknown,merged.unknown);
   assert.equal(synced.data.text,merged.text);
-  // Same key data; the content was compared after decryption, not as ciphertext.
+  // Same key data and the same decrypted content; the ciphertext may differ (D50).
+  const contents=await syncPage.evaluate(async password=>{
+   const c=await import('/js/core/crypto.js'),env=globalThis.syncFixture.remote.envelope;
+   const kek=await c.passwordKey(password,c.b64ToBytes(env.kdf.salt),env.kdf.iterations);
+   return {remote:await c.decryptJSON(env.payload,await c.unwrapDataKey(env.wrappedKey,kek)),local:structuredClone(globalThis.entryContext.data)};
+  },pw);
+  assert.ok(contents.remote.__pwaSync);assert.deepEqual(contents.remote,contents.local);
   const remoteWrap=await syncPage.evaluate(()=>{const {kdf,wrappedKey}=globalThis.syncFixture.remote.envelope;return {kdf,wrappedKey};});
   const {kdf,wrappedKey}=JSON.parse(finalSync.snapshot.envelope);assert.deepEqual(remoteWrap,{kdf,wrappedKey});
   await migrationContext.setOffline(true);await lock(syncPage);await syncPage.close();
@@ -561,7 +567,7 @@ try{
   await finalPage.goto(origin+'/entry.html');await waitEntry(finalPage);await unlock(finalPage);
   assert.deepEqual(await inspect(finalPage),synced);assert.deepEqual(await readRecord(finalPage),finalSync);
   await lock(finalPage);assert.equal(requests,beforeSyncCold);
-  console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:3,coldNetworkRequests:requests-beforeSyncCold}));
+  console.log('D33_TEMPLATE_SYNC_UNCERTAIN_PUT '+JSON.stringify({durableBeforeEveryPut:true,remoteAcceptedBeforeAbort:true,lateAckRejected:true,dirtyRevisionKept:true,retiredContextDenied:true,explicitReveal:true,freshReconnect:true,historyKept:true,coldReopen:true,syntheticGets:3,syntheticPuts:2,coldNetworkRequests:requests-beforeSyncCold}));
   // Simulated eviction in this isolated synthetic profile, after closing
   // the authenticated session. Keep the migration marker deliberately.
   await finalPage.evaluate(()=>new Promise((resolve,reject)=>{

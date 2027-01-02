@@ -818,12 +818,24 @@ async function changePassword(current, next) {
 
 // ---------- Sync-ondersteuning ----------
 
-async function decryptRemotePayload(env, key) {
-  // Incomplete password data would lock the own password out of this device.
-  // Whether complete data belongs to a known password cannot be seen here (#42).
+class RemotePasswordDataError extends Error {
+  constructor() {
+    super('De wachtwoordgegevens in het bestand op GitHub zijn beschadigd. Er is niets overgenomen. Wijzig je wachtwoord in deze app en synchroniseer opnieuw om het bestand te herstellen.');
+    this.name = 'RemotePasswordDataError';
+  }
+}
+// Incomplete password data would lock the own password out of this device.
+// Whether complete data belongs to a known password cannot be seen here (#42).
+function assertCompleteWrap(env) {
   let sizes;
   try { sizes = [env.wrappedKey.iv, env.wrappedKey.data].map((part) => c.b64ToBytes(part).length); } catch { /* refused below */ }
-  if (sizes?.[0] !== 12 || sizes[1] !== 48) throw new Error('De wachtwoordgegevens in het bestand op GitHub zijn beschadigd. Er is niets overgenomen.');
+  if (sizes?.[0] !== 12 || sizes[1] !== 48) throw new RemotePasswordDataError();
+}
+async function decryptRemotePayload(env, key) {
+  // A pending password change or restored backup keeps the own password data
+  // and repairs the file with the next upload, so it must get past this check.
+  const { keyDirty, force } = getSyncMeta();
+  if (!keyDirty && !force) assertCompleteWrap(env);
   try {
     return await c.decryptJSON(env.payload, key);
   } catch {
@@ -872,6 +884,7 @@ async function installRemote(env, nextData, sha, { keepLocal, ownEnvelope = fals
   const candidate = meta.keyDirty
     ? { ...env, kdf: envelope.kdf, wrappedKey: envelope.wrappedKey } // lokale wachtwoordwijziging wint
     : { ...env };
+  assertCompleteWrap(candidate); // the exception above may have ended meanwhile
   setEnvelope(candidate);
   data = nextData;
   const installed = ++revision;

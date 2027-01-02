@@ -163,6 +163,21 @@ for (const validated of [true, false]) {
     assert.equal(remote.puts, puts);
   });
 
+  test('#42 wachtwoordwijziging of back-up herstelt een beschadigd bestand' + suffix, async (t) => {
+    for (const how of ['password', 'backup']) await t.test(how, async (t) => {
+      const { remote, a } = await twoDevices(t, validated);
+      const backup = structuredClone(remote.file), password = how === 'password' ? NEW : OLD;
+      remote.file = { ...remote.file, wrappedKey: { iv: remote.file.wrappedKey.iv } }; remote.sha = 'damaged';
+      await assert.rejects(sync(a), { name: 'RemotePasswordDataError' });
+      if (how === 'password') await a.changePassword(OLD, NEW); else await a.restoreBackup(backup, OLD);
+      await sync(a);
+      assert.deepEqual(remote.file.wrappedKey, a.getEnvelope().wrappedKey);
+      await restart(t, a, password);
+      const fresh = make(t, { validated }); await fresh.importEnvelope(remote.file, password);
+      assert.deepEqual(ids(fresh.getData()), ['a']);
+    });
+  });
+
   test('wachtwoordwijziging elders: na synchronisatie geldt alleen het nieuwe wachtwoord' + suffix, async (t) => {
     const { a, b } = await twoDevices(t, validated);
     await b.changePassword(OLD, NEW); await sync(b); await sync(a);

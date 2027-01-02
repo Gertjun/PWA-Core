@@ -8,7 +8,7 @@ Betrouwbaarheidsronde ([D50](DECISIONS.md)). De fouten bestaan ook in eerdere ve
 - Hersteld: een opslag of synchronisatie die nog liep tijdens het wissen, kon de kluis of synchronisatiegegevens terugzetten. Zo'n opslag wordt nu geweigerd met een melding (#40).
 - Hersteld: een apparaat dat vóór zijn eerste synchronisatie het enige andere apparaat afmeldde, kon een verwijdering kwijtraken. Het record kwam dan terug (#41).
 - Hersteld: werd ophalen onderbroken voordat de kluis was opgeslagen, dan kon de volgende synchronisatie nieuwere gegevens op GitHub overschrijven met oude (#47).
-- Deels hersteld: een bestand op GitHub met onvolledige wachtwoordgegevens wordt geweigerd. Volledige maar verkeerde wachtwoordgegevens herkent Core nog niet ([ROADMAP #42](ROADMAP.md)).
+- Deels hersteld: een bestand op GitHub met onvolledige wachtwoordgegevens wordt geweigerd. Een wachtwoordwijziging of teruggezette back-up herstelt het bestand bij de volgende synchronisatie. Volledige maar verkeerde wachtwoordgegevens herkent Core nog niet ([ROADMAP #42](ROADMAP.md)).
 - **Gewijzigd contract:** na ophalen of samenvoegen uploadt Core alleen nog als de uitkomst afwijkt van het bestand op GitHub (#43, [contract 4.2](docs/CONTRACTS.md)). Dat scheelt uploads in elke app.
 - **Bij IndexedDB:** kan een wachtwoordwijziging niet worden opgeslagen, dan blijft ze wachten. De gebruiker maakt haar zelf af met "opnieuw proberen".
 

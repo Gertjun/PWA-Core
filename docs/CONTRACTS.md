@@ -166,6 +166,9 @@ Core bereidt vóór sync de verwijderadministratie voor. Van 1.5.0 tot en met 1.
 - De vergelijking gebeurt na ontsleuteling en omvat de app-gegevens en `__pwaSync`. De volgorde van velden telt niet, de volgorde van lijsten wel.
 - Een nieuwe bevestiging van een verwijdering, een migratie, een eigen wachtwoordwijziging en een bijgewerkt `lastSeenAt` worden wel geüpload. Core werkt `lastSeenAt` hoogstens eens per uur per apparaat bij.
 - Zonder upload kunnen de lokale en de externe versleutelde bytes verschillen, ook al is de inhoud gelijk. Vergelijk daarom nooit versleutelde bytes.
+- Een verwijdering met tijd 0 of zonder tijd geeft bij elke synchronisatie een upload. Dat gold al vóór 1.14.0. Geef een verwijderd record dus altijd een `updatedAt`.
+- Gebruiken twee apparaten nog een oudere versie, dan blijven die twee bij afwisselend synchroniseren uploaden.
+- Een bestand met onvolledige wachtwoordgegevens wordt geweigerd met `RemotePasswordDataError`. Wacht er een eigen wachtwoordwijziging of teruggezette back-up, dan gelden de eigen wachtwoordgegevens en herstelt de upload het bestand.
 - Een `merge` of `migrate` die bij dezelfde invoer steeds iets anders oplevert, blijft uploads veroorzaken.
 
 Core legt de SHA van een opgehaald bestand pas vast nadat de kluis lokaal is opgeslagen. Een onderbroken ophaalactie begint daardoor opnieuw.
