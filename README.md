@@ -2,7 +2,7 @@
 
 Centrale bron en distributiepunt voor de gedeelde, modulaire kern van de PWA's.
 
-**Status:** v1.13.0 is goedgekeurd voor uitgave en maakt synchroniseren van grote kluizen sneller. De nieuwste officiële uitgave staat op de [releasepagina](https://github.com/Gertjun/PWA-Core/releases/latest). De onafhankelijke beoordeling vond geen technische blokkades; er zijn geen proeven op echte apparaten gedaan ([D48](DECISIONS.md)).
+**Status:** v1.14.0 is goedgekeurd voor uitgave en herstelt bekende fouten in wachtwoord wijzigen, wissen, afmelden en synchroniseren. De nieuwste officiële uitgave staat op de [releasepagina](https://github.com/Gertjun/PWA-Core/releases/latest). De onafhankelijke beoordeling gaf GO na één herstelronde; er zijn geen proeven op echte apparaten gedaan ([D51](DECISIONS.md)).
 
 PWA-Core beheert generieke JavaScript-modules en de gedeelde basis-CSS. Ontvangende apps laden vastgepinde Core-bestanden lokaal vanaf hun eigen GitHub Pages-origin.
 
@@ -22,7 +22,7 @@ Werkafspraken voor Claude en andere tools: [`CLAUDE.md`](CLAUDE.md). Verdergaan 
 
 ## Stand
 
-- 2 januari 2027 — Kandidaat 1.14.0, nog niet gemerged of uitgegeven: betrouwbaarheidsronde voor ROADMAP #39 tot en met #43 en #47 ([changelog](CHANGELOG.md), [D50](DECISIONS.md)). Punt 42 is deels hersteld. Lokaal slagen 365/365 Node-tests, 28 controlesommen, oude versies en vijf browserproeven. `focus.mjs` werkt lokaal niet, ook niet op main; daarvoor geldt de CI van de PR. Niet getest op iPhone, iPad, Safari en Windows. De eerste onafhankelijke beoordeling gaf NO-GO om één punt: een beschadigd bestand was niet meer te herstellen via een wachtwoordwijziging of back-up. Dat is hersteld; herbeoordeling volgt.
+- 2 januari 2027 — [PR #124](https://github.com/Gertjun/PWA-Core/pull/124) staat op main en vormt v1.14.0: betrouwbaarheidsronde voor ROADMAP #39 tot en met #43 en #47 ([changelog](CHANGELOG.md), [D50](DECISIONS.md)). Punt 42 is deels hersteld. De [CI](https://github.com/Gertjun/PWA-Core/actions/runs/53267895638) is geslaagd, met 365/365 Node-tests, 28 controlesommen, oude versies en zes browserproeven. De eerste onafhankelijke beoordeling gaf NO-GO om één punt; na herstel gaf de herbeoordeling GO voor de merge en voorwaardelijk GO voor de uitgave. Niet getest op iPhone, iPad, Safari en Windows; Geert aanvaardt dat voor deze uitgave ([D51](DECISIONS.md)). Een app krijgt de reparaties pas met een eigen PR en apart akkoord.
 
 - 29 december 2026 — [PR #113](https://github.com/Gertjun/PWA-Core/pull/113) staat op main en vormt v1.13.0: minder herhaalde kluiscontroles tijdens synchronisatie ([changelog](CHANGELOG.md), [ontwerp en metingen](docs/SYNC-VALIDATION-DESIGN.md)). De grote testset van Films synchroniseert lokaal in 43,3 in plaats van 80,4 seconden; het doel van 60 seconden in CI is niet bewezen. De [main-CI](https://github.com/Gertjun/PWA-Core/actions/runs/52472726566) is geslaagd, met 337/337 Node-tests, 28 controlesommen, oude versies en zes browserproeven. De [onafhankelijke beoordeling](https://claude.ai/artifact/Q64LJ6CudjAMYXW6H2PhAr) gaf GO voor de merge en voorwaardelijk GO voor de uitgave. Niet getest op iPhone, iPad, Safari en Windows; Geert aanvaardt dat voor deze uitgave ([D48](DECISIONS.md)). Een app krijgt de versnelling pas met een eigen PR en apart akkoord.
 

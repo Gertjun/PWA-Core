@@ -390,3 +390,16 @@ Bron: Geert koos op 30 december 2026 "Core-ronde starten" voor ROADMAP #39 tot e
 5. **Volgorde bij ophalen (#47).** Core legt de SHA pas vast nadat de kluis is opgeslagen. **Reden:** een onderbroken ophaalactie mag niet op een lokale wijziging lijken.
 6. **Wachtwoordgegevens van buiten (#42).** Alleen onvolledige gegevens worden geweigerd, behalve als een eigen wachtwoordwijziging of teruggezette back-up wacht. Dan herstelt de upload het bestand. Het oude wachtwoord als terugval is afgewezen, omdat het dan na een wijziging op andere apparaten blijft werken. Een volledige oplossing vraagt een wijziging van het gegevensformaat en een apart besluit.
 7. Merge, uitgave, onderhoudsversies en overname per app vallen hier niet onder.
+
+### D51 – Merge en uitgave v1.14.0 (2 januari 2027)
+Bron: Geert koos op 2 januari 2027 "Mergen en uitgeven", na de onafhankelijke beoordeling.
+
+1. Geert gaf akkoord op de merge van [PR #124](https://github.com/Gertjun/PWA-Core/pull/124), op D50, op de releasevoorbereiding en op de uitgave van v1.14.0. PR #124 staat op main met `8ae2f7e7f1d603a85b2c985bf6373f503b22e68b`.
+2. De beoordeling is gedaan door een andere Claude-sessie dan de bouwer, niet door een mens. De eerste beoordeling gaf NO-GO. Na herstel volgde op `ec56dc1caf40338c8debf05c66cf2018af8fa36d` GO voor de merge en VOORWAARDELIJK GO voor de uitgave. De vier gewijzigde runtimebestanden zijn gelijk aan de beoordeelde versie (SHA-256):
+   - `js/core/vault-factory.js`: `f6caefe7e406dd7cdb4800a04d8a741cd9639d81e274b8208b3e5484afcdd695`
+   - `js/core/sync-factory.js`: `44f51644ce3baa67dff01abb082d4b16369236cd96f0179cb09af0b8b6176521`
+   - `js/core/deletions.js`: `2b1f6837c1aa5d8eae12ce077e2880afba260a3185262a215fd7c6a26282a13c`
+   - `js/core/shell-legacy.js`: `d4d63b90fc5ae818b154a99290d47817b0c3ba35c5eb0e7971c47306afd2cc8d`
+3. Niet getest op iPhone, iPad, Safari en Windows. Geert aanvaardt dat risico voor de uitgave van v1.14.0. De proef op echte apparaten volgt bij de eerste app die de versie overneemt.
+4. ROADMAP #42 blijft deels open.
+5. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.

@@ -1,8 +1,10 @@
 # Changelog – PWA-Core
 
-## 1.14.0 – kandidaat, nog niet uitgegeven
+## 1.14.0 – 2 januari 2027
 
-Betrouwbaarheidsronde ([D50](DECISIONS.md)). De fouten bestaan ook in eerdere versies. Kluisformaat, schema en publieke functies blijven gelijk.
+Uitgegeven zonder proeven op iPhone, iPad, Safari en Windows ([D51](DECISIONS.md)).
+
+Betrouwbaarheidsronde ([D50](DECISIONS.md), [PR #124](https://github.com/Gertjun/PWA-Core/pull/124)). De fouten bestaan ook in eerdere versies. Kluisformaat, schema en publieke functies blijven gelijk.
 
 - Hersteld: een wachtwoordwijziging die niet kon worden opgeslagen, ging bij de volgende opslag alsnog in. Nu blijft het oude wachtwoord gelden (#39).
 - Hersteld: een opslag of synchronisatie die nog liep tijdens het wissen, kon de kluis of synchronisatiegegevens terugzetten. Zo'n opslag wordt nu geweigerd met een melding (#40).
