@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "coreVersion": "1.13.0",
-  "releaseStatus": "released",
+  "coreVersion": "1.14.0",
+  "releaseStatus": "unreleased",
   "source": {
     "repository": "Gertjun/PWA-Core",
     "ref": "main",
@@ -42,7 +42,7 @@
     "js/core/biometric-factory.js": "37bb12303c302684a9321293d2755676a02066fcf569828586cbe1ae9a3eea3d",
     "js/core/biometric.js": "e6198102ac261cfb1455124d8782ad33fd0ca7de047b1ed9ee5af077ad0623a4",
     "js/core/crypto.js": "afa313220e64d14855a54cebe3c429dd4f1d61ca7e2d1c5dcf12093c2e8cadd1",
-    "js/core/deletions.js": "bbb5abbb6cf38962d2ee3fa3592de601d603e622841cb3a0bd5ee67c93c45152",
+    "js/core/deletions.js": "2b1f6837c1aa5d8eae12ce077e2880afba260a3185262a215fd7c6a26282a13c",
     "js/core/device-pairing.js": "d3484a2b54b939133a6b8a84dc5492fc8a172dd1b9da9ca458c243b3b18aa199",
     "js/core/dom.js": "9a2b16ae0fcd5dc547efcca5088f35a532dfe40e94c2cd384f68fce9d913d141",
     "js/core/github.js": "970b1e0b1da88bd93c0ef3a4c3c2aea084403419271f4484a7ffba653e73ecb9",
@@ -59,12 +59,12 @@
     "js/core/records.js": "2ca462be79cb967dffffad39df80cfe79ec33133b9b14dd79a6d1c1ecfb6f1cf",
     "js/core/session-lock-factory.js": "991157d938a11860881426871d6e1e818e75fe870b27f2884cd080bc9e0f9398",
     "js/core/session-lock.js": "991a810532b1b9f8b73324d36818805a918b81e7ab552583970af15e6cb1f6d1",
-    "js/core/shell-legacy.js": "36d0407830a8da0001e18921da9a8240a8aca1fce3e4986b3bfd21f84feda461",
+    "js/core/shell-legacy.js": "656a89a6535f3ca06beb9de329e30507bd5bc17e473dd1b2d1e95e1e31727308",
     "js/core/shell.js": "d34ca808dfe7af44b8bdac9260cc08a025b19ad35540a16753054e460c5427f1",
-    "js/core/sync-factory.js": "1298c48906abe835746a406543c6a566ecd17a90cb9848640b443b2437885aac",
+    "js/core/sync-factory.js": "44f51644ce3baa67dff01abb082d4b16369236cd96f0179cb09af0b8b6176521",
     "js/core/sync.js": "edc71b8447bc556a569cdf324673f36a4937c048bf83bdac8c77cf61526c76d4",
     "js/core/ui.js": "97f166fc6887d3fb2b6f1d46c84fbf21e92a04cc98216100cd167080608bb45f",
-    "js/core/vault-factory.js": "99f226567c80ebba4932aedc19e266a03d374464945de122003dd3345bbd0bb9",
+    "js/core/vault-factory.js": "18d5f7a30a7e008c875093576ee12e1b9eb97388a39874a143dbf17ddd854400",
     "js/core/vault.js": "ba76ef73c411a98c3037d0a9e5e642a1de140e89044ff6e733eb998c403f82d5"
   }
 }

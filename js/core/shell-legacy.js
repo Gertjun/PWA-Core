@@ -1494,7 +1494,7 @@ function wireSettings() {
       toast('Wachtwoord gewijzigd. Het geldt na synchronisatie ook op je andere apparaten.', 'ok');
       updateSyncIndicator();
       runSync({ quiet: true });
-    }).catch((err) => showError('#password-error', err.message));
+    }).catch((err) => showError('#password-error', err.name === 'WrongPasswordError' ? err.message : `${err.message} Je wachtwoord is niet gewijzigd.`));
   });
 
   // Back-up

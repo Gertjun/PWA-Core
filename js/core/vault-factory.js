@@ -1,6 +1,6 @@
 // Factory voor volledig geïsoleerde kluisinstanties.
 import * as c from './crypto.js';
-import { SYSTEM_KEY, collectDeletions, mergeSyncStates, registerDevice, acknowledgeDeletions, deactivateDevice, reconcileData, reconcileBackup, applyDeletionLedger } from './deletions.js';
+import { SYSTEM_KEY, collectDeletions, mergeSyncStates, registerDevice, acknowledgeDeletions, deactivateDevice, reconcileData, reconcileBackup, applyDeletionLedger, sameSyncContent } from './deletions.js';
 
 const activePrefixes = new Set();
 const MIN_KDF_ITERATIONS = 100_000;
@@ -209,6 +209,10 @@ let deviceWriteChain = Promise.resolve();
 let deviceGeneration = 0;
 const writeErrors = new Map();
 let lastWriteError = null;
+let wipeGeneration = 0;    // a write that started before a wipe may not finish after it
+let wipedRevision = -1;
+// Password data of failed password changes, with the data that stays valid.
+const revokedWraps = new Map();
 // One active opaque preview per vault; never store the incoming password/key.
 let restorePreview = null;
 let previewGeneration = 0;
@@ -218,6 +222,11 @@ const invalidateRestorePreview = () => { restorePreview = null; previewGeneratio
 
 class WrongPasswordError extends Error {
   constructor() { super('Onjuist wachtwoord.'); this.name = 'WrongPasswordError'; }
+}
+
+// Internal: the caller is told, but a wipe leaves no write error behind.
+class VaultWipedError extends Error {
+  constructor() { super('De kluis is intussen gewist. Deze wijziging is niet opgeslagen.'); this.name = 'VaultWipedError'; }
 }
 
 function load(key) {
@@ -250,6 +259,7 @@ function requireUnlocked() {
 function enqueue(job, writeRevision) {
   const run = queue.then(job);
   queue = run.catch((err) => {
+    if (err instanceof VaultWipedError) return;
     if (Number.isInteger(writeRevision)) writeErrors.set(writeRevision, err);
     lastWriteError = err;
     console.error('Opslaan mislukt:', err?.name || 'Error');
@@ -310,8 +320,17 @@ async function retryFlush() {
   return flush();
 }
 
+const wrapOf = (env) => ({ kdf: env.kdf, wrappedKey: env.wrappedKey });
+const wrapId = ({ kdf, wrappedKey } = {}) => JSON.stringify([kdf?.name, kdf?.iterations, kdf?.salt, wrappedKey?.iv, wrappedKey?.data]);
+// Queued writes may still carry the password data of a change that failed.
+function withValidWrap(env) {
+  let valid = env;
+  for (let wrap; (wrap = revokedWraps.get(wrapId(valid)));) valid = { ...valid, ...wrap };
+  return valid;
+}
+
 /** Schrijft een volledige, geïsoleerde snapshot weg via de seriële wachtrij. */
-function persist({ reencrypt }) {
+function persist({ reencrypt, onFailure }) {
   // With a validator this is the approved, frozen data itself, or else a private
   // copy that was checked just now. Without one it is the live data: copy it.
   const checked = attest(data);
@@ -320,11 +339,19 @@ function persist({ reencrypt }) {
   const snapEnvelope = structuredClone(envelope);
   const snapRev = revision;
   const snapGeneration = envelopeGeneration;
+  const snapWipe = wipeGeneration;
   return enqueue(async () => {
-    const nextEnvelope = reencrypt
-      ? { ...snapEnvelope, payload: await c.encryptJSON(snapData, snapKey), updatedAt: Date.now() }
-      : snapEnvelope;
-    save(KEYS.vault, nextEnvelope);
+    let nextEnvelope;
+    try {
+      const payload = reencrypt ? { payload: await c.encryptJSON(snapData, snapKey), updatedAt: Date.now() } : {};
+      if (wipeGeneration !== snapWipe) throw new VaultWipedError();
+      nextEnvelope = withValidWrap({ ...snapEnvelope, ...payload });
+      save(KEYS.vault, nextEnvelope);
+    } catch (error) {
+      // Before the next queued write, so that it cannot complete this change.
+      if (!(error instanceof VaultWipedError)) onFailure?.();
+      throw error;
+    }
     if (envelopeGeneration === snapGeneration) envelope = nextEnvelope;
     persistedRevision = Math.max(persistedRevision, snapRev);
     for (const rev of writeErrors.keys()) if (rev <= persistedRevision) writeErrors.delete(rev);
@@ -700,10 +727,15 @@ async function reset() {
   deviceGeneration++;
   await flush();
   assertNotMoved(); // may have moved while the last write was confirmed
+  wipeGeneration++; // from here on no write that is still running may land
   const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((key) => key?.startsWith(`${P}:`));
   for (const key of keys) storage.removeItem(key);
   lock();
   envelope = null;
+  // A running sync sees a changed revision and cannot confirm its upload.
+  wipedRevision = persistedRevision = ++revision;
+  writeErrors.clear();
+  lastWriteError = null;
 }
 
 // ---------- Wijzigen ----------
@@ -771,15 +803,27 @@ async function changePassword(current, next) {
   // The envelope only holds the last stored payload. With a pending or failed
   // write that is older than the data in memory, so encrypt the current data.
   const reencrypt = persistedRevision < revision;
+  const previous = wrapOf(envelope), { keyDirty } = getSyncMeta(), changed = wrapId({ kdf, wrappedKey });
   updateSyncMeta({ dirty: true, keyDirty: true });
   setEnvelope({ ...envelope, kdf, wrappedKey, updatedAt: Date.now() });
   revision++;
-  await persist({ reencrypt });
+  await persist({ reencrypt, onFailure: () => {
+    // The user is told that the change failed, so the old password stays valid.
+    revokedWraps.set(changed, previous);
+    if (!envelope || wrapId(envelope) !== changed) return;
+    envelope = withValidWrap(envelope);
+    try { updateSyncMeta({ keyDirty }); } catch { /* keyDirty then only uploads the old password data */ }
+  } });
 }
 
 // ---------- Sync-ondersteuning ----------
 
 async function decryptRemotePayload(env, key) {
+  // Incomplete password data would lock the own password out of this device.
+  // Whether complete data belongs to a known password cannot be seen here (#42).
+  let sizes;
+  try { sizes = [env.wrappedKey.iv, env.wrappedKey.data].map((part) => c.b64ToBytes(part).length); } catch { /* refused below */ }
+  if (sizes?.[0] !== 12 || sizes[1] !== 48) throw new Error('De wachtwoordgegevens in het bestand op GitHub zijn beschadigd. Er is niets overgenomen.');
   try {
     return await c.decryptJSON(env.payload, key);
   } catch {
@@ -823,18 +867,22 @@ async function installRemote(env, nextData, sha, { keepLocal, ownEnvelope = fals
     // Persist the validated snapshot, not an unchecked envelope payload.
     keepLocal = true;
   }
+  assertNotMoved();
   const meta = getSyncMeta();
   const candidate = meta.keyDirty
     ? { ...env, kdf: envelope.kdf, wrappedKey: envelope.wrappedKey } // lokale wachtwoordwijziging wint
     : { ...env };
-  updateSyncMeta({ sha, dirty: keepLocal });
   setEnvelope(candidate);
   data = nextData;
-  revision++;
+  const installed = ++revision;
   await persist({ reencrypt: keepLocal });
+  // Only now does this device hold the remote version. An earlier sha would
+  // make an interrupted download look like a local change to newer data.
+  if (getSyncMeta().sha === meta.sha) updateSyncMeta({ sha, dirty: keepLocal || revision !== installed });
 }
 
 function markSynced(sha, uploadedRevision) {
+  if (uploadedRevision <= wipedRevision) return; // the vault was wiped meanwhile
   const stillDirty = revision !== uploadedRevision;
   const meta = getSyncMeta();
   updateSyncMeta({
@@ -909,7 +957,7 @@ function planValidatedSync({ remoteHandle, remoteData, remoteSha, merge, migrate
   // case it is checked, but never frozen or marked.
   const forMerge = remoteSha !== null && !meta.force && remoteSha !== meta.sha && dirty;
   const prepared = forMerge ? checkedPayload(candidate, { owned: true }) : attest(candidate, { owned: true });
-  let next = prepared, outcome = 'uploaded';
+  let next = prepared, outcome = 'uploaded', uploadNeeded = true;
   if (remoteSha !== null) {
     const raw = remote ? remote.plain : checkedPayload(remoteData);
     if (meta.force) {
@@ -926,6 +974,7 @@ function planValidatedSync({ remoteHandle, remoteData, remoteSha, merge, migrate
       next = dirty ? reconcileData(prepared, migrated, (x,y)=>checkedPayload(fromApp(merge)(x,y))) : reconcileReplacement(prepared, migrated, 'download', migrated);
       next[SYSTEM_KEY] = acknowledgeDeletions(next[SYSTEM_KEY], id);
       outcome = dirty ? 'merged' : 'downloaded';
+      uploadNeeded = meta.keyDirty || !sameSyncContent(next, raw);
     }
   }
   // Every route above built "next" from private copies, never from app objects.
@@ -933,7 +982,7 @@ function planValidatedSync({ remoteHandle, remoteData, remoteSha, merge, migrate
   // The caller gets a description. Only the private original is ever committed.
   let copy;
   const plan = {
-    outcome, id, existingId, expectedRevision,
+    outcome, id, existingId, expectedRevision, uploadNeeded,
     get next() { return copy ??= structuredClone(own.next); },
     set next(value) { copy = value; },
   };
@@ -1027,6 +1076,8 @@ async function deactivateSyncDevice(deviceId) {
   requireUnlocked();
   if (deviceId === getDeviceId()) throw new Error('Dit apparaat kun je hier niet afmelden. Gebruik een ander gekoppeld apparaat.');
   const state = deactivateDevice(data[SYSTEM_KEY], deviceId);
+  // This device may not have synchronised yet: record its deletions first.
+  for (const [key, time] of Object.entries(collectDeletions(data))) state.deletions[key] = Math.max(Number(state.deletions[key]) || 0, Number(time) || 0);
   await setData(applyDeletionLedger({ ...data, [SYSTEM_KEY]: state }));
 }
 

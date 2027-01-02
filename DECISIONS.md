@@ -369,3 +369,15 @@ Bron: Geert, zijn "Akkoord" op de merge van PR #113 en zijn keuze "Uitgeven zond
 4. Het doel van 60 seconden voor de grote synchronisatie van Films is niet bewezen. Dat vraagt de volledige D18-meting in Films.
 5. Voor elke app met `validatePayload` is een plan van `planValidatedSync` voortaan eenmalig en niet aanpasbaar. De beoordelaar vond in de apps en Template geen appcode die dit gebruikt. Daarom is dit een MINOR-versie.
 6. Overname valt hier niet onder en vraagt per app een eigen PR en apart akkoord.
+
+### D50 – Betrouwbaarheidsronde, kandidaat 1.14.0 (2 januari 2027)
+Status: voorstel. Geldt pas na merge met akkoord van Geert.
+Bron: Geert koos op 30 december 2026 "Core-ronde starten" voor ROADMAP #39 tot en met #43. Dat akkoord geldt voor ontwerp, bouw en tests in een concept-PR.
+
+1. **Wachtwoord (#39).** Mislukt de opslag van een wachtwoordwijziging, dan draait Core die terug vóór de volgende opslag in de wachtrij. Opslagacties die al klaarstonden krijgen ook het oude wachtwoord. Bij IndexedDB blijft de wijziging zichtbaar wachten op "opnieuw proberen".
+2. **Wissen (#40).** Een opslag die vóór het wissen begon, mag daarna niets meer schrijven. De aanroeper krijgt een fout. Een late bevestiging van een upload wordt genegeerd.
+3. **Afmelden (#41).** Afmelden legt eerst de eigen verwijderingen vast. Een verwijdermarkering verdwijnt alleen als de verwijdering in de administratie staat.
+4. **Uploads (#43).** Contract 4.2 wijzigt: na ophalen of samenvoegen volgt alleen een upload als de uitkomst afwijkt van GitHub. Het uurlijks bijwerken van `lastSeenAt` blijft. **Reden:** zonder wijzigingen hoeft de kluis niet steeds opnieuw naar GitHub.
+5. **Volgorde bij ophalen (#47).** Core legt de SHA pas vast nadat de kluis is opgeslagen. **Reden:** een onderbroken ophaalactie mag niet op een lokale wijziging lijken.
+6. **Wachtwoordgegevens van buiten (#42).** Alleen onvolledige gegevens worden geweigerd. Het oude wachtwoord als terugval is afgewezen, omdat het dan na een wijziging op andere apparaten blijft werken. Een volledige oplossing vraagt een wijziging van het gegevensformaat en een apart besluit.
+7. Merge, uitgave, onderhoudsversies en overname per app vallen hier niet onder.

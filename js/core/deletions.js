@@ -81,7 +81,8 @@ export function applyDeletionLedger(data) {
       const kept = value.filter((item) => {
         const key = item && typeof item.id === 'string' ? `${path.join('/') }:${item.id}` : '';
         if (item?.deleted === true && key && revived.has(key)) return false;
-        if (item?.deleted === true && key && allDevicesAcknowledged(state, key)) return false;
+        // Without a ledger entry the marker is the only proof of the deletion.
+        if (item?.deleted === true && key && Object.hasOwn(state.deletions, key) && allDevicesAcknowledged(state, key)) return false;
         if (!item?.deleted && key && Object.hasOwn(state.deletions, key)) return false;
         return true;
       }).map((item) => visit(item, path));
@@ -99,6 +100,16 @@ export function applyDeletionLedger(data) {
     return next;
   };
   return visit(data);
+}
+// Equal as JSON content. Field order does not count, list order does. Includes
+// the administration itself, so a new acknowledgement is a difference.
+export function sameSyncContent(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((value, i) => sameSyncContent(value, b[i]));
+  const present = (value) => Object.keys(value).filter((key) => value[key] !== undefined);
+  const keys = present(a);
+  return keys.length === present(b).length && keys.every((key) => Object.hasOwn(b, key) && sameSyncContent(a[key], b[key]));
 }
 function mergeDeletionHistory(state, ...sources) {
   for (const source of sources) {
