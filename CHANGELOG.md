@@ -2,7 +2,14 @@
 
 Wijzigingen aan de centrale kern en distributiecontracten.
 
-## 1.6.1 – releasekandidaat (niet uitgegeven)
+## 1.6.2 – releasekandidaat (niet uitgegeven)
+
+Spoedreparatie voor apps op v1.6.1. Bevat alleen deze reparatie, dezelfde als voor #47 in [PR #124](https://github.com/Gertjun/PWA-Core/pull/124) (kandidaat 1.14.0).
+
+- **Gegevensverlies hersteld.** Mislukte de opslag van opgehaalde gegevens, bijvoorbeeld door volle opslag, en werd de app daarna opnieuw geopend, dan kon de volgende synchronisatie nieuwere gegevens op GitHub overschrijven met oude. Core legt de SHA van het opgehaalde bestand nu pas vast nadat de kluis lokaal is opgeslagen. Een onderbroken ophaalactie begint daardoor opnieuw. De fout zat ook in v1.6.0 en v1.6.1.
+- Blijft de opslag vol, dan blijft synchroniseren mislukken met een melding en verandert GitHub niet. Kluisformaat en publieke functies blijven gelijk.
+
+## 1.6.1 – 28 december 2026
 
 Onderhoudsuitgave voor apps op v1.6.0. Bevat alleen deze reparatie, dezelfde als in [PR #107](https://github.com/Gertjun/PWA-Core/pull/107) voor v1.12.3.
 

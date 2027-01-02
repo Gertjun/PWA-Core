@@ -22,7 +22,7 @@ Werkafspraken voor Claude: [`CLAUDE.md`](CLAUDE.md).
 
 ## Stand
 
-- 28 december 2026 — Dit is de onderhoudsbranch `release/1.6`, alleen voor reparaties aan v1.6.x. Nieuwe ontwikkeling en de actuele stand staan op [`main`](https://github.com/Gertjun/PWA-Core). Kandidaat v1.6.1 herstelt gegevensverlies bij een wachtwoordwijziging tijdens het opslaan ([changelog](CHANGELOG.md)). Niet uitgegeven; niet getest op iPhone, iPad, Safari of Windows. De tekst hieronder is die van v1.6.0.
+- 2 januari 2027 — Dit is de onderhoudsbranch `release/1.6`, alleen voor reparaties aan v1.6.x. Nieuwe ontwikkeling en de actuele stand staan op [`main`](https://github.com/Gertjun/PWA-Core). v1.6.1 is uitgegeven op 28 december 2026. Kandidaat v1.6.2 voorkomt dat een apparaat met volle opslag nieuwere gegevens op GitHub overschrijft ([changelog](CHANGELOG.md)). Niet uitgegeven; niet getest op iPhone, iPad, Safari of Windows. De tekst hieronder is die van v1.6.0.
 
 Bijgewerkt op 2 december 2026.
 
